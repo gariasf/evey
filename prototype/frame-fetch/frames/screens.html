@@ -1,0 +1,102 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }
+b.q, .mono { font-family: "DejaVu Sans Mono"; font-weight: bold; }
+.head { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; }
+.head .title { font-weight: bold; }
+.step { height: 236px; padding: 16px 16px 0; }
+.step .now { font-size: 39px; font-weight: bold; line-height: 1.15; }
+.step .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
+.step .next span { font-weight: bold; }
+.trail { height: 48px; padding: 0 16px; display: flex; align-items: center; font-size: 18px; border-top: 1px solid #000; }
+.timers { position: absolute; top: 384px; left: 0; width: 800px; height: 96px; display: flex; border-top: 3px solid #000; }
+.timer { flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-right: 3px solid #000; }
+.timer:last-child { border-right: none; }
+.timer .what { font-size: 22px; line-height: 1.2; }
+.timer .left { font-family: "DejaVu Sans Mono"; font-weight: bold; font-size: 48px; }
+.timer.ringing { background: #000; color: #fff; }
+.grid-head { height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 2px solid #000; font-size: 18px; }
+.grid-wrap { position: absolute; top: 36px; left: 4px; right: 4px; bottom: 4px; }
+table { border-collapse: collapse; width: 100%; height: 100%; line-height: 1.1; }
+td { border: 1px solid #000; padding: 0.1em 0.3em; vertical-align: middle; }
+td.ing { white-space: nowrap; width: 1%; }
+td.fill { border: none; padding: 0; background: linear-gradient(#000, #000) center / 100% 1px no-repeat; }
+td.st { font-weight: bold; }
+td.st i { font-style: normal; font-family: "DejaVu Sans Mono"; font-size: 0.8em; border: 1px solid currentColor; padding: 0 0.2em; margin-right: 0.3em; }
+td.root { border-width: 3px; }
+td.done { text-decoration: line-through; font-weight: normal; }
+td.cur { background: #000; color: #fff; }
+</style>
+</head>
+<body>
+<div id="screen"></div>
+<script>
+const steps = {
+  "step-a": {
+    position: "step 4 of 8",
+    now: 'Slice <b class="q">1</b> onion, <b class="q">1</b> carrot and <b class="q">1</b> leek thin; crush <b class="q">2</b> cloves garlic',
+    next: ['<span>Next:</span> wash and cut <b class="q">200 g</b> greens into 4 cm lengths', '<span>Then:</span> simmer the vegetables in the stock, 6 min'],
+    trail: "Done: soak kombu · bring to a bare simmer · steep and strain",
+    timers: [["Stock", "resting", "11:40"], ["Noodle water", "heating", "04:10"]],
+  },
+  "step-b": {
+    position: "step 5 of 8",
+    now: 'Wash <b class="q">200 g</b> greens and cut into 4 cm lengths; slice <b class="q">1</b> spring onion',
+    next: ['<span>Next:</span> simmer the vegetables in the stock with <b class="q">30 ml</b> soy, 6 min', '<span>Then:</span> boil <b class="q">2</b> portions of noodles, 3 min'],
+    trail: "Done: steep and strain · slice the vegetables",
+    timers: [["Stock", "resting", "10:55"], ["Noodle water", "boiling", "00:00"]],
+  },
+};
+const ingredients = [
+  ["10 g", "kombu"], ["600 ml", "water"], ["15 g", "bonito flakes"], ["1", "onion"], ["1", "carrot"], ["1", "leek"],
+  ["2", "cloves garlic"], ["30 ml", "soy sauce"], ["30 ml", "mirin"], ["1 tsp", "salt"], ["200 g", "tofu"],
+  ["200 g", "greens"], ["1", "spring onion"], ["2", "portions noodles"], ["2 l", "water"], ["1 tsp", "sesame seeds"],
+  ["1", "sheet nori"], ["2", "soft-boiled eggs"],
+];
+const gridRows = [
+  [[0], ["st done", 1, 1, 2, "Soak 30 min"], ["st done", 2, 1, 2, "Bring to a bare simmer"], ["st done", 3, 1, 3, "Steep, then strain"], ["st", 4, 1, 11, "Simmer the vegetables in the stock, 6 min"], ["st root", 5, 1, 18, "Assemble the bowls"]],
+  [[1]],
+  [[2], ["fill", 1, 2, 1]],
+  [[3], ["st cur", 1, 3, 4, "Slice thin, crush the garlic"]],
+  [[4]], [[5]], [[6]],
+  [[7], ["fill", 1, 3, 1]], [[8], ["fill", 1, 3, 1]], [[9], ["fill", 1, 3, 1]], [[10], ["fill", 1, 3, 1]],
+  [[11], ["st", 1, 4, 2, "Wash, cut 4 cm"]],
+  [[12]],
+  [[13], ["st", 1, 4, 2, "Boil 3 min, rinse"]],
+  [[14]],
+  [[15], ["fill", 1, 4, 1]], [[16], ["fill", 1, 4, 1]], [[17], ["fill", 1, 4, 1]],
+];
+const doneIngredients = new Set([0, 1, 2]);
+const stepNumbers = { "Soak 30 min": 1, "Bring to a bare simmer": 2, "Steep, then strain": 3, "Slice thin, crush the garlic": 4, "Wash, cut 4 cm": 5, "Simmer the vegetables in the stock, 6 min": 6, "Boil 3 min, rinse": 7, "Assemble the bowls": 8 };
+
+function stepScreen(step) {
+  return `<div class="head"><span class="title">Fixture noodle soup</span><span>${step.position} · 18:42</span></div>
+    <div class="step"><div class="now">${step.now}</div>${step.next.map(line => `<div class="next">${line}</div>`).join("")}</div>
+    <div class="trail">${step.trail}</div>
+    <div class="timers">${step.timers.map(([what, state, left]) => `<div class="timer${left === "00:00" ? " ringing" : ""}"><div class="what"><b>${what}</b><br>${state}</div><div class="left">${left}</div></div>`).join("")}</div>`;
+}
+
+function gridScreen(fontPx) {
+  const rows = gridRows.map(cells => "<tr>" + cells.map(cell => {
+    if (cell.length === 1) {
+      const [quantity, name] = ingredients[cell[0]];
+      return `<td class="ing${doneIngredients.has(cell[0]) ? " done" : ""}"><b class="q">${quantity}</b> ${name}</td>`;
+    }
+    const [kind, , colspan, rowspan, text] = cell;
+    const span = `${colspan > 1 ? ` colspan="${colspan}"` : ""}${rowspan > 1 ? ` rowspan="${rowspan}"` : ""}`;
+    if (kind === "fill") return `<td class="fill"${span}></td>`;
+    return `<td class="${kind}"${span}><i>${stepNumbers[text]}</i>${text}</td>`;
+  }).join("") + "</tr>").join("");
+  return `<div class="grid-head"><b>Fixture noodle soup</b><span>process grid · ${(fontPx / 124 * 25.4).toFixed(1)} mm type</span></div>
+    <div class="grid-wrap" style="font-size:${fontPx}px"><table>${rows}</table></div>`;
+}
+
+const name = location.hash.slice(1);
+document.getElementById("screen").innerHTML = name.startsWith("grid-") ? gridScreen(Number(name.slice(5))) : stepScreen(steps[name]);
+</script>
+</body>
+</html>
