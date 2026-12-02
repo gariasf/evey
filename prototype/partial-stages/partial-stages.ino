@@ -66,13 +66,20 @@ float hardwareReset() {
   return elapsedMs(startUs);
 }
 
-void forceTemperature(int16_t celsius) {
-  if (celsius < 0) {
-    command(0xE0, {0x00});
-    return;
+void loadPartialLut(uint8_t framesPerPhase) {
+  command(0x00, {0x3F});
+  command(0x01, {0x07, 0x17, 0x3F, 0x3F, 0x09});
+  command(0x06, {0x17, 0x17, 0x28, 0x17});
+  command(0x30, {0x06});
+  command(0x82, {0x16});
+  command(0x61, {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
+  command(0xE0, {0x00});
+  const uint8_t levelsByTable[] = {0x00, 0x00, 0x60, 0x90, 0x00, 0x00};
+  for (uint8_t table = 0; table < sizeof levelsByTable; table++) {
+    uint8_t lut[42] = {levelsByTable[table], framesPerPhase, framesPerPhase, 0, 0, 1};
+    bus->writeCommand(0x20 + table);
+    bus->writeData(lut, sizeof lut);
   }
-  command(0xE0, {0x02});
-  command(0xE5, {uint8_t(celsius)});
 }
 
 float powerOn(uint32_t settleMs) {
@@ -195,13 +202,13 @@ void setup() {
   Serial.printf("variant=full_refresh panel_ms=%.1f\n", elapsedMs(fullStartUs));
   memcpy(shownFrame, frameBuffer, frameBytes);
 
-  const int16_t temperatures[] = {-1, 25, 60, 90, 110, 127};
-  for (int16_t celsius : temperatures) {
+  const uint8_t framesPerPhaseSweep[] = {20, 15, 10};
+  for (uint8_t framesPerPhase : framesPerPhaseSweep) {
     hardwareReset();
-    forceTemperature(celsius);
+    loadPartialLut(framesPerPhase);
     powerOn(1);
     char label[32];
-    snprintf(label, sizeof label, celsius < 0 ? "sensor" : "forced_%dC", celsius);
+    snprintf(label, sizeof label, "lut_%u_frames", 2 * framesPerPhase);
     runSeries(Variant::Powered, label, statusWindow);
     powerOff();
   }
