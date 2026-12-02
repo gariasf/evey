@@ -12,7 +12,7 @@ The terminal reads, decides, cooks and puts away; the phone chooses the plan, sh
 
 - **Controls.** Move, Grid and **Next**, plus a buzzer. Next marks a step done and confirms; Grid toggles the process grid, and is "back" outside a session; Move cycles a highlight, and a long press undoes the last "done". Touch and a knob are never required.
 - **Screens.** Home (leftovers, can cook now and one item away, the plan), session start, step screen, process grid, timer done, put away, and a leftover's detail. Nothing else: no settings and no recipe browsing.
-- **Presses.** A session costs its steps plus two presses. Starting a walk-away step starts its timer; the buzzer stops by itself; a single recipe from can cook now is a session too. The terminal holds the session's state, including a short trail of what was last done, so the cook remembers nothing.
+- **Presses.** A session costs its steps plus two presses. Starting a walk-away step starts its timer; the buzzer stops by itself; a single recipe from can cook now is a session too. evey holds the session's state, including a short trail of what was last done, so the cook remembers nothing: the server holds the session, and running timers live on the terminal ([ADR 0010](0010-the-terminal-fetches-a-frame-per-press-and-keeps-its-own-timers.md)).
 - **Optional confirmations.** A session's end creates one leftover per recipe, eat-by date from its keep time, whether or not put away is confirmed. Eating, finishing or freezing a leftover is at most one optional press; skipped, it ages out at its eat-by date.
 - **Stale data.** E-paper looks the same stale or fresh, so the terminal shows what stays true: absolute dates ("cooked Sun · eat by Thu"), with "eat today" added only by that day's refresh; no portion counts on home; an "as of" stamp only when a frame is past its expected refresh. Running timers keep counting and the buzzer still sounds when the server is unreachable.
 
@@ -20,5 +20,5 @@ The terminal reads, decides, cooks and puts away; the phone chooses the plan, sh
 
 - **The panel floor is 7.5″.** A bigger panel is an upgrade, not a requirement; [Panel size and hardware platform](https://github.com/gariasf/evey/issues/15) chooses.
 - **The process grid at 7.5″ is unjudged.** It was judged only from thresholded browser renders; a monochrome-hinted render on a real panel decides whether it is legible there ([`server-1bit-rendering.md`](../research/server-1bit-rendering.md)).
-- **Timers must live where losing the server can't stop them.** [Terminal–server protocol](https://github.com/gariasf/evey/issues/22) decides how.
+- **Timers must live where losing the server can't stop them.** [Terminal–server protocol](https://github.com/gariasf/evey/issues/22) put them on the terminal ([ADR 0010](0010-the-terminal-fetches-a-frame-per-press-and-keeps-its-own-timers.md)).
 - **What put away and eat one record** is for [Pantry and leftovers: what evey knows without asking for discipline](https://github.com/gariasf/evey/issues/17), within the shape above.

@@ -58,6 +58,8 @@ Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++),
 
 The terminal is a Seeed reTerminal E1001 running our own MIT firmware on Seeed_GFX2; the 10.3″ E1003 is the upgrade path (ADR 0005).
 
+The terminal fetches one frame per press from the server, which holds the session; running timers, the buzzer and the Move highlight live on the terminal (ADR 0010).
+
 The backoffice is built, not adopted; other recipe tools lend ideas, never AGPL code (ADR 0003).
 
 A recipe is one document: a step tree with stable ids, its source part and its labelled additions kept apart (ADR 0006).

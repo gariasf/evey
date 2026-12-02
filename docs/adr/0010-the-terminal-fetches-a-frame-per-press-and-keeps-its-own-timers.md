@@ -1,0 +1,106 @@
+# The terminal fetches a frame per press and keeps its own timers
+
+The terminal is a thin client of the server. Each Next, Grid or long Move press is one HTTP request, and the reply is the next frame as a 1-bit PNG. The server holds the session and renders every pixel. The terminal keeps only what has to answer at once or survive an unreachable server: running timers and the buzzer, the Move highlight, the presses not yet answered, and its last frame. The owner decided this on 2026-12-02 in [Terminal–server protocol](https://github.com/gariasf/evey/issues/22), from [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md), TRMNL's pull contract in [`software-prior-art.md`](../research/software-prior-art.md) and the measurements of [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21).
+
+#21 settled the shape. With Wi-Fi power save off, a Next press showed a server-rendered step screen in 466 ms. The network finished inside the panel's 128 ms power-on: first byte at 10 ms, PNG decoded at 25 ms. While the panel powers off between presses, a frame fetched ahead of time would make no press faster, so prefetching would buy only offline stepping, at the cost of invalidating cached frames whenever a timer or the conductor changes the plan.
+
+## Considered options
+
+- **Prefetched frames, with or without timers on the terminal** (the research note's B and D). The terminal could step through cached frames offline, but every cached frame goes stale when a timer ends or the conductor replans.
+- **Rendering on the terminal** (C). Presses would never wait on the network, but a second renderer in C++, with fonts of its own, would have to pass the same 1-bit checks as the server's.
+- **A timer strip rendered by the server every minute.** The simplest firmware, but the countdown freezes when the server is unreachable. **Finish times** ("ready 18:42") stay true without redrawing, but leave the arithmetic to the cook.
+- **Move as a round trip.** Any highlight style, but 466 ms a press, and none offline.
+- **TRMNL's two calls,** a JSON reply naming an image and then a fetch: a second round trip and a JSON parser in the firmware. **A binary envelope** can't be read with `curl -i`. **WebSocket or MQTT** push what nothing needs pushed: every change the terminal shows follows a press, a timer it holds, or a wake it scheduled.
+- **PlatformIO.** Its official ESP32 platform 8.0.0 carries Arduino core 3.3.12, and 9.0.0 moves to core 4.0.0, which Seeed_GFX2 does not compile on ([`terminal-over-usb.md`](../terminal-over-usb.md)). arduino-cli is what the board's documentation and #21 use. **Bare ESP-IDF** loses Seeed_GFX2, which is an Arduino library.
+- **A captive portal, Improv, or credentials compiled in** for setup: a portal is firmware for a one-off, and compiled-in Wi-Fi means a reflash. **A DHCP reservation** for finding the server is router configuration, on two access points.
+- **TLS with a pinned certificate:** a handshake on every reconnect and a certificate to rotate, for traffic that stays on the home network. **No authentication:** anyone on the Wi-Fi reads the owner's data.
+
+## Decisions
+
+### Who holds what
+
+- **The server holds the session:** the steps done, the conductor, when each timer started, and the trail that undo walks back. It renders every pixel the terminal shows.
+- **The terminal holds** running timers and the buzzer, the Move highlight, an outbox of presses not yet answered, and its last frame with that frame's metadata, all kept across deep sleep. It has no font of its own.
+
+### Requests and replies
+
+- **One endpoint, `POST /terminal`,** called on a press, a wake and a timer's end. The body lists the outbox's presses, one per line as `key=value` pairs. An empty body asks for the current frame.
+- **Request headers:** the device token, the battery voltage in millivolts, RSSI, the firmware version and the wake reason.
+- **The reply body is the frame:** a 1-bit PNG at 800×480, about 5 KB, decoded with the ESP32-S3 ROM's inflate.
+- **The reply headers carry:**
+  - the frame id;
+  - full or partial refresh;
+  - the next wake;
+  - each timer slot: where its number goes, and the timer's end time;
+  - the Move stops;
+  - the timer that Next starts on this frame, if any;
+  - the glyph strip's name.
+
+  The `Date` header sets the terminal's clock, and the RTC keeps it through sleep.
+- **Whole frames only,** never changed regions. The server asks for a full refresh at a session's start and end, and a partial one otherwise.
+- **The glyph strip** holds the digits, a colon, "as of" and the weekday names, drawn by the server's renderer. The terminal fetches it with a `GET`, keeps it in flash under its name, and fetches it again only when the name changes.
+- **Low battery** shows on home and in the backoffice, from the voltage header.
+
+### Presses
+
+- **Each press carries:**
+  - a sequence number, kept across deep sleep;
+  - the id of the frame it acted on;
+  - the highlighted Move stop;
+  - its time on the terminal's clock.
+- **The server applies each sequence number once.** A replay gets the current frame back, so ADR 0007's **froze it** never adds a second freezer leftover.
+- **A press means what the cook saw.** The server reads it against the frame it names. An action that is no longer possible, such as a step already done or a leftover already ended, changes nothing.
+- **Move never leaves the terminal.** Each frame lists its Move stops as rectangles, and Move inverts the next one with a partial refresh. A highlight is always an inverted rectangle.
+- **Long Move undoes.** A press still in the outbox is dropped there, with any timer it started. Otherwise the undo goes to the server.
+
+### Timers and the buzzer
+
+- **A walk-away timer starts at the Next press, on the terminal,** from the frame's header naming the timer that Next starts. The server counts it from the press's time, not from when the press arrived.
+- **The timer strip counts down in whole minutes, rounded up.** The terminal draws the numbers from the glyph strip into the slots the server laid out, with a partial refresh once a minute. A ringing timer's number is inverted.
+- **At a timer's end** the terminal rings and asks the server for the current frame. The buzzer stops by itself and never needs Wi-Fi.
+
+### When the server is unreachable
+
+- **Timers keep counting and ringing.** One started offline runs and rings, and appears in the strip once the server redraws the frame.
+- **One pending press at a time.** While a Next or Grid is unanswered, further ones are ignored. Move and undo still work.
+- **The "as of" stamp** ("as of Tue 14:02", the frame's time) is composed from the glyph strip in a fixed corner. It appears when a scheduled refresh fails or a press stays unanswered for about 3 s, and goes with the next frame.
+
+### Waking and sleeping
+
+- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: the next time home changes (midnight for "eat today", an eat-by date), at most 1 h ahead. A wake redraws only if the frame id changed.
+- **A key wake** handles the press that woke the terminal once it is awake. It then stays awake, Wi-Fi associated with power save off, until 30 s pass without a press.
+- **In a session it stays awake with power save off** while a press came in the last 10 minutes or a timer ends in the next 10. Otherwise it deep-sleeps and wakes shortly before the next timer ends, or on a key. The session lives on the server, so it survives the sleep.
+
+### Network, setup and authentication
+
+- **Setup over USB serial.** A script in the repo sends the Wi-Fi SSID and password, the server's mDNS hostname and port, and a device token. The terminal stores them in flash. No captive portal and no BLE.
+- **Finding the server:** the host's `.local` name, looked up each time Wi-Fi comes up, falling back to the last address that answered. No BSSID pinning, so the terminal roams between access points that share an SSID.
+- **Authentication:** the device token in a header on every request, its hash stored on the server. Plain HTTP on the home network only. The terminal's endpoints are not served over Tailscale ([ADR 0004](0004-the-server-runs-at-home-in-a-container.md)).
+- **Reconnecting is the firmware's job.** Arduino-ESP32 3.3.13 stops reconnecting after one AUTH_FAIL (#21), so the firmware retries whatever the reason: after 1 s, then doubling to 30 s.
+- **The network runs in its own task,** with short timeouts (about 1 s to connect, 3 s for a reply), so keys, timers and the buzzer never wait on it.
+
+### Firmware
+
+- **Our own, MIT, on Seeed_GFX2** ([ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md)), built with arduino-cli on Arduino-ESP32 core 3.3.13. The core and the library are pinned. PNG decoding uses the ROM's inflate, and no other firmware library is added.
+- **The core is LGPL-2.1.** Publishing the firmware's MIT source lets anyone relink it.
+- **`npm run verify` builds the firmware** in the image with arduino-cli ([ADR 0009](0009-the-server-is-typescript-on-node-rendering-with-headless-chromium.md)).
+
+## Consequences
+
+- **No auto light sleep.** Stock core 3.3.13 ships without `CONFIG_PM_ENABLE` (#21), so an awake session runs with power save off. Suppose [Current draw through a cooking session on the E1001](https://github.com/gariasf/evey/issues/40) finds that misses ADR 0005's week per charge. ADR 0005's fallback comes first: a cable or a larger battery. After that comes a core rebuilt with power management on, through pioarduino's hybrid compile or ESP-IDF with Arduino as a component. Neither was checked here.
+- **Feedback after a wake:**
+  - **A Move that wakes the terminal** should answer in under a second, with no network involved (estimated from #21's stage times, not measured).
+  - **A Next or Grid that wakes it** waits for Wi-Fi: 3.1 s at the median from deep sleep to first frame on the owner's network, up to 16 s when the first fetch stalled (#21).
+  - **Once awake,** presses take about 0.47 s.
+- **Amended alongside this ADR:**
+  - [ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md): the server holds the session.
+  - [ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md): a session sleeps through long waits.
+  - [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md): presses outside a session.
+
+  ADR 0004's question of what the terminal shows while the host is down is answered above.
+- **Screens are drawn for this protocol.** Highlights are inverted rectangles, the timer strip leaves its numbers to the terminal, and the "as of" stamp's corner stays clear.
+- **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
+- **Not decided here:**
+  - OTA updates; until then, firmware is flashed over USB.
+  - When an abandoned session ends.
+  - The screens themselves.

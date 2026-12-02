@@ -58,7 +58,7 @@ People stop tracking food mainly because every entry costs effort, and a missed 
 - **ADR 0002's "eat one" is not offered.** That ADR left what it records to this decision. Every other press stays within its "at most one optional press".
 - **Grocy stays unused.** [ADR 0003](0003-the-backoffice-is-built-not-adopted.md) kept it as a fallback stock service in case counted quantities or barcode scanning were chosen. Neither was.
 - **What the recipe model must carry.** A keep time in whole days. Servings are not needed for the pantry or for leftovers.
-- **Presses outside a session wake the terminal.** That takes about 10 seconds, so the terminal records a press locally and syncs it, with no round trip before feedback. The mechanism is for [Terminal–server protocol](https://github.com/gariasf/evey/issues/22).
+- **Presses outside a session wake the terminal.** Every press goes to the terminal's outbox and is sent with a sequence number, so none is lost offline and a replayed **froze it** never adds a second freezer leftover. A Move answers on the terminal at once; a press that needs a new screen waits for Wi-Fi after a wake, 3.1 s at the median on the owner's network ([ADR 0010](0010-the-terminal-fetches-a-frame-per-press-and-keeps-its-own-timers.md)).
 - **Not decided here.**
   - Grocy's `due_score`, which ranks recipes by the stock about to leave: an input to ordering can cook now, later.
   - Receipts, which come back if food bought off the list turns out to be the main gap in can cook now.
