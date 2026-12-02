@@ -12,7 +12,7 @@ constexpr uint16_t panelHeight = 480;
 constexpr size_t rowBytes = panelWidth / 8;
 constexpr size_t frameBytes = rowBytes * panelHeight;
 constexpr uint32_t busyTimeoutUs = 30000000;
-constexpr uint8_t runsPerSeries = 3;
+constexpr uint8_t runsPerSeries = 2;
 
 enum class Variant { Stock, PowerCycled, Powered };
 
@@ -66,15 +66,13 @@ float hardwareReset() {
   return elapsedMs(startUs);
 }
 
-void initRegisters(uint8_t level) {
-  if (level >= 1) command(0x61, {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
-  if (level >= 2) {
-    command(0x01, {0x07, 0x07, 0x3F, 0x3F});
-    command(0x06, {0x17, 0x17, 0x28, 0x17});
-    command(0x15, {0x00});
-    command(0x60, {0x22});
+void forceTemperature(int16_t celsius) {
+  if (celsius < 0) {
+    command(0xE0, {0x00});
+    return;
   }
-  if (level >= 3) command(0xE3, {0x22});
+  command(0xE0, {0x02});
+  command(0xE5, {uint8_t(celsius)});
 }
 
 float powerOn(uint32_t settleMs) {
@@ -197,12 +195,14 @@ void setup() {
   Serial.printf("variant=full_refresh panel_ms=%.1f\n", elapsedMs(fullStartUs));
   memcpy(shownFrame, frameBuffer, frameBytes);
 
-  const char* levelNames[] = {"init_seeed", "init_resolution", "init_power", "init_power_saving"};
-  for (uint8_t level = 0; level < 4; level++) {
+  const int16_t temperatures[] = {-1, 25, 60, 90, 110, 127};
+  for (int16_t celsius : temperatures) {
     hardwareReset();
-    initRegisters(level);
+    forceTemperature(celsius);
     powerOn(1);
-    runSeries(Variant::Powered, levelNames[level], statusWindow);
+    char label[32];
+    snprintf(label, sizeof label, celsius < 0 ? "sensor" : "forced_%dC", celsius);
+    runSeries(Variant::Powered, label, statusWindow);
     powerOff();
   }
   deepSleep();
