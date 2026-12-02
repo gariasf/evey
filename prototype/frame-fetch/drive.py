@@ -1,3 +1,4 @@
+import hashlib
 import statistics
 import subprocess
 import sys
@@ -56,6 +57,9 @@ def setup(credentials_path):
     mac_ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
     send(f"wifi {ssid}\t{password}")
     print(wait_for(("wifi connected",), 30)[0])
+    pairwise_master_key = hashlib.pbkdf2_hmac("sha1", password.encode(), ssid.encode(), 4096, 32).hex()
+    send(f"psk {pairwise_master_key}")
+    print(wait_for(("psk",))[0])
     send(f"server {mac_ip} 8021")
     print(wait_for(("server",))[0])
     send("status")
@@ -92,7 +96,7 @@ def matrix(presses_per_case):
 
 
 def deep_sleep(runs_per_mode):
-    for mode in ["fast", "plain"]:
+    for mode in ["psk", "fast", "plain"]:
         for run in range(runs_per_mode):
             send(f"sleep 3 {mode}")
             wait_for(("sleeping",))

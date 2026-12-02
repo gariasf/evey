@@ -77,6 +77,7 @@ Key rightKey = {3, false, 0};
 struct WakePlan {
   uint32_t magic;
   bool fast;
+  bool usePsk;
   uint8_t channel;
   uint8_t bssid[6];
   uint32_t ip, gateway, subnet, dns;
@@ -457,7 +458,7 @@ void allocateBuffers() {
 void wakeFromSleep() {
   const float appStartMs = msSinceBoot();
   const String ssid = preferences.getString("ssid", "");
-  const String password = preferences.getString("password", "");
+  const String password = preferences.getString(wakePlan.usePsk ? "psk" : "password", "");
   if (wakePlan.fast) {
     WiFi.config(IPAddress(wakePlan.ip), IPAddress(wakePlan.gateway), IPAddress(wakePlan.subnet),
                 IPAddress(wakePlan.dns));
@@ -494,13 +495,14 @@ void wakeFromSleep() {
   Serial.printf(
       "wake mode=%s ok=%d app_start_ms=%.1f wifi_started_ms=%.1f panel_ready_ms=%.1f "
       "wifi_ms=%.1f fetched_ms=%.1f visible_ms=%.1f printed_ms=%.1f\n",
-      wakePlan.fast ? "fast" : "plain", connected && fetchedBoth, appStartMs, wifiStartedMs,
+      wakePlan.usePsk ? "psk" : wakePlan.fast ? "fast" : "plain", connected && fetchedBoth, appStartMs, wifiStartedMs,
       panelReadyMs, wifiMs, fetchedMs, visibleMs, msSinceBoot());
 }
 
-void sleepFor(uint32_t seconds, bool fast) {
+void sleepFor(uint32_t seconds, bool fast, bool usePsk) {
   wakePlan.magic = wakePlanMagic;
   wakePlan.fast = fast;
+  wakePlan.usePsk = usePsk;
   wakePlan.channel = WiFi.channel();
   memcpy(wakePlan.bssid, WiFi.BSSID(), 6);
   wakePlan.ip = WiFi.localIP();
@@ -510,8 +512,11 @@ void sleepFor(uint32_t seconds, bool fast) {
   strlcpy(wakePlan.shownName, currentStep, sizeof wakePlan.shownName);
   strlcpy(wakePlan.nextName, strcmp(currentStep, "step-a") == 0 ? "step-b" : "step-a",
           sizeof wakePlan.nextName);
-  Serial.printf("sleeping seconds=%lu mode=%s\n", (unsigned long)seconds, fast ? "fast" : "plain");
+  Serial.printf("sleeping seconds=%lu mode=%s\n", (unsigned long)seconds,
+                usePsk ? "psk" : fast ? "fast" : "plain");
   Serial.flush();
+  WiFi.disconnect();
+  delay(20);
   esp_sleep_enable_timer_wakeup((uint64_t)seconds * 1000000);
   esp_deep_sleep_start();
 }
@@ -547,6 +552,9 @@ void handleLine(char* line) {
     WiFi.disconnect();
     startWifi();
     Serial.printf("wifi connected=%d\n", waitForWifi());
+  } else if (strcmp(line, "psk") == 0) {
+    preferences.putString("psk", rest);
+    Serial.printf("psk stored length=%u\n", (unsigned)strlen(rest));
   } else if (strcmp(line, "server") == 0) {
     char host[40];
     unsigned port = 8021;
@@ -580,7 +588,7 @@ void handleLine(char* line) {
     unsigned long seconds = 5;
     char mode[8] = "fast";
     sscanf(rest, "%lu %7s", &seconds, mode);
-    sleepFor(seconds, strcmp(mode, "fast") == 0);
+    sleepFor(seconds, strcmp(mode, "plain") != 0, strcmp(mode, "psk") == 0);
   } else if (strcmp(line, "pm") == 0) {
     probeLightSleep();
   } else if (strcmp(line, "ticks") == 0) {
