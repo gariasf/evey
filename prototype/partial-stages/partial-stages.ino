@@ -5,6 +5,11 @@
 
 Seeed_GFX display(Seeed_Product::reTerminal_E1001);
 
+constexpr uint8_t clockPin = 7;
+constexpr uint8_t misoPin = 8;
+constexpr uint8_t mosiPin = 9;
+constexpr uint8_t chipSelectPin = 10;
+constexpr uint8_t dataCommandPin = 11;
 constexpr uint8_t resetPin = 12;
 constexpr uint8_t busyPin = 13;
 constexpr uint16_t panelWidth = 800;
@@ -15,6 +20,7 @@ constexpr uint32_t busyTimeoutUs = 30000000;
 constexpr uint8_t runsPerSeries = 2;
 
 enum class Variant { Stock, PowerCycled, Powered };
+enum class TransferMode { PerByte, Bulk, BulkNewOnly };
 
 struct Window {
   uint16_t x;
@@ -39,6 +45,8 @@ struct Stages {
 IBus* bus = nullptr;
 uint8_t* frameBuffer = nullptr;
 uint8_t* shownFrame = nullptr;
+uint8_t* windowBuffer = nullptr;
+TransferMode transferMode = TransferMode::PerByte;
 
 float elapsedMs(uint32_t startUs) { return (micros() - startUs) / 1000.0f; }
 
@@ -48,9 +56,34 @@ void waitReady() {
   }
 }
 
+void send(bool isData, const uint8_t* bytes, size_t length) {
+  if (transferMode == TransferMode::PerByte) {
+    if (isData) {
+      bus->writeData(bytes, length);
+    } else {
+      bus->writeCommand(bytes[0]);
+    }
+    return;
+  }
+  digitalWrite(dataCommandPin, isData ? HIGH : LOW);
+  SPI.beginTransaction(SPISettings(10000000, MSBFIRST, SPI_MODE0));
+  digitalWrite(chipSelectPin, LOW);
+  SPI.writeBytes(bytes, length);
+  digitalWrite(chipSelectPin, HIGH);
+  SPI.endTransaction();
+}
+
 void command(uint8_t code, std::initializer_list<uint8_t> data = {}) {
-  bus->writeCommand(code);
-  for (uint8_t value : data) bus->writeData(value);
+  send(false, &code, 1);
+  if (data.size() > 0) send(true, data.begin(), data.size());
+}
+
+void takeOverSpi() {
+  bus->end();
+  pinMode(chipSelectPin, OUTPUT);
+  pinMode(dataCommandPin, OUTPUT);
+  digitalWrite(chipSelectPin, HIGH);
+  SPI.begin(clockPin, misoPin, mosiPin, -1);
 }
 
 float hardwareReset() {
@@ -77,8 +110,8 @@ void loadPartialLut(uint8_t framesPerPhase, uint8_t pll) {
   const uint8_t levelsByTable[] = {0x00, 0x00, 0x60, 0x90, 0x00, 0x00};
   for (uint8_t table = 0; table < sizeof levelsByTable; table++) {
     uint8_t lut[42] = {levelsByTable[table], framesPerPhase, framesPerPhase, 0, 0, 1};
-    bus->writeCommand(0x20 + table);
-    bus->writeData(lut, sizeof lut);
+    command(0x20 + table);
+    send(true, lut, sizeof lut);
   }
 }
 
@@ -105,6 +138,23 @@ float deepSleep() {
   return elapsedMs(startUs);
 }
 
+void writePlane(uint8_t plane, const uint8_t* frame, const Window& window) {
+  const size_t firstByte = window.x / 8;
+  const size_t windowRowBytes = window.width / 8;
+  command(plane);
+  if (transferMode == TransferMode::PerByte) {
+    for (uint16_t row = 0; row < window.height; row++) {
+      send(true, frame + (window.y + row) * rowBytes + firstByte, windowRowBytes);
+    }
+    return;
+  }
+  for (uint16_t row = 0; row < window.height; row++) {
+    memcpy(windowBuffer + row * windowRowBytes, frame + (window.y + row) * rowBytes + firstByte,
+           windowRowBytes);
+  }
+  send(true, windowBuffer, windowRowBytes * window.height);
+}
+
 float transfer(const Window& window) {
   const uint32_t startUs = micros();
   const uint16_t xEnd = window.x + window.width - 1;
@@ -114,16 +164,8 @@ float transfer(const Window& window) {
   command(0x90, {uint8_t(window.x >> 8), uint8_t(window.x), uint8_t(xEnd >> 8), uint8_t(xEnd),
                  uint8_t(window.y >> 8), uint8_t(window.y), uint8_t(yEnd >> 8), uint8_t(yEnd),
                  0x01});
-  const size_t firstByte = window.x / 8;
-  const size_t windowRowBytes = window.width / 8;
-  bus->writeCommand(0x10);
-  for (uint16_t row = 0; row < window.height; row++) {
-    bus->writeData(shownFrame + (window.y + row) * rowBytes + firstByte, windowRowBytes);
-  }
-  bus->writeCommand(0x13);
-  for (uint16_t row = 0; row < window.height; row++) {
-    bus->writeData(frameBuffer + (window.y + row) * rowBytes + firstByte, windowRowBytes);
-  }
+  if (transferMode != TransferMode::BulkNewOnly) writePlane(0x10, shownFrame, window);
+  writePlane(0x13, frameBuffer, window);
   return elapsedMs(startUs);
 }
 
@@ -189,6 +231,7 @@ void setup() {
   bus = &display.driverPtr()->bus();
   frameBuffer = static_cast<Panel_EPaper&>(display.panel()).frameBuffer();
   shownFrame = static_cast<uint8_t*>(malloc(frameBytes));
+  windowBuffer = static_cast<uint8_t*>(malloc(frameBytes));
   pinMode(resetPin, OUTPUT);
   pinMode(busyPin, INPUT);
 
@@ -202,16 +245,19 @@ void setup() {
   Serial.printf("variant=full_refresh panel_ms=%.1f\n", elapsedMs(fullStartUs));
   memcpy(shownFrame, frameBuffer, frameBytes);
 
-  const uint8_t pllSweep[] = {0x05, 0x06, 0x07, 0x08, 0x0A, 0x0C, 0x0F};
-  for (uint8_t pll : pllSweep) {
-    hardwareReset();
-    loadPartialLut(10, pll);
-    powerOn(1);
-    char label[32];
-    snprintf(label, sizeof label, "lut_20_frames_pll_%02X", pll);
-    runSeries(Variant::Powered, label, statusWindow);
-    powerOff();
+  const TransferMode transferModes[] = {TransferMode::PerByte, TransferMode::Bulk,
+                                       TransferMode::BulkNewOnly};
+  const char* transferLabels[] = {"per_byte", "bulk", "bulk_new_only"};
+  hardwareReset();
+  loadPartialLut(10, 0x08);
+  powerOn(1);
+  for (uint8_t mode = 0; mode < 3; mode++) {
+    if (mode == 1) takeOverSpi();
+    transferMode = transferModes[mode];
+    runSeries(Variant::Powered, transferLabels[mode], statusWindow);
+    runSeries(Variant::Powered, transferLabels[mode], fullWindow);
   }
+  powerOff();
   deepSleep();
   Serial.println("done");
 }
