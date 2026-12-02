@@ -66,11 +66,11 @@ float hardwareReset() {
   return elapsedMs(startUs);
 }
 
-void loadPartialLut(uint8_t framesPerPhase) {
+void loadPartialLut(uint8_t framesPerPhase, uint8_t pll) {
   command(0x00, {0x3F});
   command(0x01, {0x07, 0x17, 0x3F, 0x3F, 0x09});
   command(0x06, {0x17, 0x17, 0x28, 0x17});
-  command(0x30, {0x06});
+  command(0x30, {pll});
   command(0x82, {0x16});
   command(0x61, {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
   command(0xE0, {0x00});
@@ -202,13 +202,13 @@ void setup() {
   Serial.printf("variant=full_refresh panel_ms=%.1f\n", elapsedMs(fullStartUs));
   memcpy(shownFrame, frameBuffer, frameBytes);
 
-  const uint8_t framesPerPhaseSweep[] = {20, 15, 10};
-  for (uint8_t framesPerPhase : framesPerPhaseSweep) {
+  const uint8_t pllSweep[] = {0x05, 0x06, 0x07, 0x08, 0x0A, 0x0C, 0x0F};
+  for (uint8_t pll : pllSweep) {
     hardwareReset();
-    loadPartialLut(framesPerPhase);
+    loadPartialLut(10, pll);
     powerOn(1);
     char label[32];
-    snprintf(label, sizeof label, "lut_%u_frames", 2 * framesPerPhase);
+    snprintf(label, sizeof label, "lut_20_frames_pll_%02X", pll);
     runSeries(Variant::Powered, label, statusWindow);
     powerOff();
   }
