@@ -20,11 +20,16 @@ Any other choice the agent makes itself and states, with its reason, in the PR b
 - **Exit criteria.** A milestone's exit criteria are commands plus observable results, written on the milestone before its first ticket opens.
   - It closes when every criterion has been run and its output pasted on the milestone.
   - "Looks done" never closes a milestone.
+  - A later milestone carries provisional criteria, finalized when it is charted.
 - **Order.** The ladder's order and each milestone's one-line goal live on the Foundations and ladder map, under *Decisions so far*. Every reordering amends it with a decision comment: what moved, why, and what it displaces.
 - **Standard exit clause.** Every milestone's exit also includes:
   - The verify command exits 0.
   - Each terminal screen the milestone changed is posted on the milestone, rendered at the panel's native resolution in 1-bit.
   - The research notes behind the next milestone's decisions have their load-bearing claims checked against primary sources.
+- **Lived use.** A milestone that adds an input the owner makes exits with that input running on the host. The next milestone's exit includes its usage report:
+  - `npm run usage -- --weeks 4` (created in M1), over at least four weeks of real use, posted on the milestone.
+  - The owner's verdict on each input: keep it, turn it into a default, or cut it.
+  - An input nobody used becomes a ticket, not a failed milestone.
 
 ## Tickets
 

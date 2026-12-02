@@ -159,7 +159,7 @@ A recipe missing exactly one ingredient from the pantry.
 ### Planning and shopping
 
 **Plan**:
-The recipes chosen for a batch session, each with its batch multiplier.
+The recipes chosen for the next session, one or several, each with its batch multiplier.
 _Avoid_: menu, meal plan
 
 **Planner**:
