@@ -522,16 +522,17 @@ void sleepFor(uint32_t seconds, bool fast, bool usePsk) {
 }
 
 void probeLightSleep() {
-  esp_pm_config_t config = {.max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true};
-  Serial.printf("pm light_sleep result=%s\n", esp_err_to_name(esp_pm_configure(&config)));
+  esp_pm_config_t lightSleepConfig = {
+      .max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = true};
+  Serial.printf("lightsleep result=%s\n", esp_err_to_name(esp_pm_configure(&lightSleepConfig)));
 }
 
 void setPowerSave(const char* mode) {
   wifi_ps_type_t type = WIFI_PS_MIN_MODEM;
   if (strcmp(mode, "none") == 0) type = WIFI_PS_NONE;
   if (strcmp(mode, "max") == 0) type = WIFI_PS_MAX_MODEM;
-  const bool ok = WiFi.setSleep(type);
-  Serial.printf("ps mode=%s ok=%d\n", mode, ok);
+  const bool accepted = WiFi.setSleep(type);
+  Serial.printf("powersave mode=%s accepted=%d\n", mode, accepted);
 }
 
 void handleLine(char* line) {
@@ -580,7 +581,7 @@ void handleLine(char* line) {
     Serial.printf("status wifi=%d ip=%s channel=%d rssi=%d server=%s:%u\n", WiFi.status(),
                   WiFi.localIP().toString().c_str(), WiFi.channel(), WiFi.RSSI(), serverHost,
                   serverPort);
-  } else if (strcmp(line, "ps") == 0) {
+  } else if (strcmp(line, "powersave") == 0) {
     setPowerSave(rest);
   } else if (strcmp(line, "press") == 0) {
     char format[8] = "png", region[8] = "full";
@@ -599,7 +600,7 @@ void handleLine(char* line) {
     char mode[8] = "fast";
     sscanf(rest, "%lu %7s", &seconds, mode);
     sleepFor(seconds, strcmp(mode, "plain") != 0, strcmp(mode, "psk") == 0);
-  } else if (strcmp(line, "pm") == 0) {
+  } else if (strcmp(line, "lightsleep") == 0) {
     probeLightSleep();
   } else if (strcmp(line, "ticks") == 0) {
     const uint32_t seconds = atoi(rest);

@@ -53,15 +53,18 @@ def send(line):
     port.write((line + "\n").encode())
 
 
+def host_ip():
+    return subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+
+
 def setup(credentials_path):
     ssid, password = Path(credentials_path).expanduser().read_text().splitlines()[:2]
-    mac_ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
     send(f"wifi {ssid}\t{password}")
     print(wait_for(("wifi connected",), 30)[0])
     pairwise_master_key = hashlib.pbkdf2_hmac("sha1", password.encode(), ssid.encode(), 4096, 32).hex()
     send(f"psk {pairwise_master_key}")
     print(wait_for(("psk",))[0])
-    send(f"server {mac_ip} 8021")
+    send(f"server {host_ip()} 8021")
     print(wait_for(("server",))[0])
     send("status")
     print(wait_for(("status",))[0])
@@ -69,11 +72,13 @@ def setup(credentials_path):
 
 def matrix(presses_per_case):
     stages = ["request_out_ms", "first_byte_ms", "last_byte_ms", "decoded_ms", "power_ready_ms", "visible_ms", "second_pass_ms"]
+    send("label ")
+    wait_for(("label",))
     print("| Power save | Format | Region | Server delay | Bytes | " + " | ".join(stages) + " | Failed |")
     print("|---" * (len(stages) + 6) + "|")
     for power_save in ["none", "min", "max"]:
-        send(f"ps {power_save}")
-        wait_for(("ps",))
+        send(f"powersave {power_save}")
+        wait_for(("powersave",))
         for image_format in ["bin", "png"]:
             for region in ["full", "timer"]:
                 for delay_ms in [0, 100]:
@@ -122,8 +127,7 @@ def router_answers(gateway):
 
 
 def wifi_loss(gateway):
-    mac_ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
-    send(f"server {mac_ip} 8021")
+    send(f"server {host_ip()} 8021")
     wait_for(("server",))
     send("pin")
     print(wait_for(("pinned",), 30)[0], flush=True)
@@ -133,7 +137,7 @@ def wifi_loss(gateway):
     last_gateway_reply = None
     gateway_back = None
     gateway_lost = False
-    last_ping = 0
+    last_router_check = 0
     events = []
     last_tick_wifi = None
     deadline = time.monotonic() + 540
@@ -148,8 +152,8 @@ def wifi_loss(gateway):
                 print(f"  {arrived:.1f} board: {line}", flush=True)
             last_tick_wifi = tick["wifi"]
         now = time.monotonic()
-        if now - last_ping >= 0.25:
-            last_ping = now
+        if now - last_router_check >= 0.25:
+            last_router_check = now
             reachable = router_answers(gateway)
             if reachable and not gateway_lost:
                 last_gateway_reply = now
@@ -162,8 +166,7 @@ def wifi_loss(gateway):
         if gateway_back and any(line.startswith("wifi_event got_ip") and arrived > last_gateway_reply for arrived, line in events):
             break
     time.sleep(2)
-    mac_ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
-    send(f"server {mac_ip} 8021")
+    send(f"server {host_ip()} 8021")
     wait_for(("server",))
     send("press png full 0")
     print("  first press after reconnect: " + str(wait_for(("press", "press_failed"))[0]))
