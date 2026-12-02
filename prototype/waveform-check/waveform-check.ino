@@ -2,6 +2,7 @@
 #include <panel/Panel_EPaper.h>
 #include <font/GFXFF/FreeSans9pt7b.h>
 #include <font/GFXFF/FreeSans12pt7b.h>
+#include <font/GFXFF/FreeSansBold18pt7b.h>
 #include <font/GFXFF/FreeSansBold24pt7b.h>
 #include <initializer_list>
 
@@ -232,6 +233,12 @@ void drawStepScreen() {
   display.setFreeFont(&FreeSans12pt7b);
   display.drawString(secondStep ? "Fixture broth   step 4 of 7" : "Fixture broth   step 3 of 7",
                      24, 16);
+  char line[128];
+  snprintf(line, sizeof line, "W%u  #%lu", waveformIndex + 1, (unsigned long)partialsSinceFull);
+  display.setTextDatum(TR_DATUM);
+  display.setFreeFont(&FreeSansBold18pt7b);
+  display.drawString(line, panelWidth - 24, 10);
+  display.setTextDatum(TL_DATUM);
   display.setTextColor(TFT_BLACK);
   display.setFreeFont(&FreeSansBold24pt7b);
   display.drawString(secondStep ? "Strain into a jug" : "Simmer the stock", 24, 80);
@@ -248,8 +255,7 @@ void drawStepScreen() {
   }
   display.drawFastHLine(0, 420, panelWidth, TFT_BLACK);
   display.setFreeFont(&FreeSans9pt7b);
-  char line[128];
-  snprintf(line, sizeof line, "%s   |   partials since full: %lu",
+  snprintf(line, sizeof line, "W%u: %s   |   partials since full: %lu", waveformIndex + 1,
            waveforms[waveformIndex].name, (unsigned long)partialsSinceFull);
   display.drawString(line, 16, 430);
   display.drawString(lastTiming, 16, 454);
@@ -330,6 +336,10 @@ void loop() {
   if (pressedNow(middleKey, nowMs) || serialKey == 'm') {
     tone(buzzerPin, buzzerFrequencyHz, beepDurationMs);
     waveformIndex = (waveformIndex + 1) % waveformCount;
+    fullRefresh();
+  }
+  if (serialKey >= '1' && serialKey < '1' + waveformCount) {
+    waveformIndex = serialKey - '1';
     fullRefresh();
   }
   if (pressedNow(leftKey, nowMs) || serialKey == 'l') {
