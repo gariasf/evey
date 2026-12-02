@@ -1,0 +1,158 @@
+# Talking to the terminal over USB
+
+How a Mac reaches the reTerminal E1001 through its USB-C port: find the port, read the chip, back up and restore the flash, flash a sketch, and read its serial log. Use it for bring-up and whenever firmware is flashed by hand.
+
+Every command here was run against the real board on 2026-12-02, except where marked untested. The tools are the bring-up path only: the firmware's toolchain is still for [Terminal–server protocol](https://github.com/gariasf/evey/issues/22) to choose (ADR 0009).
+
+## What is on the other end
+
+- **A USB-to-serial bridge, not native USB.** The USB-C port goes to a WCH CH340 (USB ID `1a86:7523`) wired to the ESP32-S3's UART0. esptool resets the chip into its bootloader through the bridge's RTS and DTR lines.
+- **No driver to install.** macOS 27 binds its own CH340 driver (`com.apple.DriverKit-AppleUSBCHCOM`) and serves the board as `/dev/cu.usbserial-<n>`. Seeed's [getting started](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) page asks for WCH's driver; it is not needed.
+- **The chip.** ESP32-S3 revision v0.2, 8 MB embedded PSRAM, 32 MB flash.
+- **The factory flash.** Seeed's partition table fills it up to `0x1E90000`:
+
+  | Partition | Kind | Start | Size |
+  |---|---|---|---|
+  | nvs | data | `0x9000` | 500 KB |
+  | otadata | data | `0x86000` | 8 KB |
+  | phy_init | data | `0x88000` | 4 KB |
+  | app0 | app | `0x90000` | 12 MB |
+  | app1 | app | `0xC90000` | 12 MB |
+  | spiffs | data | `0x1890000` | 6 MB |
+
+## Before plugging in
+
+1. Slide the power switch on the back to ON.
+2. Use a USB-C data cable, straight into the Mac, not through a hub. A charge-only cable shows no device at all.
+3. Press the green key (right) to wake the board. Seeed: "It is not possible to flash the firmware properly when the device is in the shutdown or sleep state" ([getting started](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/)).
+
+## Tools, once
+
+```sh
+brew install esptool arduino-cli
+arduino-cli config init
+arduino-cli config add board_manager.additional_urls \
+  https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+arduino-cli core update-index
+arduino-cli core install esp32:esp32@3.3.13
+library_directory="$(arduino-cli config get directories.user)/libraries/Seeed_GFX2"
+git clone https://github.com/Seeed-Studio/Seeed_GFX2.git "$library_directory"
+git -C "$library_directory" checkout b8436b2
+```
+
+- `config init` fails if a config already exists; carry on.
+- **Core 3.3.13, not 4.0.0:** Seeed_GFX2 at `b8436b2` does not compile on 4.0.0 (`invalid conversion from 'int8_t' {aka 'signed char'} to 'gpio_num_t'` in `Bus_ESP32RGB.cpp`).
+- Tested with esptool 5.7.0 and arduino-cli 1.6.0.
+
+## Find the port
+
+```sh
+ls /dev/cu.usbserial-*
+```
+
+The commands below use `/dev/cu.usbserial-10`; the number depends on the Mac's USB port.
+
+## Read the chip
+
+```sh
+esptool --port /dev/cu.usbserial-10 flash-id
+```
+
+Expect `ESP32-S3`, `Embedded PSRAM 8MB` and `Detected flash size: 32MB`.
+
+## Back up the flash
+
+The owner's board was backed up on 2026-12-02, before its first flash: 33,554,432 bytes, SHA-256 `8d1f59b016cb82ad087681a041a8a3d883b49c3e9ebcd141383a5437c8d64d33`. The image is kept off the repo, because it is Seeed's firmware and the repo is public. Repeat this only for a new board, before flashing it.
+
+A single 32 MB read fails at 921600 and at 460800 baud with `Invalid head of packet ... Possible serial noise or corruption`, and the same 1 MB at `0x300000` failed four times running at 460800. So read 1 MB at a time and fall back to slower speeds; 115200 never failed.
+
+```sh
+port=/dev/cu.usbserial-10
+backup_directory=~/reterminal-e1001-factory
+chunk_directory="$backup_directory/chunks"
+chunk_bytes=$((1024 * 1024))
+mkdir -p "$chunk_directory"
+for chunk_index in $(seq 0 31); do
+  chunk_file=$(printf '%s/chunk-%02d.bin' "$chunk_directory" "$chunk_index")
+  [ -s "$chunk_file" ] && continue
+  for baud in 460800 230400 115200; do
+    esptool --port "$port" --baud "$baud" read-flash \
+      $((chunk_index * chunk_bytes)) "$chunk_bytes" "$chunk_file" >/dev/null 2>&1 && break
+    rm -f "$chunk_file"
+  done
+  if [ -s "$chunk_file" ]; then echo "chunk $chunk_index/31 read at $baud baud"; else echo "chunk $chunk_index failed at every speed"; break; fi
+done
+if [ "$(ls "$chunk_directory" | wc -l)" -eq 32 ]; then
+  cat "$chunk_directory"/chunk-*.bin > "$backup_directory/factory-flash-32mb.bin"
+  shasum -a 256 "$backup_directory/factory-flash-32mb.bin"
+fi
+```
+
+It prints a line per chunk, and the image and its hash only once all 32 chunks are read. A run that stops part way resumes where it left off. At 460800 a chunk takes about 27 s; at 115200, 94 s.
+
+## Restore the flash
+
+Untested. Writing the image back puts the board as it was when backed up:
+
+```sh
+esptool --port /dev/cu.usbserial-10 write-flash 0 ~/reterminal-e1001-factory/factory-flash-32mb.bin
+```
+
+Also untested: Seeed's web Firmware Flasher, linked from the [getting started](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) page, installs Seeed's demo firmware without a backup, and its "Full Flash" resets the board "to factory state".
+
+## Flash a sketch
+
+```sh
+arduino-cli compile --upload -p /dev/cu.usbserial-10 \
+  --fqbn esp32:esp32:XIAO_ESP32S3:PSRAM=opi,CDCOnBoot=cdc,UploadSpeed=460800 <sketch-folder>
+```
+
+- **The board is XIAO_ESP32S3 with OPI PSRAM**, as Seeed's [Arduino page](https://wiki.seeedstudio.com/reterminal_e10xx_with_arduino/) says. Its only flash size is 8 MB, so a sketch sees 8 of the 32 MB.
+- **`CDCOnBoot=cdc` sends `Serial` to the USB-C port.** The option's ids read backwards: `cdc` is labelled Disabled, which puts `Serial` on UART0, where the CH340 is. The default, Enabled, puts it on the chip's native USB, which nothing is wired to, and the log stays silent.
+- **esptool checks what it wrote:** each region ends with `Hash of data verified.`
+- **The bring-up sketch** (keys, buzzer, partial refresh timings) is `prototype/bringup` on branch `prototype/21-key-press-to-frame`.
+
+## Read the serial log
+
+```sh
+arduino-cli monitor -p /dev/cu.usbserial-10 --config baudrate=115200,dtr=off,rts=off
+```
+
+- **DTR and RTS off.** The monitor holds both on by default, and that keeps the chip in reset: one line of garbage, then nothing.
+- The log starts with whatever the sketch prints next. The bring-up sketch prints a line per key press: `key=3 count=1 partial_ms=1306 key_to_frame_ms=1455 ok=1`.
+- Quit with Ctrl-C.
+
+## Read the boot log
+
+Boot messages print before the monitor attaches. To read them, reset the board from the Mac with a pulse on RTS and listen for 15 s, using the pyserial that Homebrew's esptool carries:
+
+```sh
+"$(brew --prefix esptool)/libexec/bin/python" -I - /dev/cu.usbserial-10 <<'EOF'
+import sys, time, serial
+port = serial.Serial()
+port.port, port.baudrate, port.timeout = sys.argv[1], 115200, 0.5
+port.dtr = port.rts = False
+port.open()
+port.rts = True
+time.sleep(0.1)
+port.rts = False
+deadline = time.time() + 15
+while time.time() < deadline:
+    line = port.readline()
+    if line:
+        print(line.decode(errors="replace").rstrip(), flush=True)
+EOF
+```
+
+It prints the ROM's boot lines (`ESP-ROM:esp32s3-20210327`, `rst:0x1 (POWERON)`) and then the sketch's first output.
+
+## When it goes wrong
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| No `/dev/cu.usbserial-*` | Charge-only cable, a hub, or the switch off | Data cable straight into the Mac; switch ON |
+| `Invalid head of packet` | Serial errors at high baud | Lower `--baud`; read in chunks as above |
+| esptool cannot connect | Board asleep | Press the green key and retry |
+| Monitor shows garbage, then nothing | DTR and RTS on hold the chip in reset | `--config baudrate=115200,dtr=off,rts=off` |
+| Monitor silent while the screen works | `Serial` on native USB | Rebuild with `CDCOnBoot=cdc` |
+| `invalid conversion ... gpio_num_t` when compiling | ESP32 core 4.0.0 | `arduino-cli core install esp32:esp32@3.3.13` |

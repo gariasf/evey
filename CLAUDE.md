@@ -32,6 +32,7 @@ The owner coordinates what is worked on. Agents implement, commit, open PRs and 
 - `GLOSSARY.md`: the vocabulary of code, tickets and reviews. `/domain-modeling` adds to it as terms are resolved.
 - `docs/adr/`: decisions that are hard to reverse. A change that contradicts one says so.
 - `docs/research/`: cited research notes, linked from tickets so each is read once.
+- `docs/terminal-over-usb.md`: reaching the terminal from a Mac over USB: port, flash backup, flashing, serial log.
 
 If any of these conflicts with the current code, **the code is the source of truth**. Flag the drift to the owner explicitly; do not silently follow stale guidance.
 
