@@ -24,19 +24,54 @@ constexpr size_t rowBytes = panelWidth / 8;
 constexpr size_t frameBytes = rowBytes * panelHeight;
 constexpr uint32_t busyTimeoutUs = 30000000;
 constexpr uint32_t spiClockHz = 10000000;
+constexpr uint8_t framesPerPhase = 10;
+constexpr uint8_t forcedCelsius = 110;
+
+namespace Command {
+constexpr uint8_t panelSetting = 0x00;
+constexpr uint8_t powerSetting = 0x01;
+constexpr uint8_t powerOff = 0x02;
+constexpr uint8_t powerOn = 0x04;
+constexpr uint8_t boosterSoftStart = 0x06;
+constexpr uint8_t oldPlane = 0x10;
+constexpr uint8_t refresh = 0x12;
+constexpr uint8_t newPlane = 0x13;
+constexpr uint8_t firstLut = 0x20;
+constexpr uint8_t frameRate = 0x30;
+constexpr uint8_t borderAndDataInterval = 0x50;
+constexpr uint8_t resolution = 0x61;
+constexpr uint8_t vcomDc = 0x82;
+constexpr uint8_t partialWindow = 0x90;
+constexpr uint8_t partialIn = 0x91;
+constexpr uint8_t cascade = 0xE0;
+constexpr uint8_t forceTemperature = 0xE5;
+}
+
+namespace PanelSetting {
+constexpr uint8_t lutFromOtp = 0x1F;
+constexpr uint8_t lutFromRegisters = 0x3F;
+}
+
+namespace Cascade {
+constexpr uint8_t sensorTemperature = 0x00;
+constexpr uint8_t fixedTemperature = 0x02;
+}
 
 struct Waveform {
   const char* name;
   bool fromOtp;
-  uint8_t pll;
+  uint8_t frameRate;
+  bool newPlaneOnly;
 };
 
 const Waveform waveforms[] = {
-    {"OTP at 110 C (Seeed_GFX2)", true, 0},
-    {"LUT 20 frames, PLL 0x06", false, 0x06},
-    {"LUT 20 frames, PLL 0x08", false, 0x08},
-    {"LUT 20 frames, PLL 0x0A", false, 0x0A},
-    {"LUT 20 frames, PLL 0x0C", false, 0x0C},
+    {"Seeed_GFX2's waveform: OTP at 110 C", true, 0, false},
+    {"LUT 20 frames, PLL 0x06", false, 0x06, false},
+    {"LUT 20 frames, PLL 0x08", false, 0x08, false},
+    {"LUT 20 frames, PLL 0x08, new plane only", false, 0x08, true},
+    {"LUT 20 frames, PLL 0x0A", false, 0x0A, false},
+    {"LUT 20 frames, PLL 0x0C", false, 0x0C, false},
+    {"LUT 20 frames, PLL 0x0F", false, 0x0F, false},
 };
 constexpr uint8_t waveformCount = sizeof waveforms / sizeof waveforms[0];
 
@@ -53,6 +88,7 @@ Key rightKey = {3, false, 0};
 uint8_t* frameBuffer = nullptr;
 uint8_t* shownFrame = nullptr;
 uint8_t waveformIndex = 0;
+bool controllerHoldsShownFrame = false;
 bool secondStep = false;
 uint32_t partialsSinceFull = 0;
 char lastTiming[96] = "no partial yet";
@@ -85,33 +121,35 @@ void hardwareReset() {
   digitalWrite(resetPin, HIGH);
   delay(10);
   waitReady();
+  controllerHoldsShownFrame = false;
 }
 
 void initWaveform(const Waveform& waveform) {
   hardwareReset();
   if (waveform.fromOtp) {
-    command(0x00, {0x1F});
-    command(0xE0, {0x02});
-    command(0xE5, {0x6E});
+    command(Command::panelSetting, {PanelSetting::lutFromOtp});
+    command(Command::cascade, {Cascade::fixedTemperature});
+    command(Command::forceTemperature, {forcedCelsius});
     return;
   }
-  command(0x00, {0x3F});
-  command(0x01, {0x07, 0x17, 0x3F, 0x3F, 0x09});
-  command(0x06, {0x17, 0x17, 0x28, 0x17});
-  command(0x30, {waveform.pll});
-  command(0x82, {0x16});
-  command(0x61, {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
+  command(Command::panelSetting, {PanelSetting::lutFromRegisters});
+  command(Command::powerSetting, {0x07, 0x17, 0x3F, 0x3F, 0x09});
+  command(Command::boosterSoftStart, {0x17, 0x17, 0x28, 0x17});
+  command(Command::frameRate, {waveform.frameRate});
+  command(Command::vcomDc, {0x16});
+  command(Command::resolution,
+          {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
   const uint8_t levelsByTable[] = {0x00, 0x00, 0x60, 0x90, 0x00, 0x00};
   for (uint8_t table = 0; table < sizeof levelsByTable; table++) {
-    const uint8_t lut[42] = {levelsByTable[table], 10, 10, 0, 0, 1};
-    command(0x20 + table);
+    const uint8_t lut[42] = {levelsByTable[table], framesPerPhase, framesPerPhase, 0, 0, 1};
+    command(Command::firstLut + table);
     send(true, lut, sizeof lut);
   }
 }
 
 float powerOn() {
   const uint32_t startUs = micros();
-  command(0x04);
+  command(Command::powerOn);
   delay(1);
   waitReady();
   return elapsedMs(startUs);
@@ -119,31 +157,34 @@ float powerOn() {
 
 float powerOff() {
   const uint32_t startUs = micros();
-  command(0x02);
+  command(Command::powerOff);
   delay(1);
   waitReady();
   return elapsedMs(startUs);
 }
 
-float transferFrame() {
+float transferFrame(bool newPlaneOnly) {
   const uint32_t startUs = micros();
-  command(0x50, {0xA9, 0x07});
-  command(0x91);
-  command(0x90, {0, 0, (panelWidth - 1) >> 8, (panelWidth - 1) & 0xFF, 0, 0,
-                 (panelHeight - 1) >> 8, (panelHeight - 1) & 0xFF, 0x01});
-  command(0x10);
-  send(true, shownFrame, frameBytes);
-  command(0x13);
+  command(Command::borderAndDataInterval, {0xA9, 0x07});
+  command(Command::partialIn);
+  command(Command::partialWindow, {0, 0, (panelWidth - 1) >> 8, (panelWidth - 1) & 0xFF, 0, 0,
+                                   (panelHeight - 1) >> 8, (panelHeight - 1) & 0xFF, 0x01});
+  if (!newPlaneOnly || !controllerHoldsShownFrame) {
+    command(Command::oldPlane);
+    send(true, shownFrame, frameBytes);
+  }
+  command(Command::newPlane);
   send(true, frameBuffer, frameBytes);
   return elapsedMs(startUs);
 }
 
 float refresh() {
   const uint32_t startUs = micros();
-  command(0x12);
+  command(Command::refresh);
   delay(1);
   waitReady();
   memcpy(shownFrame, frameBuffer, frameBytes);
+  controllerHoldsShownFrame = true;
   return elapsedMs(startUs);
 }
 
@@ -211,10 +252,10 @@ void fullRefresh() {
   partialsSinceFull = 0;
   drawStepScreen();
   hardwareReset();
-  command(0x00, {0x1F});
-  command(0xE0, {0x00});
+  command(Command::panelSetting, {PanelSetting::lutFromOtp});
+  command(Command::cascade, {Cascade::sensorTemperature});
   powerOn();
-  transferFrame();
+  transferFrame(false);
   const float refreshMs = refresh();
   powerOff();
   initWaveform(waveforms[waveformIndex]);
@@ -229,7 +270,7 @@ void partialRefresh(uint32_t keyEdgeUs) {
   drawStepScreen();
   const float drawMs = elapsedMs(drawStartUs);
   const float powerOnMs = powerOn();
-  const float transferMs = transferFrame();
+  const float transferMs = transferFrame(waveforms[waveformIndex].newPlaneOnly);
   const float refreshMs = refresh();
   const float keyToFrameMs = elapsedMs(keyEdgeUs);
   const float powerOffMs = powerOff();
