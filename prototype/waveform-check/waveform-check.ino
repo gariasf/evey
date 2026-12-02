@@ -24,7 +24,7 @@ constexpr size_t rowBytes = panelWidth / 8;
 constexpr size_t frameBytes = rowBytes * panelHeight;
 constexpr uint32_t busyTimeoutUs = 30000000;
 constexpr uint32_t spiClockHz = 10000000;
-constexpr uint8_t framesPerPhase = 10;
+constexpr uint8_t framesPerRefresh = 20;
 constexpr uint8_t forcedCelsius = 110;
 
 namespace Command {
@@ -61,17 +61,20 @@ struct Waveform {
   const char* name;
   bool fromOtp;
   uint8_t frameRate;
+  bool oneWay;
   bool newPlaneOnly;
 };
 
 const Waveform waveforms[] = {
-    {"Seeed_GFX2's waveform: OTP at 110 C", true, 0, false},
-    {"LUT 20 frames, PLL 0x06", false, 0x06, false},
-    {"LUT 20 frames, PLL 0x08", false, 0x08, false},
-    {"LUT 20 frames, PLL 0x08, new plane only", false, 0x08, true},
-    {"LUT 20 frames, PLL 0x0A", false, 0x0A, false},
-    {"LUT 20 frames, PLL 0x0C", false, 0x0C, false},
-    {"LUT 20 frames, PLL 0x0F", false, 0x0F, false},
+    {.name = "Seeed_GFX2's waveform: OTP at 110 C", .fromOtp = true},
+    {.name = "Balanced 10+10 frames, PLL 0x08", .frameRate = 0x08},
+    {.name = "One-way 20 frames, PLL 0x08", .frameRate = 0x08, .oneWay = true},
+    {.name = "One-way 20 frames, PLL 0x06", .frameRate = 0x06, .oneWay = true},
+    {.name = "One-way 20 frames, PLL 0x0A", .frameRate = 0x0A, .oneWay = true},
+    {.name = "One-way 20 frames, PLL 0x08, new plane only",
+     .frameRate = 0x08,
+     .oneWay = true,
+     .newPlaneOnly = true},
 };
 constexpr uint8_t waveformCount = sizeof waveforms / sizeof waveforms[0];
 
@@ -139,9 +142,13 @@ void initWaveform(const Waveform& waveform) {
   command(Command::vcomDc, {0x16});
   command(Command::resolution,
           {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
-  const uint8_t levelsByTable[] = {0x00, 0x00, 0x60, 0x90, 0x00, 0x00};
+  const uint8_t toWhiteLevels = waveform.oneWay ? 0x80 : 0x60;
+  const uint8_t toBlackLevels = waveform.oneWay ? 0x40 : 0x90;
+  const uint8_t levelsByTable[] = {0x00, 0x00, toWhiteLevels, toBlackLevels, 0x00, 0x00};
+  const uint8_t firstPhaseFrames = waveform.oneWay ? framesPerRefresh : framesPerRefresh / 2;
+  const uint8_t secondPhaseFrames = waveform.oneWay ? 0 : framesPerRefresh / 2;
   for (uint8_t table = 0; table < sizeof levelsByTable; table++) {
-    const uint8_t lut[42] = {levelsByTable[table], framesPerPhase, framesPerPhase, 0, 0, 1};
+    const uint8_t lut[42] = {levelsByTable[table], firstPhaseFrames, secondPhaseFrames, 0, 0, 1};
     command(Command::firstLut + table);
     send(true, lut, sizeof lut);
   }
