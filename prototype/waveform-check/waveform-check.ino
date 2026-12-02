@@ -62,20 +62,15 @@ struct Waveform {
   const char* name;
   bool fromOtp;
   uint8_t frameRate;
-  bool oneWay;
-  bool newPlaneOnly;
+  bool twoPasses;
 };
 
 const Waveform waveforms[] = {
     {.name = "Seeed_GFX2's waveform: OTP at 110 C", .fromOtp = true},
-    {.name = "Balanced 10+10 frames, PLL 0x08", .frameRate = 0x08},
-    {.name = "One-way 20 frames, PLL 0x08", .frameRate = 0x08, .oneWay = true},
-    {.name = "One-way 20 frames, PLL 0x06", .frameRate = 0x06, .oneWay = true},
-    {.name = "One-way 20 frames, PLL 0x0A", .frameRate = 0x0A, .oneWay = true},
-    {.name = "One-way 20 frames, PLL 0x08, new plane only",
-     .frameRate = 0x08,
-     .oneWay = true,
-     .newPlaneOnly = true},
+    {.name = "One way, PLL 0x06", .frameRate = 0x06},
+    {.name = "One way, two passes, PLL 0x0C", .frameRate = 0x0C, .twoPasses = true},
+    {.name = "One way, two passes, PLL 0x0A", .frameRate = 0x0A, .twoPasses = true},
+    {.name = "One way, two passes, PLL 0x08", .frameRate = 0x08, .twoPasses = true},
 };
 constexpr uint8_t waveformCount = sizeof waveforms / sizeof waveforms[0];
 
@@ -91,11 +86,12 @@ Key rightKey = {3, false, 0};
 
 uint8_t* frameBuffer = nullptr;
 uint8_t* shownFrame = nullptr;
+uint8_t* priorFrame = nullptr;
 uint8_t waveformIndex = 0;
 bool controllerHoldsShownFrame = false;
 bool secondStep = false;
 uint32_t partialsSinceFull = 0;
-char lastTiming[96] = "no partial yet";
+char lastTiming[128] = "no partial yet";
 
 float elapsedMs(uint32_t startUs) { return (micros() - startUs) / 1000.0f; }
 
@@ -143,13 +139,9 @@ void initWaveform(const Waveform& waveform) {
   command(Command::vcomDc, {0x16});
   command(Command::resolution,
           {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
-  const uint8_t toWhiteLevels = waveform.oneWay ? 0x80 : 0x60;
-  const uint8_t toBlackLevels = waveform.oneWay ? 0x40 : 0x90;
-  const uint8_t levelsByTable[] = {0x00, 0x00, toWhiteLevels, toBlackLevels, 0x00, 0x00};
-  const uint8_t firstPhaseFrames = waveform.oneWay ? framesPerRefresh : framesPerRefresh / 2;
-  const uint8_t secondPhaseFrames = waveform.oneWay ? 0 : framesPerRefresh / 2;
+  const uint8_t levelsByTable[] = {0x00, 0x00, 0x80, 0x40, 0x00, 0x00};
   for (uint8_t table = 0; table < sizeof levelsByTable; table++) {
-    const uint8_t lut[42] = {levelsByTable[table], firstPhaseFrames, secondPhaseFrames, 0, 0, 1};
+    const uint8_t lut[42] = {levelsByTable[table], framesPerRefresh, 0, 0, 0, 1};
     command(Command::firstLut + table);
     send(true, lut, sizeof lut);
   }
@@ -171,15 +163,15 @@ float powerOff() {
   return elapsedMs(startUs);
 }
 
-float transferFrame(bool newPlaneOnly) {
+float transferFrame(const uint8_t* oldFrame) {
   const uint32_t startUs = micros();
   command(Command::borderAndDataInterval, {0xA9, 0x07});
   command(Command::partialIn);
   command(Command::partialWindow, {0, 0, (panelWidth - 1) >> 8, (panelWidth - 1) & 0xFF, 0, 0,
                                    (panelHeight - 1) >> 8, (panelHeight - 1) & 0xFF, 0x01});
-  if (!newPlaneOnly || !controllerHoldsShownFrame) {
+  if (oldFrame) {
     command(Command::oldPlane);
-    send(true, shownFrame, frameBytes);
+    send(true, oldFrame, frameBytes);
   }
   command(Command::newPlane);
   send(true, frameBuffer, frameBytes);
@@ -268,7 +260,7 @@ void fullRefresh() {
   command(Command::panelSetting, {PanelSetting::lutFromOtp});
   command(Command::cascade, {Cascade::sensorTemperature});
   powerOn();
-  transferFrame(false);
+  transferFrame(shownFrame);
   const float refreshMs = refresh();
   powerOff();
   initWaveform(waveforms[waveformIndex]);
@@ -283,18 +275,27 @@ void partialRefresh(uint32_t keyEdgeUs) {
   drawStepScreen();
   const float drawMs = elapsedMs(drawStartUs);
   const float powerOnMs = powerOn();
-  const float transferMs = transferFrame(waveforms[waveformIndex].newPlaneOnly);
+  memcpy(priorFrame, shownFrame, frameBytes);
+  const float transferMs = transferFrame(controllerHoldsShownFrame ? nullptr : shownFrame);
   const float refreshMs = refresh();
   const float keyToFrameMs = elapsedMs(keyEdgeUs);
+  float secondPassMs = 0;
+  if (waveforms[waveformIndex].twoPasses) {
+    const uint32_t secondPassStartUs = micros();
+    transferFrame(priorFrame);
+    refresh();
+    secondPassMs = elapsedMs(secondPassStartUs);
+  }
   const float powerOffMs = powerOff();
   snprintf(lastTiming, sizeof lastTiming,
-           "Last press: key to frame %.0f ms (draw %.0f, power on %.0f, transfer %.0f, refresh %.0f)",
-           keyToFrameMs, drawMs, powerOnMs, transferMs, refreshMs);
+           "Key to frame %.0f ms | draw %.0f  power on %.0f  transfer %.0f  refresh %.0f  second "
+           "pass %.0f",
+           keyToFrameMs, drawMs, powerOnMs, transferMs, refreshMs, secondPassMs);
   Serial.printf(
       "partial waveform=\"%s\" count=%lu key_to_frame_ms=%.1f draw_ms=%.1f power_on_ms=%.1f "
-      "transfer_ms=%.1f refresh_ms=%.1f power_off_ms=%.1f\n",
+      "transfer_ms=%.1f refresh_ms=%.1f second_pass_ms=%.1f power_off_ms=%.1f\n",
       waveforms[waveformIndex].name, (unsigned long)partialsSinceFull, keyToFrameMs, drawMs,
-      powerOnMs, transferMs, refreshMs, powerOffMs);
+      powerOnMs, transferMs, refreshMs, secondPassMs, powerOffMs);
 }
 
 bool pressedNow(Key& key, uint32_t nowMs) {
@@ -315,6 +316,7 @@ void setup() {
   frameBuffer = static_cast<Panel_EPaper&>(display.panel()).frameBuffer();
   shownFrame = static_cast<uint8_t*>(malloc(frameBytes));
   memset(shownFrame, 0xFF, frameBytes);
+  priorFrame = static_cast<uint8_t*>(malloc(frameBytes));
   display.driverPtr()->bus().end();
   pinMode(chipSelectPin, OUTPUT);
   pinMode(dataCommandPin, OUTPUT);
