@@ -552,6 +552,16 @@ void handleLine(char* line) {
     WiFi.disconnect();
     startWifi();
     Serial.printf("wifi connected=%d\n", waitForWifi());
+  } else if (strcmp(line, "pin") == 0) {
+    uint8_t bssid[6];
+    memcpy(bssid, WiFi.BSSID(), sizeof bssid);
+    WiFi.disconnect();
+    delay(100);
+    WiFi.begin(preferences.getString("ssid", "").c_str(),
+               preferences.getString("password", "").c_str(), 0, bssid);
+    const bool connected = waitForWifi();
+    Serial.printf("pinned connected=%d channel=%d rssi=%d\n", connected, WiFi.channel(),
+                  WiFi.RSSI());
   } else if (strcmp(line, "psk") == 0) {
     preferences.putString("psk", rest);
     Serial.printf("psk stored length=%u\n", (unsigned)strlen(rest));

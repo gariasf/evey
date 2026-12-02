@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 
 import serial
+import socket
 
 port = serial.Serial()
 port.port, port.baudrate, port.timeout = sys.argv[1], 115200, 0.1
@@ -112,7 +113,20 @@ def deep_sleep(runs_per_mode):
             time.sleep(seconds_between_presses)
 
 
+def router_answers(gateway):
+    try:
+        socket.create_connection((gateway, 80), timeout=0.5).close()
+        return True
+    except OSError:
+        return False
+
+
 def wifi_loss(gateway):
+    mac_ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+    send(f"server {mac_ip} 8021")
+    wait_for(("server",))
+    send("pin")
+    print(wait_for(("pinned",), 30)[0], flush=True)
     send("ticks 600")
     wait_for(("ticks",))
     print("Switch the access point off now, wait about 60 s, then switch it back on.", flush=True)
@@ -121,17 +135,22 @@ def wifi_loss(gateway):
     gateway_lost = False
     last_ping = 0
     events = []
-    while True:
+    last_tick_wifi = None
+    deadline = time.monotonic() + 540
+    while time.monotonic() < deadline:
         line, arrived = read_line()
         if line and line.startswith(("wifi_event", "ticks_done")):
             events.append((arrived, line))
             print(f"  {arrived:.1f} board: {line}", flush=True)
-        if line and line.startswith("tick ") and int(fields(line)["late_ms"]) > 50:
-            print(f"  {arrived:.1f} board: late {line}", flush=True)
+        if line and line.startswith("tick "):
+            tick = fields(line)
+            if int(tick["late_ms"]) > 50 or tick["wifi"] != last_tick_wifi:
+                print(f"  {arrived:.1f} board: {line}", flush=True)
+            last_tick_wifi = tick["wifi"]
         now = time.monotonic()
         if now - last_ping >= 0.25:
             last_ping = now
-            reachable = subprocess.run(["ping", "-c", "1", "-t", "1", gateway], capture_output=True).returncode == 0
+            reachable = router_answers(gateway)
             if reachable and not gateway_lost:
                 last_gateway_reply = now
             if not reachable and not gateway_lost and last_gateway_reply and now - last_gateway_reply > 2:
@@ -143,6 +162,9 @@ def wifi_loss(gateway):
         if gateway_back and any(line.startswith("wifi_event got_ip") and arrived > last_gateway_reply for arrived, line in events):
             break
     time.sleep(2)
+    mac_ip = subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+    send(f"server {mac_ip} 8021")
+    wait_for(("server",))
     send("press png full 0")
     print("  first press after reconnect: " + str(wait_for(("press", "press_failed"))[0]))
     send("ticks 0")
