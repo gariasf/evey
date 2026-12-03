@@ -1,7 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Ingredient, type RecipeDocument, schemaVersion } from "./recipe.ts";
+import {
+  equipmentKinds,
+  type Ingredient,
+  type RecipeDocument,
+  type Step,
+  schemaVersion,
+} from "./recipe.ts";
 import { openStore } from "./store.ts";
 
 type JbkRecipe = {
@@ -15,6 +21,7 @@ type JbkRecipe = {
   t: number;
   af?: 1;
   i: [key: string, quantity: number | null, unit: string, note?: string][];
+  p?: number;
   s: [text: string, inputs: (number | string)[], minutes?: number][];
   u: string[];
   tr?: string;
@@ -41,6 +48,18 @@ const equipmentKindByUtensilKey: Record<string, string> = {
   airfryer: "air-fryer",
   microwave: "microwave",
 };
+const roundGramsByKind: Record<string, number> = { "frying-pan": 500, fryer: 300 };
+const stepKeywords = {
+  offTheHeat: /^(serve|plate|top|garnish|over (warm )?rice)\b|\b(fridge|chill(ed|ing)?\b)/,
+  fryer: /\b(deep|fr(y|ied)\b)|\d{3} ?°/,
+  notFryer: /\b(stir|pan|shallow)-fry/,
+  pan: /\b(fr(y|ied)\b|saut|brown|sear|glaz|toast|grill|scrambl|crisp|melt)|\bpan\b/,
+  pot: /\b(boil(?!ing water)|simmer|blanch|poach|steam|bring to)|\bpot\b|into boiling|alcohol/,
+  continuation: /\b(add|return|reduce|cook|until|heat|low|medium|high|cover)/,
+  frying: /\b(fr(y|ied)\b|saut|brown|sear|glaz|toast|grill|scrambl|crisp|roll|flip)/,
+  simmering: /\b(simmer|boil|steam|cover|uncover)/,
+};
+const chainKinds = ["frying-pan", "pot", "small-pot"];
 const stapleByBuyCode = { 0: false, 1: true, 2: true } as const;
 const unitsByIngredientKey: Record<string, Ingredient["units"]> = {
   rice: {
@@ -66,13 +85,82 @@ function keepTime(text: string) {
   return days.length > 0 ? { days: Math.min(...days), note: text } : { note: text };
 }
 
+function heldInput(step: Step, earlier: Step[]) {
+  return earlier.find(
+    (input) => step.inputs.includes(input.id) && chainKinds.includes(input.equipment?.[0] ?? ""),
+  );
+}
+
+function stepEquipment(step: Step, jbkUtensils: string[], earlier: Step[]) {
+  const lowercase = step.text.toLowerCase();
+  const hasPan = jbkUtensils.includes("pan");
+  const hasPot = jbkUtensils.includes("pot") || jbkUtensils.includes("smallpot");
+  const potKind =
+    jbkUtensils.includes("smallpot") &&
+    (!jbkUtensils.includes("pot") || lowercase.includes("alcohol"))
+      ? "small-pot"
+      : "pot";
+  if (stepKeywords.offTheHeat.test(lowercase)) return undefined;
+  if (lowercase.includes("microwave")) return ["microwave"];
+  if (
+    jbkUtensils.includes("deepfry") &&
+    stepKeywords.fryer.test(lowercase) &&
+    !stepKeywords.notFryer.test(lowercase)
+  ) {
+    return ["fryer"];
+  }
+  if (stepKeywords.pan.test(lowercase)) return [hasPan || !hasPot ? "frying-pan" : potKind];
+  if (stepKeywords.pot.test(lowercase)) return [hasPot || !hasPan ? potKind : "frying-pan"];
+  if (stepKeywords.continuation.test(lowercase)) return heldInput(step, earlier)?.equipment;
+  return undefined;
+}
+
+function inferredSteps(recipe: JbkRecipe): Step[] {
+  const foodGrams = new Map<string, number>();
+  const steps: Step[] = [];
+  for (const [index, [text, jbkInputs, minutes]] of recipe.s.entries()) {
+    const step: Step = {
+      id: `s${index}`,
+      text,
+      inputs: jbkInputs.map((input) => (typeof input === "number" ? `i${input}` : input)),
+    };
+    foodGrams.set(
+      step.id,
+      jbkInputs.reduce<number>((grams, input) => {
+        if (typeof input === "string") return grams + (foodGrams.get(input) ?? 0);
+        const [, quantity, unit] = recipe.i[input];
+        return grams + (unit === "g" && quantity ? quantity : 0);
+      }, 0),
+    );
+    step.equipment = stepEquipment(step, recipe.u, steps);
+    if (minutes) step.timer = { minutes };
+    steps.push(step);
+  }
+  for (const step of steps) {
+    const consumer = steps.find((later) => later.inputs.includes(step.id));
+    const held = heldInput(step, steps);
+    if (!step.equipment && held && consumer?.equipment?.[0] === held.equipment?.[0]) {
+      step.equipment = held.equipment;
+    }
+  }
+  for (const step of steps) {
+    const lowercase = step.text.toLowerCase();
+    const kind = step.equipment?.[0] ?? "";
+    const frying =
+      stepKeywords.frying.test(lowercase) &&
+      !stepKeywords.simmering.test(lowercase) &&
+      equipmentKinds[kind]?.onBurner;
+    if (step.timer) step.timer.attention = frying ? "hands-on" : "walk-away";
+    const grams = foodGrams.get(step.id) ?? 0;
+    if (frying && roundGramsByKind[kind] && grams > 0) {
+      step.roundCapacity = Math.max(1, Math.floor(roundGramsByKind[kind] / grams));
+    }
+  }
+  return steps;
+}
+
 function recipeDocument(recipe: JbkRecipe, id: string, shippedSet: ShippedSet): RecipeDocument {
-  const steps = recipe.s.map(([text, inputs, minutes], index) => ({
-    id: `s${index}`,
-    text,
-    inputs: inputs.map((input) => (typeof input === "number" ? `i${input}` : input)),
-    timer: minutes ? { minutes } : undefined,
-  }));
+  const steps = inferredSteps(recipe);
   const servingsCount = recipe.sv?.match(/^(\d+)(?:[–-]\d+)?$/)?.[1];
   return {
     schemaVersion,
@@ -137,13 +225,21 @@ const idsByDay = new Map(
     .map((recipe) => [recipe.source.reference.day, recipe.id]),
 );
 const rejections: string[] = [];
+const passiveMinuteFlags: string[] = [];
 for (const recipe of shippedSet.recipes) {
   const id = idsByDay.get(recipe.d) ?? randomBytes(6).toString("hex");
-  const broken = store.importRecipe(recipeDocument(recipe, id, shippedSet));
+  const document = recipeDocument(recipe, id, shippedSet);
+  const broken = store.importRecipe(document);
   if (broken.length > 0) rejections.push(`${id} (day ${recipe.d}): ${broken.join(", ")}`);
+  const walkAwayMinutes = document.source.steps
+    .filter((step) => step.timer?.attention === "walk-away")
+    .reduce((total, step) => total + (step.timer?.minutes ?? 0), 0);
+  if (recipe.p !== undefined && recipe.p !== walkAwayMinutes) {
+    passiveMinuteFlags.push(`${id} (day ${recipe.d}): passive minutes disagree with timers`);
+  }
 }
 store.close();
 console.log(
   `${shippedSet.recipes.length - rejections.length} imported, ${rejections.length} rejected`,
 );
-for (const rejection of rejections) console.log(rejection);
+for (const line of [...rejections, ...passiveMinuteFlags]) console.log(line);
