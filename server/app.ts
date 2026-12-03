@@ -1,11 +1,45 @@
+import { createHash } from "node:crypto";
 import { Hono } from "hono";
+import { bearerAuth } from "hono/bearer-auth";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
 import { emptySessionStart } from "./screens.ts";
+import type { Store } from "./store.ts";
 
-export function createApp(renderer: Renderer) {
-  return new Hono().post("/terminal", async (context) => {
-    const frame = encodePng(await renderer.render(emptySessionStart));
-    return context.body(frame, 200, { "Content-Type": "image/png" });
-  });
+export const terminalHeaders = {
+  token: "Authorization",
+  batteryMillivolts: "Battery-Millivolts",
+  rssi: "RSSI",
+  firmwareVersion: "Firmware-Version",
+  wakeReason: "Wake-Reason",
+  frameId: "Frame-Id",
+  refreshKind: "Refresh-Kind",
+} as const;
+
+const loggedHeaders = [
+  terminalHeaders.batteryMillivolts,
+  terminalHeaders.rssi,
+  terminalHeaders.firmwareVersion,
+  terminalHeaders.wakeReason,
+];
+
+export function createApp(renderer: Renderer, store: Store) {
+  return new Hono()
+    .use(
+      "/terminal",
+      bearerAuth({
+        headerName: terminalHeaders.token,
+        verifyToken: (token) => store.acceptsToken(token),
+      }),
+    )
+    .post("/terminal", async (context) => {
+      const telemetry = loggedHeaders.map((name) => `${name}=${context.req.header(name) ?? ""}`);
+      console.log(`terminal ${telemetry.join(" ")}`);
+      const frame = encodePng(await renderer.render(emptySessionStart));
+      return context.body(frame, 200, {
+        "Content-Type": "image/png",
+        [terminalHeaders.frameId]: createHash("sha256").update(frame).digest("hex").slice(0, 16),
+        [terminalHeaders.refreshKind]: "full",
+      });
+    });
 }

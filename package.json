@@ -9,7 +9,9 @@
   "scripts": {
     "verify": "mkdir -p fixtures/diffs && docker build --quiet --target verify --tag evey-verify . >/dev/null && docker run --rm --volume \"$PWD/fixtures/diffs:/app/fixtures/diffs\" evey-verify",
     "checks": "tsc --noEmit && biome ci --colors=off && node --test --test-reporter=dot 'server/**/*.test.ts'",
-    "serve": "docker build --quiet --target runtime --tag evey . >/dev/null && docker run --rm --init --publish 8021:8021 evey"
+    "image": "mkdir -p data && docker build --quiet --target runtime --tag evey . >/dev/null",
+    "serve": "npm run --silent image && docker run --rm --init --publish 8021:8021 --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey",
+    "token": "npm run --silent image && docker run --rm --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey node server/token.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

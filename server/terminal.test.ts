@@ -1,25 +1,41 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import { serve } from "@hono/node-server";
 import { PNG } from "pngjs";
-import { createApp } from "./app.ts";
+import { createApp, terminalHeaders } from "./app.ts";
 import { encodePng } from "./png.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
+import { openLiveOrFixtureStore } from "./store.ts";
 
 const goldenDirectory = new URL("../fixtures/golden/", import.meta.url);
 const diffDirectory = new URL("../fixtures/diffs/", import.meta.url);
 
+const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-terminal-"));
+const fixtureStorePath = join(temporaryDirectory, "fixture.sqlite");
+const store = openLiveOrFixtureStore(undefined, fixtureStorePath);
 const renderer = createRenderer();
-const server = serve({ fetch: createApp(renderer).fetch, port: 0 });
+const server = serve({ fetch: createApp(renderer, store).fetch, port: 0 });
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
 after(async () => {
   server.close();
   await renderer.close();
+  store.close();
+  rmSync(temporaryDirectory, { recursive: true });
 });
+
+function postTerminal(headers: Record<string, string> = {}) {
+  return fetch(`http://localhost:${port}/terminal`, { method: "POST", headers });
+}
+
+function withToken(token: string) {
+  return { [terminalHeaders.token]: `Bearer ${token}` };
+}
 
 function difference(expected: Buffer, actual: Buffer): Bitmap {
   const expectedImage = PNG.sync.read(expected);
@@ -47,10 +63,14 @@ function assertMatchesGolden(name: string, frame: Buffer) {
   );
 }
 
-test("POST /terminal answers session start's empty state as a 1-bit frame", async () => {
-  const response = await fetch(`http://localhost:${port}/terminal`, { method: "POST" });
+test("POST /terminal with the token answers session start's empty state as a 1-bit frame", async () => {
+  const response = await postTerminal(withToken(store.mintToken()));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/png");
+  assert.match(response.headers.get(terminalHeaders.frameId) ?? "", /^[0-9a-f]{16}$/);
+  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+  const sentMs = Date.parse(response.headers.get("date") ?? "");
+  assert.ok(Math.abs(Date.now() - sentMs) < 5_000, "Date is the server's clock");
   const frame = Buffer.from(await response.arrayBuffer());
   assert.deepEqual(
     {
@@ -63,4 +83,35 @@ test("POST /terminal answers session start's empty state as a 1-bit frame", asyn
     { width: 800, height: 480, bitDepth: 1, colourType: 0, interlace: 0 },
   );
   assertMatchesGolden("session-start-empty", frame);
+});
+
+test("POST /terminal without the token answers 401 and no frame", async () => {
+  store.mintToken();
+  const response = await postTerminal();
+  assert.equal(response.status, 401);
+  assert.notEqual(response.headers.get("content-type"), "image/png");
+});
+
+test("minting a new token retires the previous one, and the store keeps only a hash", async () => {
+  const retired = store.mintToken();
+  const current = store.mintToken();
+  assert.equal((await postTerminal(withToken(retired))).status, 401);
+  assert.equal((await postTerminal(withToken(`${current}x`))).status, 401);
+  assert.equal((await postTerminal(withToken(current))).status, 200);
+  assert.equal(readFileSync(fixtureStorePath).includes(current), false);
+});
+
+test("POST /terminal logs the battery, RSSI, firmware version and wake reason", async (context) => {
+  const log = context.mock.method(console, "log", () => {});
+  await postTerminal({
+    ...withToken(store.mintToken()),
+    [terminalHeaders.batteryMillivolts]: "4012",
+    [terminalHeaders.rssi]: "-61",
+    [terminalHeaders.firmwareVersion]: "0.1.0",
+    [terminalHeaders.wakeReason]: "key",
+  });
+  assert.deepEqual(
+    log.mock.calls.map((call) => call.arguments.join(" ")),
+    ["terminal Battery-Millivolts=4012 RSSI=-61 Firmware-Version=0.1.0 Wake-Reason=key"],
+  );
 });
