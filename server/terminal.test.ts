@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { serve } from "@hono/node-server";
 import { PNG } from "pngjs";
-import { createApp, terminalHeaders } from "./app.ts";
+import { createApp, terminalHeaders, tokenScheme } from "./app.ts";
 import { encodePng } from "./png.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
@@ -34,7 +34,7 @@ function postTerminal(headers: Record<string, string> = {}) {
 }
 
 function withToken(token: string) {
-  return { [terminalHeaders.token]: `Bearer ${token}` };
+  return { [terminalHeaders.token]: `${tokenScheme} ${token}` };
 }
 
 function difference(expected: Buffer, actual: Buffer): Bitmap {

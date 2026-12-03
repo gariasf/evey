@@ -16,6 +16,8 @@ export const terminalHeaders = {
   refreshKind: "Refresh-Kind",
 } as const;
 
+export const tokenScheme = "Bearer";
+
 const loggedHeaders = [
   terminalHeaders.batteryMillivolts,
   terminalHeaders.rssi,
@@ -29,6 +31,7 @@ export function createApp(renderer: Renderer, store: Store) {
       "/terminal",
       bearerAuth({
         headerName: terminalHeaders.token,
+        prefix: tokenScheme,
         verifyToken: (token) => store.acceptsToken(token),
       }),
     )

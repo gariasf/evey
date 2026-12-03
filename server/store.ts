@@ -30,7 +30,7 @@ export function openStore(path: string) {
   const replaceTerminal = database.prepare(
     "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
   );
-  const selectTerminal = database.prepare("SELECT 1 FROM terminal WHERE token_hash = ?");
+  const selectTokenHash = database.prepare("SELECT 1 FROM terminal WHERE token_hash = ?");
 
   return {
     putIngredient(ingredient: Ingredient) {
@@ -55,7 +55,7 @@ export function openStore(path: string) {
       return token;
     },
     acceptsToken(token: string): boolean {
-      return selectTerminal.get(tokenHash(token)) !== undefined;
+      return selectTokenHash.get(tokenHash(token)) !== undefined;
     },
     close() {
       database.close();
