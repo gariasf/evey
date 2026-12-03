@@ -12,29 +12,34 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  REPOSITORY: ghcr.io/${{ github.repository }}
+
 jobs:
   verify:
     strategy:
       matrix:
         include:
           - runner: ubuntu-24.04
-            arch: amd64
+            architecture: amd64
           - runner: ubuntu-24.04-arm
-            arch: arm64
+            architecture: arm64
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: npm run verify
-      - name: Push the runtime image for ${{ matrix.arch }}
+      - name: Push the runtime image for ${{ matrix.architecture }}
         if: github.event_name == 'push'
         env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}-${{ matrix.arch }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ env.REPOSITORY }}:${{ github.sha }}-${{ matrix.architecture }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker build --quiet --target runtime --tag "$IMAGE" .
           docker push --quiet "$IMAGE"
 
@@ -47,10 +52,9 @@ jobs:
     steps:
       - name: Tag the multi-arch runtime image main and with the commit
         env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE: ghcr.io/${{ github.repository }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker buildx imagetools create \
-            --tag "$IMAGE:main" --tag "$IMAGE:$GITHUB_SHA" \
-            "$IMAGE:$GITHUB_SHA-amd64" "$IMAGE:$GITHUB_SHA-arm64"
+            --tag "$REPOSITORY:main" --tag "$REPOSITORY:$GITHUB_SHA" \
+            "$REPOSITORY:$GITHUB_SHA-amd64" "$REPOSITORY:$GITHUB_SHA-arm64"
