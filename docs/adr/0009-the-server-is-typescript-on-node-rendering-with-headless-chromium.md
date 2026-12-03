@@ -29,15 +29,15 @@ Layout is the hard part of a frame: the process grid's spanning boxes, wrapped c
 - **Font: DejaVu Sans only**, the research fixture's hand-hinted font. Its licence is Bitstream Vera, DejaVu's changes are in the public domain, and its Arev glyphs carry the Arev licence. Fonts and pixel fonts are chosen after [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21) judges text on the panel.
 - **Store: `node:sqlite`**, the driver for the SQLite file of [ADR 0008](0008-the-private-store-is-one-sqlite-file-backed-up-to-a-private-repo.md). It is a release candidate in Node 24.15 and later, and synchronous, with prepared statements. Only the store module touches it, so swapping in `better-sqlite3` changes one module. Node 26 renames `DatabaseSync` to `Database`.
 - **Dependencies.** Runtime: `hono`, `@hono/node-server`, `puppeteer-core` (Apache-2.0) and `pngjs` (MIT, no dependencies), which decodes Chromium's screenshots and writes the golden images. Development: `typescript` and `@biomejs/biome`. Tests use `node:test`. Adding another dependency is a roadmap decision.
-- **One image for development, verify and the host:** `node:24-trixie-slim` with Debian's `chromium-headless-shell`, `sqlite3`, `git` and `openssh-client`.
+- **One Dockerfile, two targets.** The `runtime` target is what the host runs: `node:24-trixie-slim` with Debian's `chromium-headless-shell`, `sqlite3`, `git` and `openssh-client`. The `verify` target is `runtime` plus arduino-cli with the pinned ESP32 core and Seeed_GFX2 ([ADR 0010](0010-the-terminal-fetches-a-frame-per-press-and-keeps-its-own-timers.md)). Development and verify use `verify`, so their frames come from the host's layers, and the host never pulls the firmware toolchain.
   - It is multi-arch, amd64 and arm64.
   - The base is pinned by digest, so a Chromium upgrade arrives as a deliberate PR that refreshes the golden images.
   - `sqlite3`, `git` and `openssh-client` serve ADR 0008's nightly `.dump` and push. The deploy key is mounted from the host at runtime and never baked into the image.
 - **Delivery.**
-  - GitHub Actions builds the image on every merge to `main`, on free hosted runners (`ubuntu-24.04` and `ubuntu-24.04-arm`).
-  - It pushes the image to GHCR, tagged `main` and with the commit. The image is public, since it holds no private data.
+  - GitHub Actions builds the `runtime` image on every merge to `main`, on free hosted runners (`ubuntu-24.04` and `ubuntu-24.04-arm`).
+  - It pushes the `runtime` image to GHCR, tagged `main` and with the commit. The image is public, since it holds no private data.
   - On the host, a systemd timer pulls and restarts the container at 04:00, when no session runs. Rolling back means pinning an earlier commit's tag.
-- **The verify command is `npm run verify`.** It runs in the image through Docker, on the owner's PC and in CI on every pull request, so its pixels are the host's. It prints at most 30 lines and runs:
+- **The verify command is `npm run verify`.** It runs in the `verify` image through Docker, on the owner's PC and in CI on every pull request on both amd64 and arm64, so its pixels are the host's on either architecture. The golden PNGs must match bit for bit on both. It prints at most 30 lines and runs:
   1. `tsc --noEmit`
   2. Biome
   3. the `node:test` suites
@@ -49,8 +49,9 @@ Layout is the hard part of a frame: the process grid's spanning boxes, wrapped c
 
 - **Frames are only right on Linux.** On Windows, Chromium's anti-aliasing does not come from fontconfig, so every render, local ones included, goes through the image. The owner's PC has Docker Desktop.
 - **A golden-image change is a deliberate commit.** The before and after screens a PR must carry (`docs/agents/workflow.md`) come out of verify's render step.
-- **`puppeteer-core` is guaranteed only with the browser it bundles.** Pinning the image by digest keeps Debian's Chromium and `puppeteer-core` moving together, in one PR.
+- **`puppeteer-core` is guaranteed only with the browser it bundles.** Pinning the base image by digest keeps Debian's Chromium and `puppeteer-core` moving together, in one PR.
 - **[Key press to frame on the real board](https://github.com/gariasf/evey/issues/21) can use this renderer** for its legibility check, from a fixture recipe at 800×480.
 - **The firmware's toolchain (PlatformIO or arduino-cli) is for [Terminal–server protocol](https://github.com/gariasf/evey/issues/22)**, which chooses the firmware base. Verify calls whichever it picks.
-- **The [Milestone ladder: M0 onward](https://github.com/gariasf/evey/issues/24) places the setup.** M0 creates the verify command, the image and CI. The milestone that moves the server to the host adds the GHCR pull and its timer.
+- **The [Milestone ladder: M0 onward](https://github.com/gariasf/evey/issues/24) places the setup.** M0 creates the verify command, both images and CI. The milestone that moves the server to the host adds the GHCR pull and its timer.
 - **CLAUDE.md's Stack section no longer says "no dependency is added"**. It points here.
+- **Amended at M0's charting (2026-12-03).** One image became one Dockerfile with two targets, because the ESP32 toolchain is large and the host never runs it. CI verifies on both architectures, because the owner's PC is arm64 and no one has checked that Chromium's 1-bit output matches across them.
