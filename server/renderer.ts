@@ -1,0 +1,82 @@
+import { PNG } from "pngjs";
+import puppeteer, { type Page } from "puppeteer-core";
+
+export type Bitmap = { width: number; height: number; bits: Uint8Array };
+export type Renderer = { render(screen: string): Promise<Bitmap>; close(): Promise<void> };
+
+const width = 800;
+const height = 480;
+
+export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
+  let page: Page | undefined;
+  let framesRendered = 0;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  async function launch(): Promise<Page> {
+    const browser = await puppeteer.launch({
+      executablePath: "/usr/lib/chromium/chromium-headless-shell",
+      headless: "shell",
+      args: [
+        "--no-sandbox",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--font-render-hinting=full",
+      ],
+      defaultViewport: { width, height },
+    });
+    const [blank] = await browser.pages();
+    return blank ?? (await browser.newPage());
+  }
+
+  async function discard() {
+    const browser = page?.browser();
+    page = undefined;
+    framesRendered = 0;
+    await browser?.close().catch(() => {});
+  }
+
+  async function screenshot(screen: string): Promise<Uint8Array> {
+    if (framesRendered >= framesPerBrowser) await discard();
+    for (let attempt = 1; ; attempt++) {
+      page ??= await launch();
+      try {
+        await page.setContent(screen);
+        const image = await page.screenshot();
+        framesRendered++;
+        return image;
+      } catch (error) {
+        if (attempt === 2 || page.browser().connected) throw error;
+        await discard();
+      }
+    }
+  }
+
+  return {
+    render(screen) {
+      const frame = queue.then(async () => toBitmap(await screenshot(screen)));
+      queue = frame.catch(() => {});
+      return frame;
+    },
+    async close() {
+      await queue;
+      await discard();
+    },
+  };
+}
+
+function toBitmap(screenshot: Uint8Array): Bitmap {
+  const { data } = PNG.sync.read(Buffer.from(screenshot));
+  const bits = new Uint8Array((width * height) / 8);
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const red = data[pixel * 4];
+    const green = data[pixel * 4 + 1];
+    const blue = data[pixel * 4 + 2];
+    if (red === 255 && green === 255 && blue === 255) {
+      bits[pixel >> 3] |= 0x80 >> (pixel & 7);
+    } else if (red || green || blue) {
+      const at = `(${pixel % width}, ${Math.floor(pixel / width)})`;
+      throw new Error(`pixel ${at} is rgb(${red}, ${green}, ${blue}), not black or white`);
+    }
+  }
+  return { width, height, bits };
+}
