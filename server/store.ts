@@ -27,6 +27,7 @@ export function openStore(path: string) {
     "INSERT OR REPLACE INTO recipes (id, document) VALUES (?, ?)",
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
+  const selectRecipes = database.prepare("SELECT document FROM recipes");
   const replaceTerminal = database.prepare(
     "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
   );
@@ -48,6 +49,9 @@ export function openStore(path: string) {
     recipe(id: string): RecipeDocument | undefined {
       const row = selectRecipe.get(id);
       return row && JSON.parse(row.document as string);
+    },
+    recipes(): RecipeDocument[] {
+      return selectRecipes.all().map((row) => JSON.parse(row.document as string));
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
