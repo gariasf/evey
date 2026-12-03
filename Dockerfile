@@ -8,6 +8,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY server server
+COPY fixtures/store fixtures/store
+RUN mkdir data && chown node:node data
 USER node
 EXPOSE 8021
 CMD ["node", "server/main.ts"]

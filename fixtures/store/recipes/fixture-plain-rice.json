@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-plain-rice",
+  "source": {
+    "name": { "romaji": "Gohan", "english": "Plain rice" },
+    "reference": {
+      "author": "Fixture Cook",
+      "series": "Fixture Kitchen",
+      "day": 2,
+      "video": "https://example.com/fixture-kitchen/2"
+    },
+    "ingredients": [
+      { "id": "rice", "ingredientKey": "rice", "quantity": 300, "unit": "ml" },
+      { "id": "water", "ingredientKey": "water", "quantity": 330, "unit": "ml" },
+      { "id": "kombu", "ingredientKey": "kombu", "quantity": 1, "unit": "piece", "fixed": true }
+    ],
+    "steps": [
+      { "id": "rinse", "text": "Rinse the rice", "inputs": ["rice"], "doneCue": "until the water runs clear" },
+      { "id": "soak", "text": "Soak the rice in the water", "inputs": ["rinse", "water"], "timer": { "minutes": 30 } },
+      {
+        "id": "cook",
+        "text": "Lay the kombu on top and cook",
+        "inputs": ["soak", "kombu"],
+        "equipment": ["rice-cooker"],
+        "timer": { "minutes": 40, "attention": "walk-away" }
+      },
+      { "id": "fluff", "text": "Lift out the kombu and fluff the rice", "inputs": ["cook"] }
+    ],
+    "displayOrder": ["rinse", "soak", "cook", "fluff"]
+  },
+  "additions": {
+    "category": "rice",
+    "batchRating": "batch hero",
+    "keepTime": { "days": 1 },
+    "handsOnMinutes": 5,
+    "sessionOrdering": "Start it first; other dishes fit inside its timers."
+  }
+}
