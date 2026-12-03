@@ -22,13 +22,16 @@ after(async () => {
 });
 
 function difference(expected: Buffer, actual: Buffer): Bitmap {
-  const before = PNG.sync.read(expected);
-  const now = PNG.sync.read(actual);
-  const bits = new Uint8Array((before.width * before.height) / 8).fill(0xff);
-  for (let pixel = 0; pixel < before.width * before.height; pixel++) {
-    if (before.data[pixel * 4] !== now.data[pixel * 4]) bits[pixel >> 3] &= ~(0x80 >> (pixel & 7));
+  const expectedImage = PNG.sync.read(expected);
+  const actualImage = PNG.sync.read(actual);
+  const pixelCount = expectedImage.width * expectedImage.height;
+  const bits = new Uint8Array(pixelCount / 8).fill(0xff);
+  for (let pixel = 0; pixel < pixelCount; pixel++) {
+    if (expectedImage.data[pixel * 4] !== actualImage.data[pixel * 4]) {
+      bits[pixel >> 3] &= ~(0x80 >> (pixel & 7));
+    }
   }
-  return { width: before.width, height: before.height, bits };
+  return { width: expectedImage.width, height: expectedImage.height, bits };
 }
 
 function assertMatchesGolden(name: string, frame: Buffer) {

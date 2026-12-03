@@ -4,8 +4,9 @@ import puppeteer, { type Page } from "puppeteer-core";
 export type Bitmap = { width: number; height: number; bits: Uint8Array };
 export type Renderer = { render(screen: string): Promise<Bitmap>; close(): Promise<void> };
 
-const width = 800;
-const height = 480;
+const frameWidthPixels = 800;
+const frameHeightPixels = 480;
+const frameTimeoutMs = 2_000;
 
 export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
   let page: Page | undefined;
@@ -22,10 +23,11 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
         "--disable-dev-shm-usage",
         "--font-render-hinting=full",
       ],
-      defaultViewport: { width, height },
+      defaultViewport: { width: frameWidthPixels, height: frameHeightPixels },
+      protocolTimeout: frameTimeoutMs,
     });
-    const [blank] = await browser.pages();
-    return blank ?? (await browser.newPage());
+    const [blankPage] = await browser.pages();
+    return blankPage ?? (await browser.newPage());
   }
 
   async function discard() {
@@ -40,12 +42,12 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
     for (let attempt = 1; ; attempt++) {
       page ??= await launch();
       try {
-        await page.setContent(screen);
+        await page.setContent(screen, { timeout: frameTimeoutMs });
         const image = await page.screenshot();
         framesRendered++;
         return image;
       } catch (error) {
-        if (attempt === 2 || page.browser().connected) throw error;
+        if (attempt === 2) throw error;
         await discard();
       }
     }
@@ -66,17 +68,17 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
 
 function toBitmap(screenshot: Uint8Array): Bitmap {
   const { data } = PNG.sync.read(Buffer.from(screenshot));
-  const bits = new Uint8Array((width * height) / 8);
-  for (let pixel = 0; pixel < width * height; pixel++) {
+  const bits = new Uint8Array((frameWidthPixels * frameHeightPixels) / 8);
+  for (let pixel = 0; pixel < frameWidthPixels * frameHeightPixels; pixel++) {
     const red = data[pixel * 4];
     const green = data[pixel * 4 + 1];
     const blue = data[pixel * 4 + 2];
     if (red === 255 && green === 255 && blue === 255) {
       bits[pixel >> 3] |= 0x80 >> (pixel & 7);
     } else if (red || green || blue) {
-      const at = `(${pixel % width}, ${Math.floor(pixel / width)})`;
-      throw new Error(`pixel ${at} is rgb(${red}, ${green}, ${blue}), not black or white`);
+      const position = `(${pixel % frameWidthPixels}, ${Math.floor(pixel / frameWidthPixels)})`;
+      throw new Error(`pixel ${position} is rgb(${red}, ${green}, ${blue}), not black or white`);
     }
   }
-  return { width, height, bits };
+  return { width: frameWidthPixels, height: frameHeightPixels, bits };
 }

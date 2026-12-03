@@ -2,6 +2,7 @@ import { crc32, deflateSync } from "node:zlib";
 import type { Bitmap } from "./renderer.ts";
 
 const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const bitDepth = 1;
 
 export function encodePng({ width, height, bits }: Bitmap) {
   const rowBytes = width / 8;
@@ -12,7 +13,7 @@ export function encodePng({ width, height, bits }: Bitmap) {
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
-  header[8] = 1;
+  header[8] = bitDepth;
   return Buffer.concat([
     signature,
     chunk("IHDR", header),
