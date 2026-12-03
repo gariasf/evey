@@ -10,9 +10,9 @@
       "video": "https://example.com/fixture-kitchen/2"
     },
     "ingredients": [
-      { "id": "rice", "ingredient": "rice", "quantity": 300, "unit": "ml" },
-      { "id": "water", "ingredient": "water", "quantity": 330, "unit": "ml" },
-      { "id": "kombu", "ingredient": "kombu", "quantity": 1, "unit": "piece", "fixed": true }
+      { "id": "rice", "ingredientKey": "rice", "quantity": 300, "unit": "ml" },
+      { "id": "water", "ingredientKey": "water", "quantity": 330, "unit": "ml" },
+      { "id": "kombu", "ingredientKey": "kombu", "quantity": 1, "unit": "piece", "fixed": true }
     ],
     "steps": [
       { "id": "rinse", "text": "Rinse the rice", "inputs": ["rice"], "doneCue": "until the water runs clear" },

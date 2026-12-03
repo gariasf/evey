@@ -10,13 +10,13 @@
       "video": "https://example.com/fixture-kitchen/1"
     },
     "ingredients": [
-      { "id": "pork", "ingredient": "pork-shoulder", "quantity": 250, "unit": "g", "note": "thinly sliced" },
-      { "id": "ginger", "ingredient": "ginger", "quantity": 1, "unit": "knob" },
-      { "id": "soy", "ingredient": "soy-sauce", "quantity": 2, "unit": "tbsp" },
-      { "id": "mirin", "ingredient": "mirin", "quantity": 2, "unit": "tbsp" },
-      { "id": "oil", "ingredient": "neutral-oil", "quantity": 1, "unit": "tsp" },
-      { "id": "salt", "ingredient": "salt", "note": "to taste" },
-      { "id": "rice", "ingredient": "cooked-rice", "quantity": 300, "unit": "g", "recipe": "fixture-plain-rice" }
+      { "id": "pork", "ingredientKey": "pork-shoulder", "quantity": 250, "unit": "g", "note": "thinly sliced" },
+      { "id": "ginger", "ingredientKey": "ginger", "quantity": 1, "unit": "knob" },
+      { "id": "soy", "ingredientKey": "soy-sauce", "quantity": 2, "unit": "tbsp" },
+      { "id": "mirin", "ingredientKey": "mirin", "quantity": 2, "unit": "tbsp" },
+      { "id": "oil", "ingredientKey": "neutral-oil", "quantity": 1, "unit": "tsp" },
+      { "id": "salt", "ingredientKey": "salt", "note": "to taste" },
+      { "id": "rice", "ingredientKey": "cooked-rice", "quantity": 300, "unit": "g", "subRecipeId": "fixture-plain-rice" }
     ],
     "steps": [
       { "id": "grate", "text": "Grate the ginger into the soy sauce and mirin", "inputs": ["ginger", "soy", "mirin"] },

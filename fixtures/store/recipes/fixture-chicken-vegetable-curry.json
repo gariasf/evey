@@ -10,20 +10,20 @@
       "video": "https://example.com/fixture-kitchen/3"
     },
     "ingredients": [
-      { "id": "onion", "ingredient": "onion", "quantity": 2, "unit": "pc", "note": "sliced into wedges" },
-      { "id": "carrot", "ingredient": "carrot", "quantity": 1, "unit": "pc" },
-      { "id": "potato", "ingredient": "potato", "quantity": 2, "unit": "pc" },
-      { "id": "garlic", "ingredient": "garlic", "quantity": 2, "unit": "clove" },
-      { "id": "ginger", "ingredient": "ginger", "quantity": 1, "unit": "knob" },
-      { "id": "oil", "ingredient": "neutral-oil", "quantity": 1, "unit": "tbsp" },
-      { "id": "chicken", "ingredient": "chicken-thigh", "quantity": 300, "unit": "g", "note": "skin on, in large pieces" },
-      { "id": "water", "ingredient": "water", "quantity": 600, "unit": "ml" },
-      { "id": "roux", "ingredient": "curry-roux", "quantity": 4, "unit": "cube" },
-      { "id": "soy", "ingredient": "soy-sauce", "quantity": 1, "unit": "tsp" },
-      { "id": "honey", "ingredient": "honey", "quantity": 1, "unit": "tsp" },
-      { "id": "ketchup", "ingredient": "ketchup", "quantity": 1, "unit": "tbsp" },
-      { "id": "butter", "ingredient": "butter", "quantity": 10, "unit": "g" },
-      { "id": "peas", "ingredient": "frozen-peas", "quantity": 80, "unit": "g" }
+      { "id": "onion", "ingredientKey": "onion", "quantity": 2, "unit": "pc", "note": "sliced into wedges" },
+      { "id": "carrot", "ingredientKey": "carrot", "quantity": 1, "unit": "pc" },
+      { "id": "potato", "ingredientKey": "potato", "quantity": 2, "unit": "pc" },
+      { "id": "garlic", "ingredientKey": "garlic", "quantity": 2, "unit": "clove" },
+      { "id": "ginger", "ingredientKey": "ginger", "quantity": 1, "unit": "knob" },
+      { "id": "oil", "ingredientKey": "neutral-oil", "quantity": 1, "unit": "tbsp" },
+      { "id": "chicken", "ingredientKey": "chicken-thigh", "quantity": 300, "unit": "g", "note": "skin on, in large pieces" },
+      { "id": "water", "ingredientKey": "water", "quantity": 600, "unit": "ml" },
+      { "id": "roux", "ingredientKey": "curry-roux", "quantity": 4, "unit": "cube" },
+      { "id": "soy", "ingredientKey": "soy-sauce", "quantity": 1, "unit": "tsp" },
+      { "id": "honey", "ingredientKey": "honey", "quantity": 1, "unit": "tsp" },
+      { "id": "ketchup", "ingredientKey": "ketchup", "quantity": 1, "unit": "tbsp" },
+      { "id": "butter", "ingredientKey": "butter", "quantity": 10, "unit": "g" },
+      { "id": "peas", "ingredientKey": "frozen-peas", "quantity": 80, "unit": "g" }
     ],
     "steps": [
       {

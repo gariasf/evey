@@ -10,14 +10,14 @@
       "video": "https://example.com/fixture-kitchen/4"
     },
     "ingredients": [
-      { "id": "flour", "ingredient": "flour", "quantity": 100, "unit": "g" },
-      { "id": "egg", "ingredient": "egg", "quantity": 2, "unit": "pc" },
-      { "id": "water", "ingredient": "water", "quantity": 120, "unit": "ml" },
-      { "id": "cabbage", "ingredient": "cabbage", "quantity": 200, "unit": "g", "note": "finely shredded" },
-      { "id": "chicken", "ingredient": "chicken-thigh", "quantity": 150, "unit": "g", "note": "in small pieces" },
-      { "id": "oil", "ingredient": "neutral-oil", "quantity": 1, "unit": "tbsp" },
-      { "id": "sauce", "ingredient": "okonomi-sauce", "quantity": 2, "unit": "tbsp" },
-      { "id": "mayonnaise", "ingredient": "mayonnaise", "note": "to finish" }
+      { "id": "flour", "ingredientKey": "flour", "quantity": 100, "unit": "g" },
+      { "id": "egg", "ingredientKey": "egg", "quantity": 2, "unit": "pc" },
+      { "id": "water", "ingredientKey": "water", "quantity": 120, "unit": "ml" },
+      { "id": "cabbage", "ingredientKey": "cabbage", "quantity": 200, "unit": "g", "note": "finely shredded" },
+      { "id": "chicken", "ingredientKey": "chicken-thigh", "quantity": 150, "unit": "g", "note": "in small pieces" },
+      { "id": "oil", "ingredientKey": "neutral-oil", "quantity": 1, "unit": "tbsp" },
+      { "id": "sauce", "ingredientKey": "okonomi-sauce", "quantity": 2, "unit": "tbsp" },
+      { "id": "mayonnaise", "ingredientKey": "mayonnaise", "note": "to finish" }
     ],
     "steps": [
       { "id": "batter", "text": "Whisk the flour, egg and water into a smooth batter", "inputs": ["flour", "egg", "water"] },

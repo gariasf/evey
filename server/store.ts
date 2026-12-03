@@ -1,8 +1,8 @@
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { brokenRules, type Ingredient, type RecipeDocument } from "./recipe.ts";
+import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
 const defaultFixtureStorePath = fileURLToPath(
@@ -34,7 +34,7 @@ export function openStore(path: string) {
       const row = selectIngredient.get(key);
       return row && JSON.parse(row.ingredient as string);
     },
-    importRecipe(document: RecipeDocument): string[] {
+    importRecipe(document: RecipeDocument): Rule[] {
       const broken = brokenRules(document, (key) => selectIngredient.get(key) !== undefined);
       if (broken.length === 0) insertRecipe.run(document.id, JSON.stringify(document));
       return broken;
@@ -53,17 +53,20 @@ function readFixture(path: string) {
   return JSON.parse(readFileSync(new URL(path, fixtureDirectory), "utf8"));
 }
 
-export function openServerStore(
+export function openLiveOrFixtureStore(
   liveStorePath: string | undefined,
   fixtureStorePath = defaultFixtureStorePath,
 ): Store {
-  if (liveStorePath) return openStore(liveStorePath);
+  if (liveStorePath) {
+    if (!existsSync(liveStorePath)) throw new Error(`No live store at ${liveStorePath}`);
+    return openStore(liveStorePath);
+  }
   mkdirSync(dirname(fixtureStorePath), { recursive: true });
   const store = openStore(fixtureStorePath);
   for (const ingredient of readFixture("ingredients.json")) store.putIngredient(ingredient);
   for (const file of readdirSync(new URL("recipes/", fixtureDirectory))) {
-    const brokenRules = store.importRecipe(readFixture(`recipes/${file}`));
-    if (brokenRules.length > 0) throw new Error(`${file} breaks ${brokenRules.join(", ")}`);
+    const broken = store.importRecipe(readFixture(`recipes/${file}`));
+    if (broken.length > 0) throw new Error(`${file} breaks ${broken.join(", ")}`);
   }
   return store;
 }

@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import type { RecipeDocument } from "./recipe.ts";
-import { openServerStore, openStore } from "./store.ts";
+import type { RecipeDocument, Rule } from "./recipe.ts";
+import { openLiveOrFixtureStore, openStore } from "./store.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
 const recipeDirectory = new URL("recipes/", fixtureDirectory);
@@ -19,7 +19,7 @@ const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-store-"));
 after(() => rmSync(temporaryDirectory, { recursive: true }));
 
 test("without the live store's path, the fixture store holds every fixture as written", () => {
-  const store = openServerStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
+  const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
   for (const recipe of fixtureRecipes) assert.deepEqual(store.recipe(recipe.id), recipe);
   for (const ingredient of fixtureIngredients) {
     assert.deepEqual(store.ingredient(ingredient.key), ingredient);
@@ -32,23 +32,23 @@ test("every start of the fixture store re-imports the fixture recipes", () => {
   const [recipe] = fixtureRecipes;
   const changed = structuredClone(recipe);
   changed.source.name.english = "Changed since the last start";
-  const firstStart = openServerStore(undefined, fixtureStorePath);
+  const firstStart = openLiveOrFixtureStore(undefined, fixtureStorePath);
   firstStart.importRecipe(changed);
   firstStart.close();
 
-  const secondStart = openServerStore(undefined, fixtureStorePath);
+  const secondStart = openLiveOrFixtureStore(undefined, fixtureStorePath);
   assert.deepEqual(secondStart.recipe(recipe.id), recipe);
   secondStart.close();
 });
 
-function emptyStore(name: string) {
+function storeKnowingBreadAndButter(name: string) {
   const store = openStore(join(temporaryDirectory, `${name}.sqlite`));
   store.putIngredient({ key: "bread", name: "bread" });
   store.putIngredient({ key: "butter", name: "butter" });
   return store;
 }
 
-function toast(): RecipeDocument {
+function toastRecipe(): RecipeDocument {
   return {
     schemaVersion: 1,
     id: "fixture-toast",
@@ -61,8 +61,8 @@ function toast(): RecipeDocument {
         video: "https://example.com/9",
       },
       ingredients: [
-        { id: "bread", ingredient: "bread", quantity: 2, unit: "slice" },
-        { id: "butter", ingredient: "butter", quantity: 10, unit: "g" },
+        { id: "bread", ingredientKey: "bread", quantity: 2, unit: "slice" },
+        { id: "butter", ingredientKey: "butter", quantity: 10, unit: "g" },
       ],
       steps: [
         { id: "toast", text: "Toast the bread", inputs: ["bread"], equipment: ["oven"] },
@@ -75,9 +75,9 @@ function toast(): RecipeDocument {
 }
 
 test("importing a document whose id exists replaces it whole", () => {
-  const store = emptyStore("replace");
-  assert.deepEqual(store.importRecipe(toast()), []);
-  const correction = toast();
+  const store = storeKnowingBreadAndButter("replace");
+  assert.deepEqual(store.importRecipe(toastRecipe()), []);
+  const correction = toastRecipe();
   correction.source.steps[1].text = "Spread thinly with the butter";
   delete correction.additions.tip;
   assert.deepEqual(store.importRecipe(correction), []);
@@ -85,12 +85,12 @@ test("importing a document whose id exists replaces it whole", () => {
   store.close();
 });
 
-const invalidDocuments: [string, string, (document: RecipeDocument) => void][] = [
+const invalidDocuments: [string, Rule, (document: RecipeDocument) => void][] = [
   [
     "two roots",
     "one root",
     ({ source }) => {
-      source.steps.push({ id: "plate", text: "Warm a plate", inputs: [] });
+      source.steps.push({ id: "plate", text: "Warm the plates", inputs: [], equipment: ["oven"] });
       source.displayOrder.push("plate");
     },
   ],
@@ -128,7 +128,7 @@ const invalidDocuments: [string, string, (document: RecipeDocument) => void][] =
     "an unknown ingredient key",
     "known ingredient keys",
     ({ source }) => {
-      source.ingredients[1].ingredient = "margarine";
+      source.ingredients[1].ingredientKey = "margarine";
     },
   ],
   [
@@ -137,6 +137,38 @@ const invalidDocuments: [string, string, (document: RecipeDocument) => void][] =
     ({ source }) => {
       source.steps[0].equipment = ["hob"];
     },
+  ],
+  [
+    "a step output used twice",
+    "each step output used once",
+    ({ source }) => {
+      source.steps.push({ id: "plate", text: "Plate it", inputs: ["toast"] });
+      source.displayOrder.push("plate");
+    },
+  ],
+  [
+    "an input that names nothing",
+    "known inputs",
+    ({ source }) => source.steps[1].inputs.push("jam"),
+  ],
+  [
+    "a display order that misses a step",
+    "display order lists each step once",
+    ({ source }) => source.displayOrder.pop(),
+  ],
+  [
+    "a step with neither inputs nor equipment",
+    "a step with no inputs names equipment",
+    ({ source }) => {
+      source.steps[0].inputs = [];
+      source.steps[1].inputs.push("bread");
+      delete source.steps[0].equipment;
+    },
+  ],
+  [
+    "a step that has no inputs field",
+    "document shape",
+    ({ source }) => Reflect.deleteProperty(source.steps[1], "inputs"),
   ],
   [
     "an unknown schema version",
@@ -149,8 +181,8 @@ const invalidDocuments: [string, string, (document: RecipeDocument) => void][] =
 
 for (const [breakage, rule, breakDocument] of invalidDocuments) {
   test(`a document with ${breakage} is rejected by "${rule}" and not stored`, () => {
-    const store = emptyStore("invalid");
-    const document = toast();
+    const store = storeKnowingBreadAndButter("invalid");
+    const document = toastRecipe();
     breakDocument(document);
     assert.ok(store.importRecipe(document).includes(rule));
     assert.equal(store.recipe(document.id), undefined);
@@ -161,14 +193,19 @@ for (const [breakage, rule, breakDocument] of invalidDocuments) {
 test("with the live store's path set, the server opens that file and imports nothing", () => {
   const liveStorePath = join(temporaryDirectory, "live.sqlite");
   const liveIngredient = { key: "live-only", name: "live only" };
-  const before = openStore(liveStorePath);
-  before.putIngredient(liveIngredient);
-  before.close();
+  const liveStore = openStore(liveStorePath);
+  liveStore.putIngredient(liveIngredient);
+  liveStore.close();
 
-  const store = openServerStore(liveStorePath, join(temporaryDirectory, "unused.sqlite"));
+  const store = openLiveOrFixtureStore(liveStorePath, join(temporaryDirectory, "unused.sqlite"));
   assert.deepEqual(store.ingredient(liveIngredient.key), liveIngredient);
   for (const recipe of fixtureRecipes) assert.equal(store.recipe(recipe.id), undefined);
   assert.equal(store.ingredient(fixtureIngredients[0].key), undefined);
   assert.equal(existsSync(join(temporaryDirectory, "unused.sqlite")), false);
   store.close();
+});
+
+test("a live store path with no file behind it stops the server instead of starting empty", () => {
+  assert.throws(() => openLiveOrFixtureStore(join(temporaryDirectory, "mistyped.sqlite")));
+  assert.equal(existsSync(join(temporaryDirectory, "mistyped.sqlite")), false);
 });

@@ -13,7 +13,7 @@
         "noRestrictedImports": {
           "level": "error",
           "options": {
-            "paths": { "node:sqlite": "Only server/store.ts touches the store (ADR 0009)." }
+            "paths": { "node:sqlite": "Only server/store.ts imports node:sqlite (ADR 0009)." }
           }
         }
       }
