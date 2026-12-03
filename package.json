@@ -1,0 +1,25 @@
+{
+  "name": "evey",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "verify": "mkdir -p fixtures/diffs && docker build --quiet --target verify --tag evey-verify . >/dev/null && docker run --rm --volume \"$PWD/fixtures/diffs:/app/fixtures/diffs\" evey-verify",
+    "checks": "tsc --noEmit && biome ci --colors=off && node --test --test-reporter=dot 'server/**/*.test.ts'",
+    "serve": "docker build --quiet --target runtime --tag evey . >/dev/null && docker run --rm --init --publish 8021:8021 evey"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23",
+    "pngjs": "^7.0.0",
+    "puppeteer-core": "^26.0.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2"
+  }
+}
