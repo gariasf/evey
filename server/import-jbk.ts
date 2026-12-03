@@ -49,8 +49,8 @@ const equipmentKindByUtensilKey: Record<string, string> = {
   microwave: "microwave",
 };
 const roundGramsByKind: Record<string, number> = { "frying-pan": 500, fryer: 300 };
-const words = {
-  offTheHeat: /^(serve|over|plate|top|garnish)\b|\b(fridge|chill)/,
+const stepKeywords = {
+  offTheHeat: /^(serve|plate|top|garnish|over (warm )?rice)\b|\b(fridge|chill(ed|ing)?\b)/,
   fryer: /\b(deep|fr(y|ied)\b)|\d{3} ?°/,
   notFryer: /\b(stir|pan|shallow)-fry/,
   pan: /\b(fr(y|ied)\b|saut|brown|sear|glaz|toast|grill|scrambl|crisp|melt)|\bpan\b/,
@@ -59,6 +59,7 @@ const words = {
   frying: /\b(fr(y|ied)\b|saut|brown|sear|glaz|toast|grill|scrambl|crisp|roll|flip)/,
   simmering: /\b(simmer|boil|steam|cover|uncover)/,
 };
+const chainKinds = ["frying-pan", "pot", "small-pot"];
 const stapleByBuyCode = { 0: false, 1: true, 2: true } as const;
 const unitsByIngredientKey: Record<string, Ingredient["units"]> = {
   rice: {
@@ -84,68 +85,75 @@ function keepTime(text: string) {
   return days.length > 0 ? { days: Math.min(...days), note: text } : { note: text };
 }
 
-function stepEquipment(text: string, inputs: string[], utensils: string[], earlier: Step[]) {
-  const lowercase = text.toLowerCase();
-  const hasPan = utensils.includes("pan");
-  const hasPot = utensils.includes("pot") || utensils.includes("smallpot");
+function heldInput(step: Step, earlier: Step[]) {
+  return earlier.find(
+    (input) => step.inputs.includes(input.id) && chainKinds.includes(input.equipment?.[0] ?? ""),
+  );
+}
+
+function stepEquipment(step: Step, jbkUtensils: string[], earlier: Step[]) {
+  const lowercase = step.text.toLowerCase();
+  const hasPan = jbkUtensils.includes("pan");
+  const hasPot = jbkUtensils.includes("pot") || jbkUtensils.includes("smallpot");
   const potKind =
-    utensils.includes("smallpot") && (!utensils.includes("pot") || lowercase.includes("alcohol"))
+    jbkUtensils.includes("smallpot") &&
+    (!jbkUtensils.includes("pot") || lowercase.includes("alcohol"))
       ? "small-pot"
       : "pot";
-  if (words.offTheHeat.test(lowercase)) return undefined;
+  if (stepKeywords.offTheHeat.test(lowercase)) return undefined;
   if (lowercase.includes("microwave")) return ["microwave"];
   if (
-    utensils.includes("deepfry") &&
-    words.fryer.test(lowercase) &&
-    !words.notFryer.test(lowercase)
+    jbkUtensils.includes("deepfry") &&
+    stepKeywords.fryer.test(lowercase) &&
+    !stepKeywords.notFryer.test(lowercase)
   ) {
     return ["fryer"];
   }
-  if (words.pan.test(lowercase)) return [hasPan || !hasPot ? "frying-pan" : potKind];
-  if (words.pot.test(lowercase)) return [hasPot || !hasPan ? potKind : "frying-pan"];
-  if (words.continuation.test(lowercase)) {
-    return earlier.find((step) => inputs.includes(step.id) && holdsChainVessel(step))?.equipment;
-  }
+  if (stepKeywords.pan.test(lowercase)) return [hasPan || !hasPot ? "frying-pan" : potKind];
+  if (stepKeywords.pot.test(lowercase)) return [hasPot || !hasPan ? potKind : "frying-pan"];
+  if (stepKeywords.continuation.test(lowercase)) return heldInput(step, earlier)?.equipment;
   return undefined;
 }
 
-const holdsChainVessel = (step: Step) =>
-  ["frying-pan", "pot", "small-pot"].includes(step.equipment?.[0] ?? "");
-
 function inferredSteps(recipe: JbkRecipe): Step[] {
-  const foodGrams: number[] = [];
+  const foodGrams = new Map<string, number>();
   const steps: Step[] = [];
   for (const [index, [text, jbkInputs, minutes]] of recipe.s.entries()) {
-    const inputs = jbkInputs.map((input) => (typeof input === "number" ? `i${input}` : input));
-    foodGrams[index] = jbkInputs.reduce<number>((grams, input) => {
-      if (typeof input === "string") return grams + foodGrams[Number(input.slice(1))];
-      const [, quantity, unit] = recipe.i[input];
-      return grams + (unit === "g" && quantity ? quantity : 0);
-    }, 0);
-    const step: Step = { id: `s${index}`, text, inputs };
-    step.equipment = stepEquipment(text, inputs, recipe.u, steps);
+    const step: Step = {
+      id: `s${index}`,
+      text,
+      inputs: jbkInputs.map((input) => (typeof input === "number" ? `i${input}` : input)),
+    };
+    foodGrams.set(
+      step.id,
+      jbkInputs.reduce<number>((grams, input) => {
+        if (typeof input === "string") return grams + (foodGrams.get(input) ?? 0);
+        const [, quantity, unit] = recipe.i[input];
+        return grams + (unit === "g" && quantity ? quantity : 0);
+      }, 0),
+    );
+    step.equipment = stepEquipment(step, recipe.u, steps);
     if (minutes) step.timer = { minutes };
     steps.push(step);
   }
   for (const step of steps) {
     const consumer = steps.find((later) => later.inputs.includes(step.id));
-    const held = steps.find(
-      (earlier) => step.inputs.includes(earlier.id) && holdsChainVessel(earlier),
-    );
+    const held = heldInput(step, steps);
     if (!step.equipment && held && consumer?.equipment?.[0] === held.equipment?.[0]) {
       step.equipment = held.equipment;
     }
   }
-  for (const [index, step] of steps.entries()) {
+  for (const step of steps) {
     const lowercase = step.text.toLowerCase();
+    const kind = step.equipment?.[0] ?? "";
     const frying =
-      words.frying.test(lowercase) &&
-      !words.simmering.test(lowercase) &&
-      equipmentKinds[step.equipment?.[0] ?? ""]?.onBurner;
+      stepKeywords.frying.test(lowercase) &&
+      !stepKeywords.simmering.test(lowercase) &&
+      equipmentKinds[kind]?.onBurner;
     if (step.timer) step.timer.attention = frying ? "hands-on" : "walk-away";
-    const roundGrams = roundGramsByKind[step.equipment?.[0] ?? ""];
-    if (frying && roundGrams && foodGrams[index] > 0) {
-      step.roundCapacity = Math.max(1, Math.floor(roundGrams / foodGrams[index]));
+    const grams = foodGrams.get(step.id) ?? 0;
+    if (frying && roundGramsByKind[kind] && grams > 0) {
+      step.roundCapacity = Math.max(1, Math.floor(roundGramsByKind[kind] / grams));
     }
   }
   return steps;

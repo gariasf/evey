@@ -22,6 +22,8 @@ function runImport(liveStorePath: string | undefined) {
   });
 }
 
+const passiveMinuteFlag = "passive minutes disagree with timers";
+
 function recipesByDay(liveStorePath: string) {
   const store = openStore(liveStorePath);
   const recipes = store.recipes();
@@ -90,12 +92,17 @@ function tofuRiceBowl(id: string): RecipeDocument {
 
 test("a fixture JBK checkout imports into ADR 0006 documents, reporting ids and rules only", () => {
   const liveStorePath = join(temporaryDirectory, "first.sqlite");
-  const [counts, ...rejections] = runImport(liveStorePath).trimEnd().split("\n");
+  const [counts, ...reportLines] = runImport(liveStorePath).trimEnd().split("\n");
   assert.equal(counts, "5 imported, 1 rejected");
+  const rejections = reportLines.filter((line) => !line.endsWith(passiveMinuteFlag));
+  assert.equal(rejections.length, 1);
   assert.match(rejections[0], /^\S+ \(day 8\): each ingredient line used once$/);
 
   const recipes = recipesByDay(liveStorePath);
-  assert.deepEqual([...recipes.keys()].sort(), [10, 11, 12, 7, 9]);
+  assert.deepEqual(
+    [...recipes.keys()].sort((first, second) => first - second),
+    [7, 9, 10, 11, 12],
+  );
   const bowl = recipes.get(7);
   assert.deepEqual(bowl, tofuRiceBowl(bowl?.id ?? ""));
   assert.deepEqual(recipes.get(9)?.additions, {
@@ -137,9 +144,9 @@ test("a recipe whose passive minutes disagree with its walk-away timers is flagg
   const liveStorePath = join(temporaryDirectory, "flags.sqlite");
   const flags = runImport(liveStorePath)
     .split("\n")
-    .filter((line) => line.endsWith("passive minutes disagree with timers"));
+    .filter((line) => line.endsWith(passiveMinuteFlag));
   assert.deepEqual(flags, [
-    `${recipesByDay(liveStorePath).get(7)?.id} (day 7): passive minutes disagree with timers`,
+    `${recipesByDay(liveStorePath).get(7)?.id} (day 7): ${passiveMinuteFlag}`,
   ]);
 });
 
