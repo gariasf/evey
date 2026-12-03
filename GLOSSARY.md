@@ -63,7 +63,7 @@ What tells the cook a step is finished, such as "until translucent".
 _Avoid_: doneness, until-condition
 
 **Addition**:
-Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note or session ordering.
+Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip or session ordering.
 
 **Adaptation**:
 A labelled change to a recipe so that it keeps a diet rule.
@@ -90,6 +90,10 @@ _Avoid_: weekend session, prep session
 **Conductor**:
 What picks the next step across a session's recipes, as the session runs, within the limits of the equipment.
 _Avoid_: scheduler
+
+**Session start**:
+The terminal's screen before a session's first step: the dish, its source credit, its ingredients and the utensils to get out. Next starts the session.
+_Avoid_: recipe screen, overview
 
 **Step screen**:
 The terminal's screen during a session: the current step in large type with its quantities, the conductor's next steps, and the timer strip.
