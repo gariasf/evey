@@ -66,7 +66,7 @@ export type RecipeDocument = {
 export type Ingredient = {
   key: string;
   name: string;
-  boughtGramsPerUnit?: Record<string, number>;
+  units?: Record<string, { label: string; boughtGrams: number }>;
   owner?: { shelfName?: string; shop?: string; staple: boolean };
 };
 

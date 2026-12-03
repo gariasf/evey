@@ -67,7 +67,7 @@ function tofuRiceBowl(id: string): RecipeDocument {
       traditionalVersion: "Fixture traditional version.",
       tip: "Fixture tip.",
       utensils: ["Fixture grater", "Fixture lid"],
-      adaptation: "Fixture fish left out; tofu carries it. Keeps the no-shellfish rule.",
+      adaptation: "Fixture prawns left out; tofu carries it. Keeps the no-shellfish rule.",
     },
   };
 }
@@ -98,24 +98,39 @@ test("every dictionary ingredient arrives with its owner half, and rice with its
   runImport(liveStorePath);
   const store = openStore(liveStorePath);
   const expected = [
-    { key: "tofu", name: "Firm tofu", owner: { shelfName: "Tofu ferm", shop: "S", staple: false } },
-    { key: "salt", name: "Salt", owner: { shelfName: "Sal", shop: "S", staple: true } },
+    {
+      key: "tofu",
+      name: "Firm tofu",
+      owner: { shelfName: "Fixture shelf: tofu", shop: "S", staple: false },
+    },
+    {
+      key: "salt",
+      name: "Salt",
+      owner: { shelfName: "Fixture shelf: salt", shop: "S", staple: true },
+    },
     {
       key: "soy-sauce",
       name: "Soy sauce",
-      owner: { shelfName: "Salsa de soja", shop: "J", staple: true },
+      owner: { shelfName: "Fixture shelf: soy sauce", shop: "J", staple: true },
     },
     {
       key: "rice",
       name: "Japanese short-grain rice",
-      boughtGramsPerUnit: { g: 1 / 2.2, mlraw: 0.83 },
-      owner: { shelfName: "Arròs de gra curt", shop: "J", staple: true },
+      units: {
+        g: { label: "g cooked", boughtGrams: 1 / 2.2 },
+        mlraw: { label: "ml raw", boughtGrams: 0.83 },
+      },
+      owner: { shelfName: "Fixture shelf: rice", shop: "J", staple: true },
     },
-    { key: "water", name: "Water", owner: { shelfName: "Aigua", shop: "-", staple: true } },
+    {
+      key: "water",
+      name: "Water",
+      owner: { shelfName: "Fixture shelf: water", shop: "-", staple: true },
+    },
     {
       key: "spring-onion",
       name: "Spring onion",
-      owner: { shelfName: "Ceba tendra", shop: "F", staple: false },
+      owner: { shelfName: "Fixture shelf: spring onion", shop: "F", staple: false },
     },
   ];
   for (const ingredient of expected) assert.deepEqual(store.ingredient(ingredient.key), ingredient);

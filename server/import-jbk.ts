@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type RecipeDocument, schemaVersion } from "./recipe.ts";
+import { type Ingredient, type RecipeDocument, schemaVersion } from "./recipe.ts";
 import { openStore } from "./store.ts";
 
 type JbkRecipe = {
@@ -24,9 +24,9 @@ type JbkRecipe = {
 };
 
 type ShippedSet = {
-  R: JbkRecipe[];
-  ING: Record<string, [name: string, shelfName: string, shop: string, stock: 0 | 1 | 2]>;
-  UT: Record<string, [label: string, ownedByDefault: 0 | 1]>;
+  recipes: JbkRecipe[];
+  ingredients: Record<string, [name: string, shelfName: string, shop: string, buyCode: 0 | 1 | 2]>;
+  utensils: Record<string, [label: string, ownedByDefault: 0 | 1]>;
   airFryerNote: string;
 };
 
@@ -41,17 +41,22 @@ const equipmentKindByUtensilKey: Record<string, string> = {
   airfryer: "air-fryer",
   microwave: "microwave",
 };
-const boughtGramsPerUnit: Record<string, Record<string, number>> = {
-  rice: { g: 1 / 2.2, mlraw: 0.83 },
+const stapleByBuyCode = { 0: false, 1: true, 2: true } as const;
+const unitsByIngredientKey: Record<string, Ingredient["units"]> = {
+  rice: {
+    g: { label: "g cooked", boughtGrams: 1 / 2.2 },
+    mlraw: { label: "ml raw", boughtGrams: 0.83 },
+  },
 };
 
 function readShippedSet(checkoutPath: string): ShippedSet {
   const pagePath = join(checkoutPath, "dist", "batch-kitchen.html");
   const page = readFileSync(pagePath, "utf8");
-  const data = page.match(/const DATA = (.*);\nconst \{ R, ING, UT \} = DATA;/)?.[1];
-  const airFryerNote = page.match(/const AF_NOTE = (".*");/)?.[1];
-  if (!data || !airFryerNote) throw new Error(`No shipped set in ${pagePath}`);
-  return { ...JSON.parse(data), airFryerNote: JSON.parse(airFryerNote) };
+  const dataJson = page.match(/const DATA = (.*);\nconst \{ R, ING, UT \} = DATA;/)?.[1];
+  const airFryerNoteJson = page.match(/const AF_NOTE = (".*");/)?.[1];
+  if (!dataJson || !airFryerNoteJson) throw new Error(`No shipped set in ${pagePath}`);
+  const { R, ING, UT } = JSON.parse(dataJson);
+  return { recipes: R, ingredients: ING, utensils: UT, airFryerNote: JSON.parse(airFryerNoteJson) };
 }
 
 const ingredientKey = (jbkKey: string) => jbkKey.replaceAll(" ", "-");
@@ -68,7 +73,7 @@ function recipeDocument(recipe: JbkRecipe, id: string, shippedSet: ShippedSet): 
     inputs: inputs.map((input) => (typeof input === "number" ? `i${input}` : input)),
     timer: minutes ? { minutes } : undefined,
   }));
-  const servings = recipe.sv?.match(/\d+/)?.[0];
+  const servingsCount = recipe.sv?.match(/^(\d+)(?:[–-]\d+)?$/)?.[1];
   return {
     schemaVersion,
     id,
@@ -94,14 +99,15 @@ function recipeDocument(recipe: JbkRecipe, id: string, shippedSet: ShippedSet): 
       category: recipe.c,
       batchRating: batchRatings[recipe.b],
       keepTime: keepTime(recipe.k),
-      servings: servings === undefined ? undefined : Number(servings),
+      servings: servingsCount === undefined ? undefined : Number(servingsCount),
       handsOnMinutes: recipe.t,
       airFryerNote: recipe.af ? shippedSet.airFryerNote : undefined,
       traditionalVersion: recipe.tr,
       tip: recipe.tip,
       utensils: recipe.u
         .filter((key) => !Object.hasOwn(equipmentKindByUtensilKey, key))
-        .map((key) => shippedSet.UT[key][0]),
+        .map((key) => shippedSet.utensils[key])
+        .map(([label]) => label),
       adaptation: recipe.x && `${recipe.x} Keeps the no-shellfish rule.`,
     },
   };
@@ -116,12 +122,12 @@ if (!checkoutPath || !liveStorePath) {
 
 const shippedSet = readShippedSet(checkoutPath);
 const store = openStore(liveStorePath);
-for (const [key, [name, shelfName, shop, stock]] of Object.entries(shippedSet.ING)) {
+for (const [key, [name, shelfName, shop, buyCode]] of Object.entries(shippedSet.ingredients)) {
   store.putIngredient({
     key: ingredientKey(key),
     name,
-    boughtGramsPerUnit: boughtGramsPerUnit[key],
-    owner: { shelfName, shop, staple: stock !== 0 },
+    units: unitsByIngredientKey[key],
+    owner: { shelfName, shop, staple: stapleByBuyCode[buyCode] },
   });
 }
 const idsByDay = new Map(
@@ -131,11 +137,13 @@ const idsByDay = new Map(
     .map((recipe) => [recipe.source.reference.day, recipe.id]),
 );
 const rejections: string[] = [];
-for (const recipe of shippedSet.R) {
+for (const recipe of shippedSet.recipes) {
   const id = idsByDay.get(recipe.d) ?? randomBytes(6).toString("hex");
   const broken = store.importRecipe(recipeDocument(recipe, id, shippedSet));
   if (broken.length > 0) rejections.push(`${id} (day ${recipe.d}): ${broken.join(", ")}`);
 }
 store.close();
-console.log(`${shippedSet.R.length - rejections.length} imported, ${rejections.length} rejected`);
+console.log(
+  `${shippedSet.recipes.length - rejections.length} imported, ${rejections.length} rejected`,
+);
 for (const rejection of rejections) console.log(rejection);
