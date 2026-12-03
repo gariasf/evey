@@ -1,7 +1,9 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { createRenderer } from "./renderer.ts";
+import { openServerStore } from "./store.ts";
 
+openServerStore(process.env.EVEY_LIVE_STORE);
 const port = 8021;
 serve({ fetch: createApp(createRenderer()).fetch, port }, () => {
   console.log(`evey listening on port ${port}`);

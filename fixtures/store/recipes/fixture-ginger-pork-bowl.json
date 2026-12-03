@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-ginger-pork-bowl",
+  "source": {
+    "name": { "romaji": "Shōga-yaki don", "english": "Ginger pork rice bowl" },
+    "reference": {
+      "author": "Fixture Cook",
+      "series": "Fixture Kitchen",
+      "day": 1,
+      "video": "https://example.com/fixture-kitchen/1"
+    },
+    "ingredients": [
+      { "id": "pork", "ingredient": "pork-shoulder", "quantity": 250, "unit": "g", "note": "thinly sliced" },
+      { "id": "ginger", "ingredient": "ginger", "quantity": 1, "unit": "knob" },
+      { "id": "soy", "ingredient": "soy-sauce", "quantity": 2, "unit": "tbsp" },
+      { "id": "mirin", "ingredient": "mirin", "quantity": 2, "unit": "tbsp" },
+      { "id": "oil", "ingredient": "neutral-oil", "quantity": 1, "unit": "tsp" },
+      { "id": "salt", "ingredient": "salt", "note": "to taste" },
+      { "id": "rice", "ingredient": "cooked-rice", "quantity": 300, "unit": "g", "recipe": "fixture-plain-rice" }
+    ],
+    "steps": [
+      { "id": "grate", "text": "Grate the ginger into the soy sauce and mirin", "inputs": ["ginger", "soy", "mirin"] },
+      {
+        "id": "sear",
+        "text": "Fry the pork in the oil over high heat",
+        "inputs": ["pork", "oil"],
+        "equipment": ["frying-pan"],
+        "timer": { "minutes": 3, "upToMinutes": 4, "attention": "hands-on" },
+        "roundCapacity": 2,
+        "doneCue": "until no pink remains"
+      },
+      {
+        "id": "glaze",
+        "text": "Pour in the ginger sauce and toss",
+        "inputs": ["sear", "grate"],
+        "equipment": ["frying-pan"],
+        "timer": { "minutes": 1, "attention": "hands-on" },
+        "doneCue": "until the sauce clings"
+      },
+      { "id": "serve", "text": "Season with salt and spoon over the rice", "inputs": ["glaze", "salt", "rice"] }
+    ],
+    "displayOrder": ["grate", "sear", "glaze", "serve"],
+    "notes": ["Half-frozen pork slices thinner."]
+  },
+  "additions": {
+    "category": "main",
+    "batchRating": "batch OK",
+    "keepTime": { "days": 3, "note": "Keep the rice apart from the pork." },
+    "servings": 2,
+    "handsOnMinutes": 15,
+    "tip": "Let the pan smoke before the pork goes in.",
+    "utensils": ["grater"]
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-chicken-cabbage-pancake",
+  "source": {
+    "name": { "romaji": "Chikin okonomiyaki", "english": "Chicken and cabbage pancake" },
+    "reference": {
+      "author": "Fixture Cook",
+      "series": "Fixture Kitchen",
+      "day": 4,
+      "video": "https://example.com/fixture-kitchen/4"
+    },
+    "ingredients": [
+      { "id": "flour", "ingredient": "flour", "quantity": 100, "unit": "g" },
+      { "id": "egg", "ingredient": "egg", "quantity": 2, "unit": "pc" },
+      { "id": "water", "ingredient": "water", "quantity": 120, "unit": "ml" },
+      { "id": "cabbage", "ingredient": "cabbage", "quantity": 200, "unit": "g", "note": "finely shredded" },
+      { "id": "chicken", "ingredient": "chicken-thigh", "quantity": 150, "unit": "g", "note": "in small pieces" },
+      { "id": "oil", "ingredient": "neutral-oil", "quantity": 1, "unit": "tbsp" },
+      { "id": "sauce", "ingredient": "okonomi-sauce", "quantity": 2, "unit": "tbsp" },
+      { "id": "mayonnaise", "ingredient": "mayonnaise", "note": "to finish" }
+    ],
+    "steps": [
+      { "id": "batter", "text": "Whisk the flour, egg and water into a smooth batter", "inputs": ["flour", "egg", "water"] },
+      { "id": "fold", "text": "Fold in the cabbage and chicken", "inputs": ["batter", "cabbage", "chicken"] },
+      { "id": "heat", "text": "Heat the frying pan over a medium flame", "inputs": [], "equipment": ["frying-pan"], "timer": { "minutes": 2 } },
+      {
+        "id": "cook",
+        "text": "Oil the pan, spread in the batter and cook, flipping once",
+        "inputs": ["fold", "heat", "oil"],
+        "equipment": ["frying-pan"],
+        "timer": { "minutes": 8, "upToMinutes": 10, "attention": "hands-on" },
+        "roundCapacity": 1,
+        "doneCue": "until both sides are golden"
+      },
+      { "id": "finish", "text": "Brush with the sauce and zigzag the mayonnaise over", "inputs": ["cook", "sauce", "mayonnaise"] }
+    ],
+    "displayOrder": ["batter", "fold", "heat", "cook", "finish"]
+  },
+  "additions": {
+    "category": "main",
+    "batchRating": "cook fresh",
+    "servings": 2,
+    "handsOnMinutes": 20,
+    "airFryerNote": "Reheat at 180 °C for 4 minutes.",
+    "adaptation": "Prawns swapped for chicken thigh, keeping the no-shellfish rule."
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-chicken-vegetable-curry",
+  "source": {
+    "name": { "romaji": "Chikin yasai karē", "english": "Chicken and vegetable curry" },
+    "reference": {
+      "author": "Fixture Cook",
+      "series": "Fixture Kitchen",
+      "day": 3,
+      "video": "https://example.com/fixture-kitchen/3"
+    },
+    "ingredients": [
+      { "id": "onion", "ingredient": "onion", "quantity": 2, "unit": "pc", "note": "sliced into wedges" },
+      { "id": "carrot", "ingredient": "carrot", "quantity": 1, "unit": "pc" },
+      { "id": "potato", "ingredient": "potato", "quantity": 2, "unit": "pc" },
+      { "id": "garlic", "ingredient": "garlic", "quantity": 2, "unit": "clove" },
+      { "id": "ginger", "ingredient": "ginger", "quantity": 1, "unit": "knob" },
+      { "id": "oil", "ingredient": "neutral-oil", "quantity": 1, "unit": "tbsp" },
+      { "id": "chicken", "ingredient": "chicken-thigh", "quantity": 300, "unit": "g", "note": "skin on, in large pieces" },
+      { "id": "water", "ingredient": "water", "quantity": 600, "unit": "ml" },
+      { "id": "roux", "ingredient": "curry-roux", "quantity": 4, "unit": "cube" },
+      { "id": "soy", "ingredient": "soy-sauce", "quantity": 1, "unit": "tsp" },
+      { "id": "honey", "ingredient": "honey", "quantity": 1, "unit": "tsp" },
+      { "id": "ketchup", "ingredient": "ketchup", "quantity": 1, "unit": "tbsp" },
+      { "id": "butter", "ingredient": "butter", "quantity": 10, "unit": "g" },
+      { "id": "peas", "ingredient": "frozen-peas", "quantity": 80, "unit": "g" }
+    ],
+    "steps": [
+      {
+        "id": "cut",
+        "text": "Peel the carrot and potato, then cut them and the onion into bite-size pieces",
+        "inputs": ["onion", "carrot", "potato"]
+      },
+      { "id": "grate", "text": "Grate the garlic and ginger", "inputs": ["garlic", "ginger"] },
+      {
+        "id": "brown",
+        "text": "Heat the oil in the pot and lay the chicken in skin side down, leaving it untouched until the skin lets go of the base by itself, then turn the pieces over, tip in the cut vegetables with the grated garlic and ginger, and keep everything moving with a wooden spatula so that nothing catches on the bottom of the pot while the onion softens",
+        "inputs": ["oil", "chicken", "cut", "grate"],
+        "equipment": ["pot"],
+        "timer": { "minutes": 8, "upToMinutes": 10, "attention": "hands-on" },
+        "doneCue": "until the onion turns translucent at the edges"
+      },
+      {
+        "id": "simmer",
+        "text": "Pour in the water and simmer with the lid ajar",
+        "inputs": ["brown", "water"],
+        "equipment": ["pot"],
+        "timer": { "minutes": 20, "attention": "walk-away" }
+      },
+      {
+        "id": "season",
+        "text": "Off the heat, melt in the roux, then stir in the soy sauce, honey, ketchup and butter",
+        "inputs": ["simmer", "roux", "soy", "honey", "ketchup", "butter"],
+        "equipment": ["pot"]
+      },
+      {
+        "id": "finish",
+        "text": "Add the peas and warm through",
+        "inputs": ["season", "peas"],
+        "equipment": ["pot"],
+        "timer": { "minutes": 3, "attention": "hands-on" }
+      }
+    ],
+    "displayOrder": ["cut", "grate", "brown", "simmer", "season", "finish"]
+  },
+  "additions": {
+    "category": "main",
+    "batchRating": "batch hero",
+    "keepTime": { "days": 4, "note": "Freezes well in portions." },
+    "servings": 4,
+    "handsOnMinutes": 30,
+    "traditionalVersion": "Grate in half an apple instead of the honey.",
+    "utensils": ["wooden spatula", "grater"]
+  }
+}
