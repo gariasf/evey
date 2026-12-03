@@ -3,8 +3,8 @@ import { createApp } from "./app.ts";
 import { createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
 
-openLiveOrFixtureStore(process.env.EVEY_LIVE_STORE_PATH);
+const store = openLiveOrFixtureStore(process.env.EVEY_LIVE_STORE_PATH);
 const port = 8021;
-serve({ fetch: createApp(createRenderer()).fetch, port }, () => {
+serve({ fetch: createApp(createRenderer(), store).fetch, port }, () => {
   console.log(`evey listening on port ${port}`);
 });

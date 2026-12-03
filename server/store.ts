@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,6 +17,7 @@ export function openStore(path: string) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS ingredients (key TEXT PRIMARY KEY, ingredient TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, document TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL);
   `);
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
@@ -25,6 +27,10 @@ export function openStore(path: string) {
     "INSERT OR REPLACE INTO recipes (id, document) VALUES (?, ?)",
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
+  const replaceTerminal = database.prepare(
+    "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
+  );
+  const selectTokenHash = database.prepare("SELECT 1 FROM terminal WHERE token_hash = ?");
 
   return {
     putIngredient(ingredient: Ingredient) {
@@ -43,10 +49,22 @@ export function openStore(path: string) {
       const row = selectRecipe.get(id);
       return row && JSON.parse(row.document as string);
     },
+    mintToken(): string {
+      const token = randomBytes(32).toString("base64url");
+      replaceTerminal.run(tokenHash(token));
+      return token;
+    },
+    acceptsToken(token: string): boolean {
+      return selectTokenHash.get(tokenHash(token)) !== undefined;
+    },
     close() {
       database.close();
     },
   };
+}
+
+function tokenHash(token: string) {
+  return createHash("sha256").update(token).digest("hex");
 }
 
 function readFixture(path: string) {
