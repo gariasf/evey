@@ -51,7 +51,7 @@ export type RecipeDocument = {
   additions: {
     category?: string;
     batchRating?: "batch hero" | "batch OK" | "cook fresh";
-    keepTime?: { days: number; note?: string };
+    keepTime?: { days?: number; note?: string };
     servings?: number;
     handsOnMinutes?: number;
     airFryerNote?: string;
@@ -66,6 +66,7 @@ export type RecipeDocument = {
 export type Ingredient = {
   key: string;
   name: string;
+  boughtGramsPerUnit?: Record<string, number>;
   owner?: { shelfName?: string; shop?: string; staple: boolean };
 };
 
