@@ -31,7 +31,7 @@ Layout is the hard part of a frame: the process grid's spanning boxes, wrapped c
 - **Dependencies.** Runtime: `hono`, `@hono/node-server`, `puppeteer-core` (Apache-2.0) and `pngjs` (MIT, no dependencies), which decodes Chromium's screenshots. Frames and golden images are encoded by our own writer on `node:zlib`, because `pngjs` cannot write 1-bit images. Development: `typescript`, `@types/node` at Node 24's major, and `@biomejs/biome`. Tests use `node:test`. Adding another dependency is a roadmap decision.
 - **One Dockerfile, two targets.** The `runtime` target is what the host runs: `node:24-trixie-slim` with Debian's `chromium-headless-shell`, `sqlite3`, `git` and `openssh-client`. The `verify` target is `runtime` plus arduino-cli with the pinned ESP32 core and Seeed_GFX2 ([ADR 0010](0010-the-terminal-fetches-a-frame-per-press-and-keeps-its-own-timers.md)). Development and verify use `verify`, so their frames come from the host's layers, and the host never pulls the firmware toolchain.
   - It is multi-arch, amd64 and arm64.
-  - The base is pinned by digest, so a Chromium upgrade arrives as a deliberate PR that refreshes the golden images.
+  - The base is pinned by digest and apt reads a fixed `snapshot.debian.org` date, so a Chromium upgrade arrives as a deliberate PR that refreshes the golden images.
   - `sqlite3`, `git` and `openssh-client` serve ADR 0008's nightly `.dump` and push. The deploy key is mounted from the host at runtime and never baked into the image.
 - **Delivery.**
   - GitHub Actions builds the `runtime` image on every merge to `main`, on free hosted runners (`ubuntu-24.04` and `ubuntu-24.04-arm`).
@@ -49,10 +49,11 @@ Layout is the hard part of a frame: the process grid's spanning boxes, wrapped c
 
 - **Frames are only right on Linux.** On Windows, Chromium's anti-aliasing does not come from fontconfig, so every render, local ones included, goes through the image. The owner's PC has Docker Desktop.
 - **A golden-image change is a deliberate commit.** The before and after screens a PR must carry (`docs/agents/workflow.md`) come out of verify's render step.
-- **`puppeteer-core` is guaranteed only with the browser it bundles.** Pinning the base image by digest keeps Debian's Chromium and `puppeteer-core` moving together, in one PR.
+- **`puppeteer-core` is guaranteed only with the browser it bundles.** Pinning apt's snapshot date keeps Debian's Chromium and `puppeteer-core` moving together, in one PR.
 - **[Key press to frame on the real board](https://github.com/gariasf/evey/issues/21) can use this renderer** for its legibility check, from a fixture recipe at 800×480.
 - **The firmware's toolchain (PlatformIO or arduino-cli) is for [Terminal–server protocol](https://github.com/gariasf/evey/issues/22)**, which chooses the firmware base. Verify calls whichever it picks.
 - **The [Milestone ladder: M0 onward](https://github.com/gariasf/evey/issues/24) places the setup.** M0 creates the verify command, both images and CI. The milestone that moves the server to the host adds the GHCR pull and its timer.
 - **CLAUDE.md's Stack section no longer says "no dependency is added"**. It points here.
 - **Amended at M0's charting (2026-12-03).** One image became one Dockerfile with two targets, because the ESP32 toolchain is large and the host never runs it. CI verifies on both architectures, because the owner's PC is arm64 and no one has checked that Chromium's 1-bit output matches across them.
 - **Amended in #45 (2026-12-03), by the owner.** `@types/node` joined the development dependencies, because `tsc --noEmit` cannot check code that uses Node's modules without their declarations. It holds types only and ships nothing at runtime. `pngjs` ships no types, and its one call is declared in `server/pngjs.d.ts` rather than adding `@types/pngjs`.
+- **Amended in #61 (2026-12-04), by the owner.** The base digest did not pin Debian's packages: apt read `deb.debian.org` live, and Chromium moved from 156.0.8078.114 to 156.0.8078.129 between two builds. Both apt sources now read a fixed `snapshot.debian.org` date, and `puppeteer-core` is pinned exactly to the release paired with that Chromium's major (25.16.0 for Chrome 156).
