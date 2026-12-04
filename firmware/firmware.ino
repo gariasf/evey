@@ -71,6 +71,7 @@ constexpr char server[] = "server";
 constexpr char port[] = "port";
 constexpr char token[] = "token";
 constexpr char sequence[] = "sequence";
+constexpr char lastServerName[] = "last_name";
 constexpr char lastAddress[] = "last_address";
 }
 
@@ -113,15 +114,17 @@ char lineBuffer[256];
 size_t lineLength = 0;
 QueueHandle_t requests = nullptr;
 QueueHandle_t replies = nullptr;
-Request pending;
+Request pendingRequest;
 std::atomic<uint32_t> wifiFailures{0};
+std::atomic<uint32_t> wifiConnections{0};
 std::atomic<uint8_t> wifiFailureReason{0};
 std::atomic<bool> wifiSettingsChanged{false};
 WifiState wifiState = WifiState::waiting;
 uint32_t wifiRetryDelayMs = firstRetryDelayMs;
 uint32_t wifiNextAttemptMs = 0;
 uint32_t wifiAttemptStartMs = 0;
-uint32_t wifiFailuresBeforeAttempt = 0;
+uint32_t wifiFailuresHandled = 0;
+uint32_t wifiConnectionsHandled = 0;
 String resolvedServerName;
 IPAddress serverAddress;
 
@@ -309,8 +312,10 @@ void resolveServer(const String& serverName) {
     WiFi.hostByName(serverName.c_str(), serverAddress);
   }
   if (serverAddress == IPAddress()) {
-    source = serverAddress.fromString(preferences.getString(SettingKey::lastAddress, "")) ? "last"
-                                                                                       : "none";
+    const String lastAddress = preferences.getString(SettingKey::lastAddress, "");
+    const bool remembered = preferences.getString(SettingKey::lastServerName, "") == serverName &&
+                            serverAddress.fromString(lastAddress);
+    source = remembered ? "last" : "none";
   }
   Serial.printf("server_address name=%s address=%s source=%s\n", serverName.c_str(),
                 serverAddress.toString().c_str(), source);
@@ -318,9 +323,22 @@ void resolveServer(const String& serverName) {
 
 void rememberServerAddress() {
   const String address = serverAddress.toString();
-  if (preferences.getString(SettingKey::lastAddress, "") != address) {
+  if (preferences.getString(SettingKey::lastServerName, "") != resolvedServerName ||
+      preferences.getString(SettingKey::lastAddress, "") != address) {
+    preferences.putString(SettingKey::lastServerName, resolvedServerName);
     preferences.putString(SettingKey::lastAddress, address);
   }
+}
+
+String readLine(uint32_t deadlineMs) {
+  String line;
+  while ((int32_t)(deadlineMs - millis()) > 0) {
+    const int character = client.read();
+    if (character == '\n') break;
+    if (character >= 0) line += static_cast<char>(character);
+    else delay(1);
+  }
+  return line;
 }
 
 bool requestFrame(const Request& request, Reply& reply) {
@@ -361,9 +379,9 @@ bool requestFrame(const Request& request, Reply& reply) {
   Serial.printf("request address=%s port=%u wake_reason=%s battery_mv=%lu rssi=%d\n",
                 serverAddress.toString().c_str(), port, request.wakeReason,
                 (unsigned long)millivolts, rssi);
-  const uint32_t waitStartMs = millis();
+  const uint32_t replyDeadlineMs = millis() + replyTimeoutMs;
   while (!client.available()) {
-    if (!client.connected() || millis() - waitStartMs > replyTimeoutMs) {
+    if (!client.connected() || (int32_t)(replyDeadlineMs - millis()) <= 0) {
       Serial.println("request_failed stage=reply");
       client.stop();
       return false;
@@ -372,7 +390,7 @@ bool requestFrame(const Request& request, Reply& reply) {
   }
   reply.firstByteMs = msSince(request.startUs);
   client.setTimeout(replyTimeoutMs);
-  const String statusLine = client.readStringUntil('\n');
+  const String statusLine = readLine(replyDeadlineMs);
   if (sscanf(statusLine.c_str(), "HTTP/%*s %d", &reply.status) != 1) {
     Serial.println("request_failed stage=reply");
     client.stop();
@@ -382,7 +400,7 @@ bool requestFrame(const Request& request, Reply& reply) {
   size_t contentLength = 0;
   char contentLengthText[12] = "";
   while (true) {
-    String line = client.readStringUntil('\n');
+    String line = readLine(replyDeadlineMs);
     line.trim();
     if (line.isEmpty()) break;
     if (readHeader(line, "Content-Length", contentLengthText, sizeof contentLengthText)) {
@@ -424,21 +442,29 @@ bool fetchFrame(const Request& request, Reply& reply) {
   return false;
 }
 
-void noteWifiFailure(arduino_event_id_t, arduino_event_info_t info) {
-  const uint8_t reason = info.wifi_sta_disconnected.reason;
+void noteWifiFailure(arduino_event_id_t, arduino_event_info_t event) {
+  const uint8_t reason = event.wifi_sta_disconnected.reason;
   if (reason == WIFI_REASON_ASSOC_LEAVE || reason == WIFI_REASON_STA_LEAVING) return;
   wifiFailureReason = reason;
   wifiFailures++;
 }
 
+void noteWifiConnection(arduino_event_id_t, arduino_event_info_t) { wifiConnections++; }
+
+void catchUpWifiEvents() {
+  wifiFailuresHandled = wifiFailures;
+  wifiConnectionsHandled = wifiConnections;
+}
+
 void scheduleWifiRetry(const char* reason) {
+  catchUpWifiEvents();
   Serial.printf("wifi_retry in_ms=%lu reason=%s\n", (unsigned long)wifiRetryDelayMs, reason);
   wifiNextAttemptMs = millis() + wifiRetryDelayMs;
   wifiRetryDelayMs = min(wifiRetryDelayMs * 2, longestRetryDelayMs);
   wifiState = WifiState::waiting;
 }
 
-const char* lastWifiFailure() {
+const char* lastWifiFailureReason() {
   return WiFi.STA.disconnectReasonName(static_cast<wifi_err_reason_t>(wifiFailureReason.load()));
 }
 
@@ -449,23 +475,28 @@ void startWifiAttempt() {
     return;
   }
   WiFi.disconnect();
-  wifiFailuresBeforeAttempt = wifiFailures;
+  catchUpWifiEvents();
   wifiAttemptStartMs = millis();
   wifiState = WifiState::connecting;
-  WiFi.begin(ssid.c_str(), preferences.getString(SettingKey::password, "").c_str());
+  const String password = preferences.getString(SettingKey::password, "");
+  if (WiFi.begin(ssid.c_str(), password.c_str()) == WL_CONNECT_FAILED) {
+    scheduleWifiRetry("BEGIN_FAILED");
+  }
 }
 
 void keepWifiUp() {
   if (wifiSettingsChanged.exchange(false)) {
     WiFi.disconnect();
+    catchUpWifiEvents();
     wifiRetryDelayMs = firstRetryDelayMs;
     wifiNextAttemptMs = millis();
     wifiState = WifiState::waiting;
   }
-  const bool connected = WiFi.status() == WL_CONNECTED;
+  const bool failed = wifiFailures != wifiFailuresHandled;
   if (wifiState == WifiState::up) {
-    if (!connected) scheduleWifiRetry(lastWifiFailure());
-  } else if (connected) {
+    if (failed || WiFi.status() != WL_CONNECTED) scheduleWifiRetry(lastWifiFailureReason());
+  } else if (wifiConnections != wifiConnectionsHandled) {
+    catchUpWifiEvents();
     wifiState = WifiState::up;
     wifiRetryDelayMs = firstRetryDelayMs;
     Serial.printf("wifi_up ip=%s channel=%d rssi=%d\n", WiFi.localIP().toString().c_str(),
@@ -475,8 +506,8 @@ void keepWifiUp() {
   } else if (wifiState == WifiState::waiting) {
     if ((int32_t)(millis() - wifiNextAttemptMs) >= 0) startWifiAttempt();
   } else if (wifiState == WifiState::connecting) {
-    if (wifiFailures != wifiFailuresBeforeAttempt) {
-      scheduleWifiRetry(lastWifiFailure());
+    if (failed) {
+      scheduleWifiRetry(lastWifiFailureReason());
     } else if (millis() - wifiAttemptStartMs > wifiAttemptTimeoutMs) {
       scheduleWifiRetry("ATTEMPT_TIMEOUT");
     }
@@ -485,15 +516,15 @@ void keepWifiUp() {
 
 void networkTask(void*) {
   Request request;
-  bool holding = false;
+  bool holdingRequest = false;
   while (true) {
     keepWifiUp();
-    if (holding) delay(networkPollMs);
-    else holding = xQueueReceive(requests, &request, pdMS_TO_TICKS(networkPollMs)) == pdTRUE;
+    if (holdingRequest) delay(networkPollMs);
+    else holdingRequest = xQueueReceive(requests, &request, pdMS_TO_TICKS(networkPollMs));
     const bool wifiPending =
         wifiState == WifiState::waiting || wifiState == WifiState::connecting;
-    if (!holding || (request.waitsForWifi && wifiPending)) continue;
-    holding = false;
+    if (!holdingRequest || (request.waitsForWifi && wifiPending)) continue;
+    holdingRequest = false;
     Reply reply;
     reply.answered = fetchFrame(request, reply);
     xQueueSend(replies, &reply, portMAX_DELAY);
@@ -502,18 +533,19 @@ void networkTask(void*) {
 
 void requestCurrentFrame(const char* wakeReason) {
   frameUnanswered = true;
-  pending = Request();
-  strlcpy(pending.wakeReason, wakeReason, sizeof pending.wakeReason);
-  pending.startUs = micros();
-  pending.waitsForWifi = true;
-  xQueueSend(requests, &pending, 0);
+  pendingRequest = Request();
+  strlcpy(pendingRequest.wakeReason, wakeReason, sizeof pendingRequest.wakeReason);
+  pendingRequest.startUs = micros();
+  pendingRequest.waitsForWifi = true;
+  xQueueSend(requests, &pendingRequest, 0);
 }
 
 void showCurrentFrame(const Reply& reply) {
   if (reply.answered) {
     fullRefresh();
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
-    Serial.printf("shown frame_id=%s visible_ms=%.1f\n", shownFrameId, msSince(pending.startUs));
+    Serial.printf("shown frame_id=%s visible_ms=%.1f\n", shownFrameId,
+                  msSince(pendingRequest.startUs));
   }
   frameUnanswered = false;
   Serial.printf("ready firmware=%s\n", firmwareVersion);
@@ -522,19 +554,19 @@ void showCurrentFrame(const Reply& reply) {
 void sendNextPress(uint32_t keyEdgeUs) {
   frameUnanswered = true;
   panelCommand(PanelCommand::powerOn);
-  pending = Request();
-  pending.sequence = preferences.getUInt(SettingKey::sequence, 0) + 1;
-  preferences.putUInt(SettingKey::sequence, pending.sequence);
-  strlcpy(pending.wakeReason, "key", sizeof pending.wakeReason);
-  snprintf(pending.body, sizeof pending.body,
+  pendingRequest = Request();
+  pendingRequest.sequence = preferences.getUInt(SettingKey::sequence, 0) + 1;
+  preferences.putUInt(SettingKey::sequence, pendingRequest.sequence);
+  strlcpy(pendingRequest.wakeReason, "key", sizeof pendingRequest.wakeReason);
+  snprintf(pendingRequest.body, sizeof pendingRequest.body,
            "sequence=%lu frame=%s key=next stop= unix-seconds=%ld\n",
-           (unsigned long)pending.sequence, shownFrameId, (long)time(nullptr));
-  pending.startUs = keyEdgeUs;
-  xQueueSend(requests, &pending, 0);
+           (unsigned long)pendingRequest.sequence, shownFrameId, (long)time(nullptr));
+  pendingRequest.startUs = keyEdgeUs;
+  xQueueSend(requests, &pendingRequest, 0);
 }
 
 void showPress(const Reply& reply) {
-  const uint32_t keyEdgeUs = pending.startUs;
+  const uint32_t keyEdgeUs = pendingRequest.startUs;
   const bool answered = reply.answered;
   waitReady();
   const float powerReadyMs = msSince(keyEdgeUs);
@@ -563,7 +595,7 @@ void showPress(const Reply& reply) {
   }
   frameUnanswered = false;
   if (!answered) {
-    Serial.printf("press_failed sequence=%lu status=%d\n", (unsigned long)pending.sequence,
+    Serial.printf("press_failed sequence=%lu status=%d\n", (unsigned long)pendingRequest.sequence,
                   reply.status);
     return;
   }
@@ -571,7 +603,7 @@ void showPress(const Reply& reply) {
       "press sequence=%lu frame_id=%s refresh=%s bytes=%u request_out_ms=%.1f "
       "first_byte_ms=%.1f last_byte_ms=%.1f decoded_ms=%.1f power_ready_ms=%.1f "
       "transferred_ms=%.1f visible_ms=%.1f second_pass_ms=%.1f\n",
-      (unsigned long)pending.sequence, shownFrameId, partial ? "partial" : "full",
+      (unsigned long)pendingRequest.sequence, shownFrameId, partial ? "partial" : "full",
       (unsigned)reply.bodyLength, reply.requestOutMs, reply.firstByteMs, reply.lastByteMs,
       reply.decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs);
 }
@@ -618,7 +650,6 @@ void handleLine(char* line, bool pressesOnly) {
     }
     preferences.putString(SettingKey::server, name);
     preferences.putUShort(SettingKey::port, port);
-    preferences.remove(SettingKey::lastAddress);
     Serial.printf("server name=%s port=%u\n", name, port);
   } else if (strcmp(command, "token") == 0) {
     preferences.putString(SettingKey::token, argument);
@@ -698,6 +729,7 @@ void setup() {
   }
   memset(shownFrame, 0xFF, frameBytes);
   WiFi.onEvent(noteWifiFailure, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  WiFi.onEvent(noteWifiConnection, ARDUINO_EVENT_WIFI_STA_GOT_IP);
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(false);
@@ -711,7 +743,7 @@ void loop() {
   pollInput(false);
   Reply reply;
   if (xQueueReceive(replies, &reply, 0) == pdTRUE) {
-    if (pending.sequence == 0) showCurrentFrame(reply);
+    if (pendingRequest.sequence == 0) showCurrentFrame(reply);
     else showPress(reply);
   }
   if (!nextQueued) return;

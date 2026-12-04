@@ -15,6 +15,7 @@ mdns_group = "224.0.0.251"
 mdns_port = 5353
 server_mdns_name = "evey.local"
 router_silence_s = 2
+router_probe_timeout_s = 0.2
 cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
@@ -108,7 +109,7 @@ def latency(press_count, pause_s):
     print(f"latency presses={press_count} shown={len(visible_ms)} median_visible_ms={statistics.median(visible_ms):.0f}")
 
 
-def mac_address():
+def host_address():
     return subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
 
 
@@ -119,7 +120,7 @@ def gateway_address():
 
 def router_answers(gateway):
     try:
-        socket.create_connection((gateway, 80), timeout=0.5).close()
+        socket.create_connection((gateway, 80), timeout=router_probe_timeout_s).close()
     except ConnectionRefusedError:
         return True
     except OSError:
@@ -135,6 +136,7 @@ def mdns_listener(address):
     membership = socket.inet_aton(mdns_group) + socket.inet_aton(address)
     listener.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
     listener.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(address))
+    listener.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
     listener.settimeout(1)
     return listener
 
@@ -144,11 +146,11 @@ def answer_mdns(name):
     question = encoded_name + b"\0\1"
 
     def serve():
-        listener, address, checked_at = None, "", 0.0
+        listener, address, checked_at_s = None, "", 0.0
         while True:
-            if time.monotonic() - checked_at > 2:
-                checked_at = time.monotonic()
-                current_address = mac_address()
+            if time.monotonic() - checked_at_s > 2:
+                checked_at_s = time.monotonic()
+                current_address = host_address()
                 if current_address != address:
                     if listener:
                         listener.close()
@@ -181,62 +183,71 @@ def cue(words):
 def reconnect():
     answer_mdns(server_mdns_name)
     gateway = gateway_address()
-    address_before = mac_address()
+    address_before = host_address()
     ask(f"server {server_mdns_name} {server_port}", "server ", "server name=")
-    start = time.monotonic()
+    try:
+        time_outage(gateway, address_before)
+    finally:
+        ask(f"server {host_address()} {server_port}", "server ", "server name=")
+
+
+def time_outage(gateway, address_before):
+    start_s = time.monotonic()
 
     def log(message):
-        print(f"{time.monotonic() - start:7.1f}s {message}", flush=True)
+        print(f"{time.monotonic() - start_s:7.1f}s {message}", flush=True)
 
     send("press next")
     line = last_line_if(wait_for(("press ", "press_failed"), timeout_s=30), ("press ", "press_failed"))
     if not line or not line.startswith("press "):
         sys.exit(f"reconnect stopped: no frame before the outage: {line}")
-    last_reply = time.monotonic()
+    last_reply_s = time.monotonic()
     log(f"board: {line}")
     cue("Unplug now")
-    last_router_answer = time.monotonic()
-    router_lost = router_back = first_frame = None
+    last_router_answer_s = time.monotonic()
+    router_lost_s = router_back_s = first_frame_s = None
     plug_in_cued = False
-    next_check = next_press = 0.0
+    next_check_s = next_press_s = 0.0
     retries_ms = []
-    outage_presses = outage_frames = 0
-    deadline = time.monotonic() + reconnect_timeout_s
-    while first_frame is None and time.monotonic() < deadline:
+    outage_presses = failed_presses = 0
+    deadline_s = time.monotonic() + reconnect_timeout_s
+    while first_frame_s is None and time.monotonic() < deadline_s:
         line = read_line()
-        now = time.monotonic()
+        now_s = time.monotonic()
         if line and line.startswith(("wifi_", "server_address", "request_failed", "press")):
             log(f"board: {line}")
             if line.startswith("wifi_retry"):
                 retries_ms.append(line.split()[1].split("=")[1])
-            if line.startswith("press ") and router_back:
-                first_frame = now
-            elif line.startswith("press ") and router_lost:
-                outage_frames += 1
-        if now >= next_check:
-            next_check = now + 0.5
+            if line.startswith("press_failed") and router_lost_s:
+                failed_presses += 1
+            if line.startswith("press ") and (failed_presses or router_back_s):
+                first_frame_s = now_s
+        if now_s >= next_check_s:
+            next_check_s = now_s + 0.5
             if router_answers(gateway):
-                last_router_answer = now
-                if router_lost and not router_back:
-                    router_back = now
-                    log("mac: router answers again")
-            elif not router_lost and now - last_router_answer > router_silence_s:
-                router_lost = last_router_answer
-                log("mac: router stopped answering")
-        if router_lost and not plug_in_cued and now - router_lost > cue_plug_in_after_s:
+                last_router_answer_s = now_s
+                if router_lost_s and not router_back_s:
+                    router_back_s = now_s
+                    log("host: router answers again")
+            elif not router_lost_s and now_s - last_router_answer_s > router_silence_s:
+                router_lost_s = last_router_answer_s
+                log("host: router stopped answering")
+        if router_lost_s and not plug_in_cued and now_s - router_lost_s > cue_plug_in_after_s:
             plug_in_cued = True
             cue("Plug it back in now")
-        if router_lost and now >= next_press:
-            next_press = now + outage_press_interval_s
+        if router_lost_s and now_s >= next_press_s:
+            next_press_s = now_s + outage_press_interval_s
             outage_presses += 1
             send("press next")
-    if first_frame is None:
-        sys.exit(f"reconnect stopped: no frame after the router came back (lost={router_lost} back={router_back})")
+    if first_frame_s is None:
+        sys.exit(f"reconnect stopped: no frame after the outage (lost={router_lost_s} back={router_back_s})")
+    address_after = host_address()
+    router_back_to_frame = f"{first_frame_s - router_back_s:.1f}" if router_back_s else "none"
     print(
-        f"reconnect last_reply_to_frame_s={first_frame - last_reply:.1f} "
-        f"router_back_to_frame_s={first_frame - router_back:.1f} router_off_s={router_back - router_lost:.1f} "
-        f"presses={outage_presses} frames_while_router_off={outage_frames} retries_ms={','.join(retries_ms) or 'none'} "
-        f"mac_address_before={address_before} after={mac_address()}"
+        f"reconnect last_reply_to_frame_s={first_frame_s - last_reply_s:.1f} "
+        f"router_back_to_frame_s={router_back_to_frame} presses={outage_presses} failed={failed_presses} "
+        f"retries_ms={','.join(retries_ms) or 'none'} host_address_before={address_before} "
+        f"after={address_after} changed={'yes' if address_after != address_before else 'no'}"
     )
 
 
