@@ -16,6 +16,24 @@ CMD ["node", "server/main.ts"]
 
 FROM runtime AS verify
 USER root
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends ca-certificates curl python3 \
+  && rm -rf /var/lib/apt/lists/*
+RUN case "$(dpkg --print-architecture)" in amd64) cli_architecture=64bit ;; arm64) cli_architecture=ARM64 ;; esac \
+  && curl --fail --silent --show-error --location \
+    "https://downloads.arduino.cc/arduino-cli/arduino-cli_1.6.0_Linux_${cli_architecture}.tar.gz" \
+    | tar --extract --gzip --directory /usr/local/bin arduino-cli
+ENV ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+RUN arduino-cli core update-index \
+  && arduino-cli core install esp32:esp32@3.3.13 >/dev/null \
+  && cd /root/.arduino15 \
+  && rm -rf staging packages/esp32/tools/esp32-libs packages/esp32/tools/esp32[!s]*-libs \
+    packages/esp32/tools/esp32s2-libs
+RUN library_directory=/root/Arduino/libraries/Seeed_GFX2 \
+  && git init --quiet "$library_directory" \
+  && git -C "$library_directory" fetch --quiet --depth 1 \
+    https://github.com/Seeed-Studio/Seeed_GFX2.git b8436b2bd55170e510727f62c336db1731b2f079 \
+  && git -C "$library_directory" checkout --quiet FETCH_HEAD
 RUN npm ci
 COPY . .
 CMD ["npm", "run", "--silent", "checks"]
