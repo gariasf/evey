@@ -1,5 +1,10 @@
 FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS runtime
-RUN apt-get update \
+# Moving this date moves Chromium: move puppeteer-core to the release paired with it.
+RUN sed --in-place 's|http://deb.debian.org/\(debian[a-z-]*\)|http://snapshot.debian.org/archive/\1/20261204T120000Z|' \
+    /etc/apt/sources.list.d/debian.sources \
+  && ! grep --quiet deb.debian.org /etc/apt/sources.list.d/debian.sources \
+  && echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/snapshot \
+  && apt-get update --error-on=any \
   && apt-get install --yes --no-install-recommends \
     chromium-headless-shell fonts-dejavu-core sqlite3 git openssh-client \
   && rm -rf /var/lib/apt/lists/*
@@ -16,7 +21,7 @@ CMD ["node", "server/main.ts"]
 
 FROM runtime AS verify
 USER root
-RUN apt-get update \
+RUN apt-get update --error-on=any \
   && apt-get install --yes --no-install-recommends ca-certificates curl python3 \
   && rm -rf /var/lib/apt/lists/*
 RUN case "$(dpkg --print-architecture)" in \
