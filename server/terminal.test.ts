@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after, type TestContext, test } from "node:test";
 import { serve } from "@hono/node-server";
 import { PNG } from "pngjs";
-import { createApp, terminalHeaders, tokenScheme } from "./app.ts";
+import { createApp, pressFields, terminalHeaders, tokenScheme } from "./app.ts";
 import { encodePng } from "./png.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
@@ -29,8 +29,21 @@ after(async () => {
   rmSync(temporaryDirectory, { recursive: true });
 });
 
-function postTerminal(headers: Record<string, string> = {}) {
-  return fetch(`http://localhost:${port}/terminal`, { method: "POST", headers });
+function postTerminal(headers: Record<string, string> = {}, body?: string) {
+  return fetch(`http://localhost:${port}/terminal`, { method: "POST", headers, body });
+}
+
+let lastSequence = 0;
+
+function nextPress(frameId: string | null) {
+  lastSequence++;
+  return [
+    `${pressFields.sequence}=${lastSequence}`,
+    `${pressFields.frameId}=${frameId}`,
+    `${pressFields.key}=next`,
+    `${pressFields.moveStop}=`,
+    `${pressFields.time}=${Math.floor(Date.now() / 1000)}`,
+  ].join(" ");
 }
 
 function withToken(token: string) {
@@ -86,12 +99,26 @@ test("POST /terminal with the token answers session start's empty state as a 1-b
 });
 
 for (const recipe of store.recipes()) {
-  test(`after planning ${recipe.id}, POST /terminal answers its session start with a full refresh`, async () => {
+  test(`after planning ${recipe.id}, Next walks from session start through each step screen and back`, async (context: TestContext) => {
     assert.equal(store.setPlan(recipe.id), true);
-    const response = await postTerminal(withToken(store.mintToken()));
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
-    assertMatchesGolden(`session-start-${recipe.id}`, Buffer.from(await response.arrayBuffer()));
+    const token = withToken(store.mintToken());
+    const walk = [
+      `session-start-${recipe.id}`,
+      ...recipe.source.steps.map((_, index) => `step-${recipe.id}-${index + 1}`),
+      `session-start-${recipe.id}`,
+    ];
+    let body: string | undefined;
+    for (const frameName of walk) {
+      const response = await postTerminal(token, body);
+      assert.equal(response.status, 200);
+      const frame = Buffer.from(await response.arrayBuffer());
+      await context.test(frameName, () => {
+        const refreshKind = frameName.startsWith("step-") ? "partial" : "full";
+        assert.equal(response.headers.get(terminalHeaders.refreshKind), refreshKind);
+        assertMatchesGolden(frameName, frame);
+      });
+      body = nextPress(response.headers.get(terminalHeaders.frameId));
+    }
   });
 }
 
@@ -133,4 +160,29 @@ test("POST /terminal logs the battery, RSSI, firmware version and wake reason", 
     log.mock.calls.map((call) => call.arguments.join(" ")),
     ["terminal Battery-Millivolts=4012 RSSI=-61 Firmware-Version=0.1.0 Wake-Reason=key"],
   );
+});
+
+test("after a server restart mid-session, the next POST answers the same step screen", async () => {
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  const token = withToken(store.mintToken());
+  const sessionStart = await postTerminal(token);
+  const stepOne = await postTerminal(
+    token,
+    nextPress(sessionStart.headers.get(terminalHeaders.frameId)),
+  );
+  const frameBeforeRestart = Buffer.from(await stepOne.arrayBuffer());
+
+  const restartedStore = openLiveOrFixtureStore(undefined, fixtureStorePath);
+  const restartedApp = createApp(renderer, restartedStore);
+  const postRestarted = (body?: string) =>
+    restartedApp.request("/terminal", { method: "POST", headers: token, body });
+  let response = await postRestarted();
+  assert.equal(response.headers.get(terminalHeaders.refreshKind), "partial");
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), frameBeforeRestart);
+
+  for (const _ of ["step 2", "step 3", "step 4", "session start"]) {
+    response = await postRestarted(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+  restartedStore.close();
 });
