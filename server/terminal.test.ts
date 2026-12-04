@@ -33,17 +33,31 @@ function postTerminal(headers: Record<string, string> = {}, body?: string) {
   return fetch(`http://localhost:${port}/terminal`, { method: "POST", headers, body });
 }
 
-let lastSequence = 0;
-
-function nextPress(frameId: string | null) {
-  lastSequence++;
+function press(sequence: number, frameId: string | null) {
   return [
-    `${pressFields.sequence}=${lastSequence}`,
+    `${pressFields.sequence}=${sequence}`,
     `${pressFields.frameId}=${frameId}`,
     `${pressFields.key}=next`,
     `${pressFields.moveStop}=`,
     `${pressFields.unixSeconds}=${Math.floor(Date.now() / 1000)}`,
   ].join(" ");
+}
+
+let lastSequence = 0;
+
+function nextPress(frameId: string | null) {
+  lastSequence++;
+  return press(lastSequence, frameId);
+}
+
+function pressLog(log: { mock: { calls: { arguments: unknown[] }[] } }) {
+  return log.mock.calls
+    .map((call) => call.arguments.join(" "))
+    .filter((line) => line.startsWith("press "));
+}
+
+async function frameOf(response: Response) {
+  return Buffer.from(await response.arrayBuffer());
 }
 
 function withToken(token: string) {
@@ -185,4 +199,74 @@ test("after a server restart mid-session, the next POST answers the same step sc
   }
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
   restartedStore.close();
+});
+
+test("the same press body sent twice marks one step done; the log shows applied, then replayed", async (context) => {
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  const token = withToken(store.mintToken());
+  const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
+  const body = nextPress(sessionStartId);
+  const log = context.mock.method(console, "log", () => {});
+  await postTerminal(token, body);
+  assertMatchesGolden(
+    "step-fixture-ginger-pork-bowl-1",
+    await frameOf(await postTerminal(token, body)),
+  );
+  assert.deepEqual(pressLog(log), [
+    `press applied sequence=${lastSequence} frame=${sessionStartId} key=next`,
+    `press replayed sequence=${lastSequence} frame=${sessionStartId} key=next`,
+  ]);
+});
+
+test("two Next presses with consecutive sequence numbers naming the same frame mark one step done", async () => {
+  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  const token = withToken(store.mintToken());
+  const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
+  const stepOne = await postTerminal(token, nextPress(sessionStartId));
+  const stepOneId = stepOne.headers.get(terminalHeaders.frameId);
+  await postTerminal(token, nextPress(stepOneId));
+  const response = await postTerminal(token, nextPress(stepOneId));
+  assertMatchesGolden("step-fixture-plain-rice-2", await frameOf(response));
+});
+
+test("a new plan abandons the running session; a press naming one of its frames gets the new plan's session start", async () => {
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  const token = withToken(store.mintToken());
+  const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
+  const stepOne = await postTerminal(token, nextPress(sessionStartId));
+  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  const oldFrames = [sessionStartId, stepOne.headers.get(terminalHeaders.frameId)];
+  const response = await postTerminal(token, oldFrames.map(nextPress).join("\n"));
+  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(response));
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  assertMatchesGolden(
+    "session-start-fixture-ginger-pork-bowl",
+    await frameOf(await postTerminal(token)),
+  );
+});
+
+test("after a fresh token is minted, sequence number 1 is accepted again", async (context) => {
+  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  const retired = withToken(store.mintToken());
+  const sessionStartId = (await postTerminal(retired)).headers.get(terminalHeaders.frameId);
+  const stepOne = await postTerminal(retired, press(2, sessionStartId));
+  const stepOneId = stepOne.headers.get(terminalHeaders.frameId);
+  const token = withToken(store.mintToken());
+  const log = context.mock.method(console, "log", () => {});
+  const response = await postTerminal(token, press(1, stepOneId));
+  assertMatchesGolden("step-fixture-plain-rice-2", await frameOf(response));
+  assert.deepEqual(pressLog(log), [`press applied sequence=1 frame=${stepOneId} key=next`]);
+});
+
+test("several presses in one body apply in sequence-number order", async () => {
+  assert.equal(store.setPlan("fixture-chicken-vegetable-curry"), true);
+  const token = withToken(store.mintToken());
+  const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
+  const stepOne = await postTerminal(token, nextPress(sessionStartId));
+  assert.equal(store.setPlan("fixture-chicken-vegetable-curry"), true);
+  const startPress = nextPress(sessionStartId);
+  const stepOnePress = nextPress(stepOne.headers.get(terminalHeaders.frameId));
+  const response = await postTerminal(token, `${stepOnePress}\nkey=next\n${startPress}\n`);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-2", await frameOf(response));
 });
