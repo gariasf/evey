@@ -14,16 +14,22 @@ const lockWaitMs = 5_000;
 
 export type Store = ReturnType<typeof openStore>;
 export type Session = { recipeId: string; stepsDone: string[] };
+export type Shown = { recipeId?: string; stepId?: string };
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
   database.exec(`
     CREATE TABLE IF NOT EXISTS ingredients (key TEXT PRIMARY KEY, ingredient TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, document TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL, last_sequence INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, steps_done TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
   `);
+  const terminalColumns = database.prepare("SELECT name FROM pragma_table_info('terminal')").all();
+  if (!terminalColumns.some((column) => column.name === "last_sequence")) {
+    database.exec("ALTER TABLE terminal ADD COLUMN last_sequence INTEGER NOT NULL DEFAULT 0");
+  }
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
@@ -46,6 +52,22 @@ export function openStore(path: string) {
     "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
   );
   const selectTokenHash = database.prepare("SELECT 1 FROM terminal WHERE token_hash = ?");
+  const replaceFrame = database.prepare("INSERT OR REPLACE INTO frames (id, shown) VALUES (?, ?)");
+  const selectFrame = database.prepare("SELECT shown FROM frames WHERE id = ?");
+  const selectLastSequence = database.prepare("SELECT last_sequence FROM terminal");
+  const updateLastSequence = database.prepare("UPDATE terminal SET last_sequence = ?");
+
+  function inTransaction<Result>(work: () => Result): Result {
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const result = work();
+      database.exec("COMMIT");
+      return result;
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  }
 
   return {
     putIngredient(ingredient: Ingredient) {
@@ -69,7 +91,10 @@ export function openStore(path: string) {
     },
     setPlan(recipeId: string): boolean {
       if (selectRecipe.get(recipeId) === undefined) return false;
-      replacePlan.run(recipeId);
+      inTransaction(() => {
+        replacePlan.run(recipeId);
+        deleteSession.run();
+      });
       return true;
     },
     plannedRecipe(): RecipeDocument | undefined {
@@ -91,6 +116,13 @@ export function openStore(path: string) {
     endSession() {
       deleteSession.run();
     },
+    recordFrame(id: string, shown: Shown) {
+      replaceFrame.run(id, JSON.stringify(shown));
+    },
+    shownByFrame(id: string): Shown | undefined {
+      const row = selectFrame.get(id);
+      return row && JSON.parse(row.shown as string);
+    },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
       replaceTerminal.run(tokenHash(token));
@@ -98,6 +130,15 @@ export function openStore(path: string) {
     },
     acceptsToken(token: string): boolean {
       return selectTokenHash.get(tokenHash(token)) !== undefined;
+    },
+    applyPressOnce(sequence: number, apply: () => void): boolean {
+      return inTransaction(() => {
+        const lastSequence = Number(selectLastSequence.get()?.last_sequence ?? 0);
+        if (!Number.isInteger(sequence) || sequence <= lastSequence) return false;
+        apply();
+        updateLastSequence.run(sequence);
+        return true;
+      });
     },
     close() {
       database.close();

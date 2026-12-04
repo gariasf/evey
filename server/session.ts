@@ -1,6 +1,6 @@
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { emptySessionStart, sessionStart, stepScreen } from "./screens.ts";
-import type { Store } from "./store.ts";
+import type { Shown, Store } from "./store.ts";
 
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
   const { steps, displayOrder } = recipe.source;
@@ -9,16 +9,20 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
-export function pressNext(store: Store) {
+export function pressNext(store: Store, shown: Shown) {
   const session = store.session();
-  if (session === undefined) {
-    const recipe = store.plannedRecipe();
-    if (recipe) store.saveSession({ recipeId: recipe.id, stepsDone: [] });
+  if (shown.stepId === undefined) {
+    const planned = store.plannedRecipe();
+    if (session === undefined && planned !== undefined && planned.id === shown.recipeId) {
+      store.saveSession({ recipeId: planned.id, stepsDone: [] });
+    }
     return;
   }
+  if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
   const [current, ...later] = recipe ? stepsAhead(recipe, session.stepsDone) : [];
-  if (current === undefined || later.length === 0) store.endSession();
+  if (current?.id !== shown.stepId) return;
+  if (later.length === 0) store.endSession();
   else store.saveSession({ ...session, stepsDone: [...session.stepsDone, current.id] });
 }
 
@@ -30,11 +34,13 @@ export async function currentScreen(store: Store) {
     return {
       screen: await stepScreen(recipe, session.stepsDone, ahead, store.ingredient),
       refreshKind: "partial",
+      shown: { recipeId: recipe.id, stepId: ahead[0]?.id },
     };
   }
   const planned = store.plannedRecipe();
   return {
     screen: planned ? await sessionStart(planned, store.ingredient) : emptySessionStart,
     refreshKind: "full",
+    shown: { recipeId: planned?.id },
   };
 }
