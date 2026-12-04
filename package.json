@@ -12,6 +12,7 @@
     "image": "mkdir -p data && docker build --quiet --target runtime --tag evey . >/dev/null",
     "serve": "npm run --silent image && docker run --rm --init --publish 8021:8021 --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey",
     "token": "npm run --silent image && docker run --rm --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey node server/token.ts",
+    "plan": "npm run --silent image && docker run --rm --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey node server/plan.ts",
     "import:jbk": "npm run --silent image && import_jbk() { docker run --rm --volume \"$PWD/data:/app/data\" --volume \"$(cd \"$1\" && pwd):/jbk:ro\" --env EVEY_LIVE_STORE_PATH evey node server/import-jbk.ts /jbk; }; import_jbk"
   },
   "dependencies": {

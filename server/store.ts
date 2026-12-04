@@ -10,14 +10,17 @@ const defaultFixtureStorePath = fileURLToPath(
   new URL("../data/fixture-store.sqlite", import.meta.url),
 );
 
+const lockWaitMs = 5_000;
+
 export type Store = ReturnType<typeof openStore>;
 
 export function openStore(path: string) {
-  const database = new DatabaseSync(path);
+  const database = new DatabaseSync(path, { timeout: lockWaitMs });
   database.exec(`
     CREATE TABLE IF NOT EXISTS ingredients (key TEXT PRIMARY KEY, ingredient TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, document TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL);
   `);
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
@@ -28,6 +31,10 @@ export function openStore(path: string) {
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
+  const replacePlan = database.prepare("INSERT OR REPLACE INTO plan (id, recipe_id) VALUES (1, ?)");
+  const selectPlannedRecipe = database.prepare(
+    "SELECT document FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
+  );
   const replaceTerminal = database.prepare(
     "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
   );
@@ -52,6 +59,15 @@ export function openStore(path: string) {
     },
     recipes(): RecipeDocument[] {
       return selectRecipes.all().map((row) => JSON.parse(row.document as string));
+    },
+    setPlan(recipeId: string): boolean {
+      if (selectRecipe.get(recipeId) === undefined) return false;
+      replacePlan.run(recipeId);
+      return true;
+    },
+    plannedRecipe(): RecipeDocument | undefined {
+      const row = selectPlannedRecipe.get();
+      return row && JSON.parse(row.document as string);
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
