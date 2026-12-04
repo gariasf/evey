@@ -42,7 +42,7 @@ function nextPress(frameId: string | null) {
     `${pressFields.frameId}=${frameId}`,
     `${pressFields.key}=next`,
     `${pressFields.moveStop}=`,
-    `${pressFields.time}=${Math.floor(Date.now() / 1000)}`,
+    `${pressFields.unixSeconds}=${Math.floor(Date.now() / 1000)}`,
   ].join(" ");
 }
 
@@ -102,13 +102,13 @@ for (const recipe of store.recipes()) {
   test(`after planning ${recipe.id}, Next walks from session start through each step screen and back`, async (context: TestContext) => {
     assert.equal(store.setPlan(recipe.id), true);
     const token = withToken(store.mintToken());
-    const walk = [
+    const expectedFrames = [
       `session-start-${recipe.id}`,
       ...recipe.source.steps.map((_, index) => `step-${recipe.id}-${index + 1}`),
       `session-start-${recipe.id}`,
     ];
     let body: string | undefined;
-    for (const frameName of walk) {
+    for (const frameName of expectedFrames) {
       const response = await postTerminal(token, body);
       assert.equal(response.status, 200);
       const frame = Buffer.from(await response.arrayBuffer());
@@ -180,7 +180,7 @@ test("after a server restart mid-session, the next POST answers the same step sc
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "partial");
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), frameBeforeRestart);
 
-  for (const _ of ["step 2", "step 3", "step 4", "session start"]) {
+  for (let i = 0; i < 4; i++) {
     response = await postRestarted(nextPress(response.headers.get(terminalHeaders.frameId)));
   }
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");

@@ -45,16 +45,23 @@ function quantityLabel(line: IngredientLine, ingredient: Ingredient | undefined)
   return unit && unit !== "pc" ? `${line.quantity} ${unit}` : `${line.quantity}`;
 }
 
+function ingredientLabel(
+  line: IngredientLine,
+  ingredientByKey: (key: string) => Ingredient | undefined,
+) {
+  const ingredient = ingredientByKey(line.ingredientKey);
+  return html`<b>${quantityLabel(line, ingredient)}</b> ${ingredient?.name ?? line.ingredientKey}`;
+}
+
 export async function sessionStart(
   recipe: RecipeDocument,
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
   const { adaptation, utensils = [] } = recipe.additions;
-  const listItems = ingredients.map((line) => {
-    const ingredient = ingredientByKey(line.ingredientKey);
-    return html`<li><b>${quantityLabel(line, ingredient)}</b> ${ingredient?.name ?? line.ingredientKey}</li>`;
-  });
+  const listItems = ingredients.map(
+    (line) => html`<li>${ingredientLabel(line, ingredientByKey)}</li>`,
+  );
   return String(
     await html`<!doctype html>
 <html>
@@ -102,8 +109,7 @@ export async function stepScreen(
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find((ingredientLine) => ingredientLine.id === input);
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    const ingredient = ingredientByKey(line.ingredientKey);
-    return html`<li><b>${quantityLabel(line, ingredient)}</b> ${ingredient?.name ?? line.ingredientKey}${line.note && `, ${line.note}`}</li>`;
+    return html`<li>${ingredientLabel(line, ingredientByKey)}${line.note && `, ${line.note}`}</li>`;
   });
   return String(
     await html`<!doctype html>
@@ -115,12 +121,12 @@ ${raw(frameStyle)}
 body { display: flex; flex-direction: column; }
 .head { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
 .head b { overflow: hidden; text-overflow: ellipsis; }
-.now { flex: 1; min-height: 0; overflow: hidden; padding: 16px 16px 12px; }
+.now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .text { font-size: 39px; font-weight: bold; line-height: 1.15; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
-.ahead { padding: 0 16px 12px; font-size: 22px; line-height: 1.3; }
-.ahead p, .done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
+.next, .done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
 </style>
 </head>
@@ -129,8 +135,9 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 <div class="now">
 <div class="text">${current.text}</div>
 <ul>${listItems}</ul>
+${next && html`<p class="next"><b>Next:</b> ${next.text}</p>`}
+${then && html`<p class="next"><b>Then:</b> ${then.text}</p>`}
 </div>
-<div class="ahead">${next && html`<p><b>Next:</b> ${next.text}</p>`}${then && html`<p><b>Then:</b> ${then.text}</p>`}</div>
 ${lastDone && html`<div class="done">Done: ${lastDone.text}</div>`}
 ${shrinkToFit(".now", ".text")}
 </body>

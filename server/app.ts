@@ -23,7 +23,7 @@ export const pressFields = {
   frameId: "frame",
   key: "key",
   moveStop: "stop",
-  time: "time",
+  unixSeconds: "unix-seconds",
 } as const;
 
 const loggedHeaders = [
