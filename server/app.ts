@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
-import { emptySessionStart, sessionStart } from "./screens.ts";
+import { currentScreen, pressNext } from "./session.ts";
 import type { Store } from "./store.ts";
 
 export const terminalHeaders = {
@@ -17,6 +17,14 @@ export const terminalHeaders = {
 } as const;
 
 export const tokenScheme = "Bearer";
+
+export const pressFields = {
+  sequence: "sequence",
+  frameId: "frame",
+  key: "key",
+  moveStop: "stop",
+  unixSeconds: "unix-seconds",
+} as const;
 
 const loggedHeaders = [
   terminalHeaders.batteryMillivolts,
@@ -38,13 +46,21 @@ export function createApp(renderer: Renderer, store: Store) {
     .post("/terminal", async (context) => {
       const telemetry = loggedHeaders.map((name) => `${name}=${context.req.header(name) ?? ""}`);
       console.log(`terminal ${telemetry.join(" ")}`);
-      const recipe = store.plannedRecipe();
-      const screen = recipe ? await sessionStart(recipe, store.ingredient) : emptySessionStart;
+      for (const line of (await context.req.text()).split("\n")) {
+        const press = Object.fromEntries(
+          line
+            .trim()
+            .split(" ")
+            .map((pair) => pair.split("=")),
+        );
+        if (press[pressFields.key] === "next") pressNext(store);
+      }
+      const { screen, refreshKind } = await currentScreen(store);
       const frame = encodePng(await renderer.render(screen));
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: createHash("sha256").update(frame).digest("hex").slice(0, 16),
-        [terminalHeaders.refreshKind]: "full",
+        [terminalHeaders.refreshKind]: refreshKind,
       });
     });
 }

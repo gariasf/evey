@@ -13,6 +13,7 @@ const defaultFixtureStorePath = fileURLToPath(
 const lockWaitMs = 5_000;
 
 export type Store = ReturnType<typeof openStore>;
+export type Session = { recipeId: string; stepsDone: string[] };
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
@@ -21,6 +22,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, document TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, steps_done TEXT NOT NULL);
   `);
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
@@ -35,6 +37,11 @@ export function openStore(path: string) {
   const selectPlannedRecipe = database.prepare(
     "SELECT document FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
+  const replaceSession = database.prepare(
+    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done) VALUES (1, ?, ?)",
+  );
+  const selectSession = database.prepare("SELECT recipe_id, steps_done FROM session");
+  const deleteSession = database.prepare("DELETE FROM session");
   const replaceTerminal = database.prepare(
     "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
   );
@@ -68,6 +75,21 @@ export function openStore(path: string) {
     plannedRecipe(): RecipeDocument | undefined {
       const row = selectPlannedRecipe.get();
       return row && JSON.parse(row.document as string);
+    },
+    session(): Session | undefined {
+      const row = selectSession.get();
+      return (
+        row && {
+          recipeId: row.recipe_id as string,
+          stepsDone: JSON.parse(row.steps_done as string),
+        }
+      );
+    },
+    saveSession({ recipeId, stepsDone }: Session) {
+      replaceSession.run(recipeId, JSON.stringify(stepsDone));
+    },
+    endSession() {
+      deleteSession.run();
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
