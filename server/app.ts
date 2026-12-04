@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
-import { emptySessionStart } from "./screens.ts";
+import { emptySessionStart, sessionStart } from "./screens.ts";
 import type { Store } from "./store.ts";
 
 export const terminalHeaders = {
@@ -38,7 +38,9 @@ export function createApp(renderer: Renderer, store: Store) {
     .post("/terminal", async (context) => {
       const telemetry = loggedHeaders.map((name) => `${name}=${context.req.header(name) ?? ""}`);
       console.log(`terminal ${telemetry.join(" ")}`);
-      const frame = encodePng(await renderer.render(emptySessionStart));
+      const recipe = store.plannedRecipe();
+      const screen = recipe ? await sessionStart(recipe, store.ingredient) : emptySessionStart;
+      const frame = encodePng(await renderer.render(screen));
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: createHash("sha256").update(frame).digest("hex").slice(0, 16),

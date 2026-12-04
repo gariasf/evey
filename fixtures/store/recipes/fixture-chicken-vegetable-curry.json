@@ -13,23 +13,31 @@
       { "id": "onion", "ingredientKey": "onion", "quantity": 2, "unit": "pc", "note": "sliced into wedges" },
       { "id": "carrot", "ingredientKey": "carrot", "quantity": 1, "unit": "pc" },
       { "id": "potato", "ingredientKey": "potato", "quantity": 2, "unit": "pc" },
+      { "id": "mushrooms", "ingredientKey": "mushroom", "quantity": 150, "unit": "g" },
       { "id": "garlic", "ingredientKey": "garlic", "quantity": 2, "unit": "clove" },
       { "id": "ginger", "ingredientKey": "ginger", "quantity": 1, "unit": "knob" },
       { "id": "oil", "ingredientKey": "neutral-oil", "quantity": 1, "unit": "tbsp" },
       { "id": "chicken", "ingredientKey": "chicken-thigh", "quantity": 300, "unit": "g", "note": "skin on, in large pieces" },
       { "id": "water", "ingredientKey": "water", "quantity": 600, "unit": "ml" },
+      { "id": "bay", "ingredientKey": "bay-leaf", "quantity": 2, "unit": "leaf" },
+      { "id": "stock", "ingredientKey": "chicken-stock", "quantity": 1, "unit": "tsp" },
       { "id": "roux", "ingredientKey": "curry-roux", "quantity": 4, "unit": "cube" },
       { "id": "soy", "ingredientKey": "soy-sauce", "quantity": 1, "unit": "tsp" },
       { "id": "honey", "ingredientKey": "honey", "quantity": 1, "unit": "tsp" },
       { "id": "ketchup", "ingredientKey": "ketchup", "quantity": 1, "unit": "tbsp" },
+      { "id": "worcestershire", "ingredientKey": "worcestershire-sauce", "quantity": 1, "unit": "tsp" },
+      { "id": "masala", "ingredientKey": "garam-masala", "quantity": 0.5, "unit": "tsp" },
+      { "id": "chocolate", "ingredientKey": "dark-chocolate", "quantity": 10, "unit": "g" },
       { "id": "butter", "ingredientKey": "butter", "quantity": 10, "unit": "g" },
-      { "id": "peas", "ingredientKey": "frozen-peas", "quantity": 80, "unit": "g" }
+      { "id": "peas", "ingredientKey": "frozen-peas", "quantity": 80, "unit": "g" },
+      { "id": "rice", "ingredientKey": "cooked-rice", "quantity": 600, "unit": "g", "subRecipeId": "fixture-plain-rice" },
+      { "id": "relish", "ingredientKey": "fukujinzuke", "quantity": 2, "unit": "tbsp", "note": "to serve" }
     ],
     "steps": [
       {
         "id": "cut",
-        "text": "Peel the carrot and potato, then cut them and the onion into bite-size pieces",
-        "inputs": ["onion", "carrot", "potato"]
+        "text": "Peel the carrot and potato, then cut them, the mushrooms and the onion into bite-size pieces",
+        "inputs": ["onion", "carrot", "potato", "mushrooms"]
       },
       { "id": "grate", "text": "Grate the garlic and ginger", "inputs": ["garlic", "ginger"] },
       {
@@ -42,21 +50,21 @@
       },
       {
         "id": "simmer",
-        "text": "Pour in the water and simmer with the lid ajar",
-        "inputs": ["brown", "water"],
+        "text": "Pour in the water, add the bay leaves and stock granules, and simmer with the lid ajar",
+        "inputs": ["brown", "water", "bay", "stock"],
         "equipment": ["pot"],
         "timer": { "minutes": 20, "attention": "walk-away" }
       },
       {
         "id": "season",
-        "text": "Off the heat, melt in the roux, then stir in the soy sauce, honey, ketchup and butter",
-        "inputs": ["simmer", "roux", "soy", "honey", "ketchup", "butter"],
+        "text": "Off the heat, melt in the roux, then stir in the soy sauce, honey, ketchup, Worcestershire sauce, garam masala, chocolate and butter",
+        "inputs": ["simmer", "roux", "soy", "honey", "ketchup", "worcestershire", "masala", "chocolate", "butter"],
         "equipment": ["pot"]
       },
       {
         "id": "finish",
-        "text": "Add the peas and warm through",
-        "inputs": ["season", "peas"],
+        "text": "Add the peas and warm through, then serve over the rice with the relish",
+        "inputs": ["season", "peas", "rice", "relish"],
         "equipment": ["pot"],
         "timer": { "minutes": 3, "attention": "hands-on" }
       }

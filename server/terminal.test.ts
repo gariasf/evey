@@ -85,6 +85,25 @@ test("POST /terminal with the token answers session start's empty state as a 1-b
   assertMatchesGolden("session-start-empty", frame);
 });
 
+for (const recipe of store.recipes()) {
+  test(`after planning ${recipe.id}, POST /terminal answers its session start with a full refresh`, async () => {
+    assert.equal(store.setPlan(recipe.id), true);
+    const response = await postTerminal(withToken(store.mintToken()));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+    assertMatchesGolden(`session-start-${recipe.id}`, Buffer.from(await response.arrayBuffer()));
+  });
+}
+
+test("planning an unknown recipe fails and leaves the plan as it was", async () => {
+  const token = store.mintToken();
+  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  const frameBefore = await (await postTerminal(withToken(token))).arrayBuffer();
+  assert.equal(store.setPlan("no-such-recipe"), false);
+  const frameAfter = await (await postTerminal(withToken(token))).arrayBuffer();
+  assert.deepEqual(Buffer.from(frameAfter), Buffer.from(frameBefore));
+});
+
 test("POST /terminal without the token answers 401 and no frame", async () => {
   store.mintToken();
   const response = await postTerminal();
