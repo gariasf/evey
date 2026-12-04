@@ -6,51 +6,68 @@ from pathlib import Path
 import serial
 
 server_port = 8021
+rom_banner_window_s = 3
 repository_root = Path(__file__).resolve().parent.parent
 
-port = serial.Serial()
-port.port, port.baudrate, port.timeout = sys.argv[1], 115200, 0.1
-port.dtr = port.rts = False
-port.open()
+board = serial.Serial()
+board.port, board.baudrate, board.timeout = sys.argv[1], 115200, 0.1
+board.dtr = board.rts = False
+board.open()
 
 
 def read_line():
-    raw = port.readline()
-    return raw.decode(errors="replace").rstrip() if raw else None
+    line_bytes = board.readline()
+    return line_bytes.decode(errors="replace").rstrip() if line_bytes else None
 
 
-def wait_for(prefixes, timeout_s=30, echo=False):
+def wait_for(prefixes, timeout_s, echo=False):
     deadline = time.monotonic() + timeout_s
+    lines = []
     while time.monotonic() < deadline:
         line = read_line()
         if line is None:
             continue
+        lines.append(line)
         if echo:
             print(f"  board: {line}", flush=True)
         if line.startswith(prefixes):
-            return line
-    return None
+            return lines
+    return lines
 
 
 def send(line):
-    port.write((line + "\n").encode())
+    board.write((line + "\n").encode())
+
+
+def last_line_if(lines, prefixes):
+    return lines[-1] if lines and lines[-1].startswith(prefixes) else None
+
+
+def ask(line, answer_prefix, success_prefix, timeout_s=30):
+    send(line)
+    answer = last_line_if(wait_for((answer_prefix,), timeout_s), answer_prefix)
+    print(answer, flush=True)
+    if not answer or not answer.startswith(success_prefix):
+        sys.exit(f"setup stopped: expected {success_prefix!r}")
 
 
 def wait_out_reset():
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + rom_banner_window_s
     while time.monotonic() < deadline:
         line = read_line()
         if line and line.startswith("ESP-ROM"):
-            wait_for(("ready",), 60)
+            wait_for(("ready",), timeout_s=60)
             return
 
 
 def reset():
-    port.rts = True
+    board.rts = True
     time.sleep(0.1)
-    port.rts = False
-    if not wait_for(("ready",), 60, echo=True):
+    board.rts = False
+    lines = wait_for(("ready",), timeout_s=60, echo=True)
+    if not last_line_if(lines, "ready"):
         sys.exit("no ready line after the reset")
+    return lines
 
 
 def setup(wifi_path, server_name):
@@ -58,13 +75,11 @@ def setup(wifi_path, server_name):
     token = subprocess.run(
         ["npm", "run", "--silent", "token"], cwd=repository_root, capture_output=True, text=True, check=True
     ).stdout.split()[-1]
-    send(f"wifi {ssid}\t{password}")
-    print(wait_for(("wifi ", "wifi_usage")), flush=True)
-    send(f"server {server_name} {server_port}")
-    print(wait_for(("server ", "server_usage")), flush=True)
-    send(f"token {token}")
-    print(wait_for(("token ",)), flush=True)
-    reset()
+    ask(f"wifi {ssid}\t{password}", "wifi", "wifi stored connected=1")
+    ask(f"server {server_name} {server_port}", "server", "server name=")
+    ask(f"token {token}", "token", "token stored")
+    if not any(line.startswith("shown ") for line in reset()):
+        sys.exit("setup stopped: the board showed no frame")
 
 
 wait_out_reset()
@@ -75,4 +90,4 @@ elif command == "reset":
     reset()
 else:
     send(" ".join(sys.argv[2:]))
-    print(wait_for((sys.argv[2], "unknown"), 5))
+    print(last_line_if(wait_for((command, "unknown"), timeout_s=25), (command, "unknown")))

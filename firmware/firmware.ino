@@ -33,7 +33,7 @@ constexpr uint32_t networkTimeoutMs = 5000;
 constexpr uint32_t wifiTimeoutMs = 20000;
 constexpr uint32_t mdnsTimeoutMs = 2000;
 
-namespace Command {
+namespace PanelCommand {
 constexpr uint8_t panelSetting = 0x00;
 constexpr uint8_t powerOff = 0x02;
 constexpr uint8_t powerOn = 0x04;
@@ -44,6 +44,14 @@ constexpr uint8_t borderAndDataInterval = 0x50;
 constexpr uint8_t partialWindow = 0x90;
 constexpr uint8_t partialIn = 0x91;
 constexpr uint8_t cascade = 0xE0;
+}
+
+namespace SettingKey {
+constexpr char ssid[] = "ssid";
+constexpr char password[] = "password";
+constexpr char server[] = "server";
+constexpr char port[] = "port";
+constexpr char token[] = "token";
 }
 
 struct Reply {
@@ -67,7 +75,7 @@ SET_LOOP_TASK_STACK_SIZE(32 * 1024);
 
 float msSince(uint32_t startUs) { return (micros() - startUs) / 1000.0f; }
 
-void send(bool isData, const uint8_t* bytes, size_t length) {
+void sendToPanel(bool isData, const uint8_t* bytes, size_t length) {
   digitalWrite(dataCommandPin, isData ? HIGH : LOW);
   SPI.beginTransaction(SPISettings(spiClockHz, MSBFIRST, SPI_MODE0));
   digitalWrite(chipSelectPin, LOW);
@@ -76,9 +84,9 @@ void send(bool isData, const uint8_t* bytes, size_t length) {
   SPI.endTransaction();
 }
 
-void command(uint8_t code, std::initializer_list<uint8_t> data = {}) {
-  send(false, &code, 1);
-  if (data.size() > 0) send(true, data.begin(), data.size());
+void panelCommand(uint8_t code, std::initializer_list<uint8_t> data = {}) {
+  sendToPanel(false, &code, 1);
+  if (data.size() > 0) sendToPanel(true, data.begin(), data.size());
 }
 
 void waitReady() {
@@ -95,29 +103,30 @@ void hardwareReset() {
   waitReady();
 }
 
-void transfer(const uint8_t* oldPlane, const uint8_t* newPlane) {
-  command(Command::borderAndDataInterval, {0xA9, 0x07});
-  command(Command::partialIn);
-  command(Command::partialWindow, {0, 0, (panelWidth - 1) >> 8, (panelWidth - 1) & 0xFF, 0, 0,
-                                   (panelHeight - 1) >> 8, (panelHeight - 1) & 0xFF, 0x01});
-  command(Command::oldPlane);
-  send(true, oldPlane, frameBytes);
-  command(Command::newPlane);
-  send(true, newPlane, frameBytes);
+void transferToPanel(const uint8_t* oldPlane, const uint8_t* newPlane) {
+  panelCommand(PanelCommand::borderAndDataInterval, {0xA9, 0x07});
+  panelCommand(PanelCommand::partialIn);
+  panelCommand(PanelCommand::partialWindow,
+               {0, 0, (panelWidth - 1) >> 8, (panelWidth - 1) & 0xFF, 0, 0,
+                (panelHeight - 1) >> 8, (panelHeight - 1) & 0xFF, 0x01});
+  panelCommand(PanelCommand::oldPlane);
+  sendToPanel(true, oldPlane, frameBytes);
+  panelCommand(PanelCommand::newPlane);
+  sendToPanel(true, newPlane, frameBytes);
 }
 
 void fullRefresh() {
   hardwareReset();
-  command(Command::panelSetting, {0x1F});
-  command(Command::cascade, {0x00});
-  command(Command::powerOn);
+  panelCommand(PanelCommand::panelSetting, {0x1F});
+  panelCommand(PanelCommand::cascade, {0x00});
+  panelCommand(PanelCommand::powerOn);
   delay(1);
   waitReady();
-  transfer(shownFrame, frame);
-  command(Command::refresh);
+  transferToPanel(shownFrame, frame);
+  panelCommand(PanelCommand::refresh);
   delay(1);
   waitReady();
-  command(Command::powerOff);
+  panelCommand(PanelCommand::powerOff);
   delay(1);
   waitReady();
   memcpy(shownFrame, frame, frameBytes);
@@ -209,11 +218,11 @@ bool readHeader(const String& line, const char* name, char* value, size_t capaci
 }
 
 bool requestFrame(const char* wakeReason, Reply& reply) {
-  const String serverName = preferences.getString("server", "");
-  const String token = preferences.getString("token", "");
-  const uint16_t port = preferences.getUShort("port", 0);
-  if (preferences.getString("ssid", "").isEmpty() || serverName.isEmpty() || token.isEmpty() ||
-      port == 0) {
+  const String serverName = preferences.getString(SettingKey::server, "");
+  const String token = preferences.getString(SettingKey::token, "");
+  const uint16_t port = preferences.getUShort(SettingKey::port, 0);
+  if (preferences.getString(SettingKey::ssid, "").isEmpty() || serverName.isEmpty() ||
+      token.isEmpty() || port == 0) {
     Serial.println("request_failed stage=setup");
     return false;
   }
@@ -275,7 +284,12 @@ bool requestFrame(const char* wakeReason, Reply& reply) {
   client.stop();
   Serial.printf("reply status=%d bytes=%u frame_id=%s refresh=%s date=\"%s\"\n", reply.status,
                 (unsigned)reply.bodyLength, reply.frameId, reply.refreshKind, reply.date);
-  return reply.status == 200 && reply.bodyLength == contentLength;
+  const bool complete =
+      reply.status == 200 && contentLength > 0 && reply.bodyLength == contentLength;
+  if (reply.status == 200 && !complete) {
+    Serial.printf("request_failed stage=body content_length=%u\n", (unsigned)contentLength);
+  }
+  return complete;
 }
 
 void setClock(const char* httpDate) {
@@ -300,9 +314,9 @@ void showCurrentFrame(const char* wakeReason) {
 }
 
 bool startWifi() {
-  const String ssid = preferences.getString("ssid", "");
+  const String ssid = preferences.getString(SettingKey::ssid, "");
   if (ssid.isEmpty()) return false;
-  WiFi.begin(ssid.c_str(), preferences.getString("password", "").c_str());
+  WiFi.begin(ssid.c_str(), preferences.getString(SettingKey::password, "").c_str());
   return true;
 }
 
@@ -318,41 +332,43 @@ bool waitForWifi() {
 void handleLine(char* line) {
   char* argument = strchr(line, ' ');
   if (argument) *argument++ = '\0';
-  char* rest = argument ? argument : line + strlen(line);
-  if (strcmp(line, "wifi") == 0) {
-    char* separator = strchr(rest, '\t');
+  else argument = line + strlen(line);
+  const char* command = line;
+  if (strcmp(command, "wifi") == 0) {
+    char* separator = strchr(argument, '\t');
     if (!separator) {
       Serial.println("wifi_usage wifi <ssid><TAB><password>");
       return;
     }
     *separator = '\0';
-    preferences.putString("ssid", rest);
-    preferences.putString("password", separator + 1);
+    preferences.putString(SettingKey::ssid, argument);
+    preferences.putString(SettingKey::password, separator + 1);
     WiFi.disconnect();
     Serial.printf("wifi stored connected=%d\n", startWifi() && waitForWifi());
-  } else if (strcmp(line, "server") == 0) {
+  } else if (strcmp(command, "server") == 0) {
     char name[64];
     unsigned port = 0;
-    if (sscanf(rest, "%63s %u", name, &port) != 2 || port == 0 || port > 65535) {
+    if (sscanf(argument, "%63s %u", name, &port) != 2 || port == 0 || port > 65535) {
       Serial.println("server_usage server <name> <port>");
       return;
     }
-    preferences.putString("server", name);
-    preferences.putUShort("port", port);
+    preferences.putString(SettingKey::server, name);
+    preferences.putUShort(SettingKey::port, port);
     Serial.printf("server name=%s port=%u\n", name, port);
-  } else if (strcmp(line, "token") == 0) {
-    preferences.putString("token", rest);
-    Serial.printf("token stored length=%u\n", (unsigned)strlen(rest));
-  } else if (strcmp(line, "status") == 0) {
+  } else if (strcmp(command, "token") == 0) {
+    preferences.putString(SettingKey::token, argument);
+    Serial.printf("token stored length=%u\n", (unsigned)strlen(argument));
+  } else if (strcmp(command, "status") == 0) {
     Serial.printf(
         "status firmware=%s wifi=%d ip=%s rssi=%d server=%s port=%u token_length=%u "
         "frame_id=%s unix=%ld\n",
         firmwareVersion, WiFi.status(), WiFi.localIP().toString().c_str(), WiFi.RSSI(),
-        preferences.getString("server", "").c_str(), preferences.getUShort("port", 0),
-        (unsigned)preferences.getString("token", "").length(), shownFrameId,
+        preferences.getString(SettingKey::server, "").c_str(),
+        preferences.getUShort(SettingKey::port, 0),
+        (unsigned)preferences.getString(SettingKey::token, "").length(), shownFrameId,
         (long)time(nullptr));
   } else {
-    Serial.printf("unknown command=%s\n", line);
+    Serial.printf("unknown command=%s\n", command);
   }
 }
 
@@ -370,10 +386,10 @@ void readSerialLines() {
   }
 }
 
-void beginPanel() {
+bool beginPanel() {
   if (!display.begin()) {
     Serial.println(display.lastResult().message);
-    return;
+    return false;
   }
   frame = static_cast<Panel_EPaper&>(display.panel()).frameBuffer();
   display.driverPtr()->bus().end();
@@ -383,6 +399,7 @@ void beginPanel() {
   pinMode(busyPin, INPUT);
   digitalWrite(chipSelectPin, HIGH);
   SPI.begin(clockPin, misoPin, mosiPin, -1);
+  return true;
 }
 
 void setup() {
@@ -393,8 +410,11 @@ void setup() {
   bodyBuffer = static_cast<uint8_t*>(ps_malloc(bodyCapacityBytes));
   compressedBuffer = static_cast<uint8_t*>(ps_malloc(bodyCapacityBytes));
   inflateBuffer = static_cast<uint8_t*>(ps_malloc((rowBytes + 1) * panelHeight));
+  if (!shownFrame || !bodyBuffer || !compressedBuffer || !inflateBuffer || !beginPanel()) {
+    Serial.println("setup_failed stage=panel");
+    return;
+  }
   memset(shownFrame, 0xFF, frameBytes);
-  beginPanel();
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
   if (startWifi()) waitForWifi();

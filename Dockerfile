@@ -19,10 +19,15 @@ USER root
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends ca-certificates curl python3 \
   && rm -rf /var/lib/apt/lists/*
-RUN case "$(dpkg --print-architecture)" in amd64) cli_architecture=64bit ;; arm64) cli_architecture=ARM64 ;; esac \
-  && curl --fail --silent --show-error --location \
+RUN case "$(dpkg --print-architecture)" in \
+    amd64) cli_architecture=64bit cli_sha256=321ee249f44c78053234fec0f36101092bc6021bf24939e15e0cc2449c5ed250 ;; \
+    arm64) cli_architecture=ARM64 cli_sha256=2ed4e1436bb3be1265966af8eba95dd25e28f3a9f92d0a58d371ed14dbaf550f ;; \
+  esac \
+  && curl --fail --silent --show-error --location --output /tmp/arduino-cli.tar.gz \
     "https://downloads.arduino.cc/arduino-cli/arduino-cli_1.6.0_Linux_${cli_architecture}.tar.gz" \
-    | tar --extract --gzip --directory /usr/local/bin arduino-cli
+  && echo "$cli_sha256  /tmp/arduino-cli.tar.gz" | sha256sum --check --quiet \
+  && tar --extract --gzip --file /tmp/arduino-cli.tar.gz --directory /usr/local/bin arduino-cli \
+  && rm /tmp/arduino-cli.tar.gz
 ENV ARDUINO_BOARD_MANAGER_ADDITIONAL_URLS=https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
 RUN arduino-cli core update-index \
   && arduino-cli core install esp32:esp32@3.3.13 >/dev/null \
