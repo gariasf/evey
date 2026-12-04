@@ -36,7 +36,7 @@ constexpr uint32_t wifiTimeoutMs = 20000;
 constexpr uint32_t mdnsTimeoutMs = 2000;
 constexpr uint8_t framesPerPass = 20;
 constexpr uint8_t partialFrameRate = 0x0C;
-constexpr size_t serialTxBufferBytes = 1024;
+constexpr size_t serialTransmitBufferBytes = 1024;
 
 namespace PanelCommand {
 constexpr uint8_t panelSetting = 0x00;
@@ -72,6 +72,7 @@ struct Reply {
   char frameId[24] = "";
   char refreshKind[12] = "";
   char date[40] = "";
+  float requestOutMs = 0;
   float firstByteMs = 0;
   float lastByteMs = 0;
 };
@@ -111,7 +112,7 @@ void panelCommand(uint8_t code, std::initializer_list<uint8_t> data = {}) {
 
 void waitReady() {
   const uint32_t startUs = micros();
-  while (digitalRead(busyPin) == LOW && micros() - startUs < busyTimeoutUs) pollInput();
+  while (digitalRead(busyPin) == LOW && micros() - startUs < busyTimeoutUs) pollInput(true);
 }
 
 void hardwareReset() {
@@ -123,7 +124,7 @@ void hardwareReset() {
   controllerHoldsShownFrame = false;
 }
 
-void initPartialLut() {
+void configurePartialRefresh() {
   hardwareReset();
   panelCommand(PanelCommand::panelSetting, {0x3F});
   panelCommand(PanelCommand::powerSetting, {0x07, 0x17, 0x3F, 0x3F, 0x09});
@@ -177,7 +178,7 @@ void fullRefresh() {
   refreshPanel();
   powerOffPanel();
   memcpy(shownFrame, frame, frameBytes);
-  initPartialLut();
+  configurePartialRefresh();
 }
 
 uint32_t readBigEndian(const uint8_t* bytes) {
@@ -304,6 +305,7 @@ bool requestFrame(const char* wakeReason, const char* body, uint32_t startUs, Re
       "Firmware-Version: %s\r\nWake-Reason: %s\r\n\r\n%s",
       serverName.c_str(), (unsigned)strlen(body), token.c_str(), (unsigned long)millivolts, rssi,
       firmwareVersion, wakeReason, body);
+  reply.requestOutMs = msSince(startUs);
   Serial.printf("request address=%s port=%u wake_reason=%s battery_mv=%lu rssi=%d\n",
                 address.toString().c_str(), port, wakeReason, (unsigned long)millivolts, rssi);
   const uint32_t waitStartMs = millis();
@@ -313,7 +315,7 @@ bool requestFrame(const char* wakeReason, const char* body, uint32_t startUs, Re
       client.stop();
       return false;
     }
-    pollInput();
+    pollInput(true);
   }
   reply.firstByteMs = msSince(startUs);
   client.setTimeout(networkTimeoutMs);
@@ -380,22 +382,24 @@ void showCurrentFrame(const char* wakeReason) {
 
 void sendNextPress(uint32_t keyEdgeUs) {
   frameUnanswered = true;
+  panelCommand(PanelCommand::powerOn);
   const uint32_t sequence = preferences.getUInt(SettingKey::sequence, 0) + 1;
   preferences.putUInt(SettingKey::sequence, sequence);
   char body[96];
   snprintf(body, sizeof body, "sequence=%lu frame=%s key=next stop= unix-seconds=%ld\n",
            (unsigned long)sequence, shownFrameId, (long)time(nullptr));
-  panelCommand(PanelCommand::powerOn);
   Reply reply;
   const bool answered = fetchFrame("key", body, keyEdgeUs, reply);
   const float decodedMs = msSince(keyEdgeUs);
   waitReady();
   const float powerReadyMs = msSince(keyEdgeUs);
   const bool partial = answered && shownFrameId[0] && strcmp(reply.refreshKind, "partial") == 0;
+  float transferredMs = 0;
   float visibleMs = 0;
   float secondPassMs = 0;
   if (partial) {
     transferToPanel(controllerHoldsShownFrame ? nullptr : shownFrame, frame);
+    transferredMs = msSince(keyEdgeUs);
     refreshPanel();
     visibleMs = msSince(keyEdgeUs);
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
@@ -418,15 +422,19 @@ void sendNextPress(uint32_t keyEdgeUs) {
     return;
   }
   Serial.printf(
-      "press sequence=%lu frame_id=%s refresh=%s bytes=%u first_byte_ms=%.1f "
-      "last_byte_ms=%.1f decoded_ms=%.1f power_ready_ms=%.1f visible_ms=%.1f "
-      "second_pass_ms=%.1f\n",
+      "press sequence=%lu frame_id=%s refresh=%s bytes=%u request_out_ms=%.1f "
+      "first_byte_ms=%.1f last_byte_ms=%.1f decoded_ms=%.1f power_ready_ms=%.1f "
+      "transferred_ms=%.1f visible_ms=%.1f second_pass_ms=%.1f\n",
       (unsigned long)sequence, shownFrameId, partial ? "partial" : "full",
-      (unsigned)reply.bodyLength, reply.firstByteMs, reply.lastByteMs, decodedMs, powerReadyMs,
-      visibleMs, secondPassMs);
+      (unsigned)reply.bodyLength, reply.requestOutMs, reply.firstByteMs, reply.lastByteMs,
+      decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs);
 }
 
 void handleNextEdge() {
+  if (!frame) {
+    Serial.println("press_ignored key=next reason=panel");
+    return;
+  }
   if (frameUnanswered || nextQueued) {
     Serial.println("press_ignored key=next reason=unanswered");
     return;
@@ -451,11 +459,15 @@ bool waitForWifi() {
   return true;
 }
 
-void handleLine(char* line) {
+void handleLine(char* line, bool pressesOnly) {
   char* argument = strchr(line, ' ');
   if (argument) *argument++ = '\0';
   else argument = line + strlen(line);
   const char* command = line;
+  if (pressesOnly && strcmp(command, "press") != 0) {
+    Serial.printf("busy command=%s\n", command);
+    return;
+  }
   if (strcmp(command, "wifi") == 0) {
     char* separator = strchr(argument, '\t');
     if (!separator) {
@@ -497,13 +509,13 @@ void handleLine(char* line) {
   }
 }
 
-void readSerialLines() {
+void readSerialLines(bool pressesOnly) {
   while (Serial.available()) {
     const char character = Serial.read();
     if (character == '\r') continue;
     if (character == '\n') {
       lineBuffer[lineLength] = '\0';
-      if (lineLength > 0) handleLine(lineBuffer);
+      if (lineLength > 0) handleLine(lineBuffer, pressesOnly);
       lineLength = 0;
     } else if (lineLength < sizeof lineBuffer - 1) {
       lineBuffer[lineLength++] = character;
@@ -511,8 +523,8 @@ void readSerialLines() {
   }
 }
 
-void pollInput() {
-  readSerialLines();
+void pollInput(bool pressesOnly) {
+  readSerialLines(pressesOnly);
   const uint32_t nowMs = millis();
   const bool down = digitalRead(nextKeyPin) == LOW;
   if (down == nextKeyDown || nowMs - nextKeyChangeMs < debounceMs) return;
@@ -538,7 +550,7 @@ bool beginPanel() {
 }
 
 void setup() {
-  Serial.setTxBufferSize(serialTxBufferBytes);
+  Serial.setTxBufferSize(serialTransmitBufferBytes);
   Serial.begin(115200);
   pinMode(batteryEnablePin, OUTPUT);
   pinMode(nextKeyPin, INPUT_PULLUP);
@@ -561,7 +573,7 @@ void setup() {
 }
 
 void loop() {
-  pollInput();
+  pollInput(false);
   if (!nextQueued) return;
   nextQueued = false;
   sendNextPress(nextEdgeUs);

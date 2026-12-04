@@ -91,7 +91,8 @@ def latency(press_count, pause_s):
         line = last_line_if(wait_for(("press ", "press_failed"), timeout_s=30), ("press ", "press_failed"))
         print(line, flush=True)
         if line and line.startswith("press "):
-            visible_ms.append(float(dict(pair.split("=", 1) for pair in line.split()[1:])["visible_ms"]))
+            fields = dict(pair.split("=", 1) for pair in line.split()[1:])
+            visible_ms.append(float(fields["visible_ms"]))
     if not visible_ms:
         sys.exit("latency stopped: no press showed a frame")
     print(f"latency presses={press_count} shown={len(visible_ms)} median_visible_ms={statistics.median(visible_ms):.0f}")
