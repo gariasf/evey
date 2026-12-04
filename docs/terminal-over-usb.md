@@ -2,7 +2,7 @@
 
 How a Mac reaches the reTerminal E1001 through its USB-C port: find the port, read the chip, back up and restore the flash, flash a sketch, and read its serial log. Use it for bring-up and whenever firmware is flashed by hand.
 
-Every command here was run against the real board on 2026-12-02, except where marked untested. The tools are the bring-up path only: the firmware's toolchain is still for [Terminal–server protocol](https://github.com/gariasf/evey/issues/22) to choose (ADR 0009).
+Every command here was run against the real board on 2026-12-02, and the firmware setup on 2026-12-04, except where marked untested. evey's own firmware, in `firmware/`, is built with the same arduino-cli and core (ADR 0010).
 
 ## What is on the other end
 
@@ -112,6 +112,21 @@ arduino-cli compile --upload -p /dev/cu.usbserial-10 \
 - **esptool checks what it wrote:** each region ends with `Hash of data verified.`
 - **The bring-up sketch** (keys, buzzer, partial refresh timings) is `prototype/bringup` on branch `prototype/21-key-press-to-frame`.
 
+## Flash and set up evey's firmware
+
+```sh
+npm run firmware -- --upload -p /dev/cu.usbserial-10
+"$(brew --prefix esptool)/libexec/bin/python" -I firmware/drive.py /dev/cu.usbserial-10 \
+  setup ~/.config/evey/wifi "$(scutil --get LocalHostName).local"
+```
+
+- **Start the server first** (`npm run serve`): setup mints the terminal's token with `npm run token`, then resets the board, which fetches its first frame.
+- **The Wi-Fi file** sits outside the repo: the SSID on line 1, the password on line 2, mode 600. The script sends it to the board and never prints it.
+- **The last argument is the server's name.** A name ending in `.local` is looked up over mDNS on every boot (ADR 0010); anything else is used as an address or a DNS name. A Mac whose `/Library/Preferences/com.apple.mDNSResponder.plist` sets `NoMulticastAdvertisements` never answers for its own name, so pass its address instead, `"$(ipconfig getifaddr en0)"`, and run setup again when the router reboots and the address changes.
+- **NVS keeps** the Wi-Fi credentials, the name, the port and the token across resets and reflashes; a full erase means setup again.
+- **What a good run prints:** `wifi stored connected=1`, `server name=… port=8021`, `token stored length=43`, then the boot: `request …`, `reply status=200 … refresh=full …`, `shown frame_id=…`, `ready`. A `reply status=401` means the token is stale: run setup again. The board keeps its last frame.
+- **Other commands:** `drive.py <port> reset` resets the board and prints its boot; `drive.py <port> status` prints the board's state without secrets; any other line is sent to the board as typed.
+
 ## Read the serial log
 
 ```sh
@@ -156,3 +171,4 @@ It prints the ROM's boot lines (`ESP-ROM:esp32s3-20210327`, `rst:0x1 (POWERON)`)
 | Monitor shows garbage, then nothing | DTR and RTS on hold the chip in reset | `--config baudrate=115200,dtr=off,rts=off` |
 | Monitor silent while the screen works | `Serial` on native USB | Rebuild with `CDCOnBoot=cdc` |
 | `invalid conversion ... gpio_num_t` when compiling | ESP32 core 4.0.0 | `arduino-cli core install esp32:esp32@3.3.13` |
+| `request_failed stage=resolve` | The server's machine does not announce its `.local` name | Run setup with its address |
