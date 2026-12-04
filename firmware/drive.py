@@ -1,6 +1,9 @@
+import socket
 import statistics
+import struct
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -8,6 +11,14 @@ import serial
 
 server_port = 8021
 rom_banner_window_s = 3
+mdns_group = "224.0.0.251"
+mdns_port = 5353
+server_mdns_name = "evey.local"
+router_silence_s = 2
+router_probe_timeout_s = 0.2
+cue_plug_in_after_s = 20
+outage_press_interval_s = 2
+reconnect_timeout_s = 900
 repository_root = Path(__file__).resolve().parent.parent
 
 board = serial.Serial()
@@ -76,8 +87,8 @@ def setup(wifi_path, server_name):
     token = subprocess.run(
         ["npm", "run", "--silent", "token"], cwd=repository_root, capture_output=True, text=True, check=True
     ).stdout.split()[-1]
-    ask(f"wifi {ssid}\t{password}", "wifi", "wifi stored connected=1")
-    ask(f"server {server_name} {server_port}", "server", "server name=")
+    ask(f"wifi {ssid}\t{password}", "wifi_up", "wifi_up")
+    ask(f"server {server_name} {server_port}", "server ", "server name=")
     ask(f"token {token}", "token", "token stored")
     if not any(line.startswith("shown ") for line in reset()):
         sys.exit("setup stopped: the board showed no frame")
@@ -98,6 +109,148 @@ def latency(press_count, pause_s):
     print(f"latency presses={press_count} shown={len(visible_ms)} median_visible_ms={statistics.median(visible_ms):.0f}")
 
 
+def host_address():
+    return subprocess.run(["ipconfig", "getifaddr", "en0"], capture_output=True, text=True).stdout.strip()
+
+
+def gateway_address():
+    route = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True).stdout
+    return next(line.split()[-1] for line in route.splitlines() if line.strip().startswith("gateway:"))
+
+
+def router_answers(gateway):
+    try:
+        socket.create_connection((gateway, 80), timeout=router_probe_timeout_s).close()
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def mdns_listener(address):
+    listener = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+    listener.bind(("", mdns_port))
+    membership = socket.inet_aton(mdns_group) + socket.inet_aton(address)
+    listener.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, membership)
+    listener.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(address))
+    listener.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+    listener.settimeout(1)
+    return listener
+
+
+def answer_mdns(name):
+    encoded_name = b"".join(bytes([len(label)]) + label.encode() for label in name.split(".")) + b"\0"
+    question = encoded_name + b"\0\1"
+
+    def serve():
+        listener, address, checked_at_s = None, "", 0.0
+        while True:
+            if time.monotonic() - checked_at_s > 2:
+                checked_at_s = time.monotonic()
+                current_address = host_address()
+                if current_address != address:
+                    if listener:
+                        listener.close()
+                    listener, address = None, ""
+                    try:
+                        listener = mdns_listener(current_address) if current_address else None
+                        address = current_address
+                    except OSError:
+                        pass
+            if not listener:
+                time.sleep(1)
+                continue
+            try:
+                query = listener.recv(9000)
+                if len(query) > 12 and not query[2] & 0x80 and question in query.lower():
+                    record = struct.pack(">HHIH", 1, 0x8001, 120, 4) + socket.inet_aton(address)
+                    header = struct.pack(">6H", 0, 0x8400, 0, 1, 0, 0)
+                    listener.sendto(header + encoded_name + record, (mdns_group, mdns_port))
+            except OSError:
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+
+
+def cue(words):
+    print(words, flush=True)
+    subprocess.Popen(["say", words])
+
+
+def reconnect():
+    answer_mdns(server_mdns_name)
+    gateway = gateway_address()
+    address_before = host_address()
+    ask(f"server {server_mdns_name} {server_port}", "server ", "server name=")
+    try:
+        time_outage(gateway, address_before)
+    finally:
+        ask(f"server {host_address()} {server_port}", "server ", "server name=")
+
+
+def time_outage(gateway, address_before):
+    start_s = time.monotonic()
+
+    def log(message):
+        print(f"{time.monotonic() - start_s:7.1f}s {message}", flush=True)
+
+    send("press next")
+    line = last_line_if(wait_for(("press ", "press_failed"), timeout_s=30), ("press ", "press_failed"))
+    if not line or not line.startswith("press "):
+        sys.exit(f"reconnect stopped: no frame before the outage: {line}")
+    last_reply_s = time.monotonic()
+    log(f"board: {line}")
+    cue("Unplug now")
+    last_router_answer_s = time.monotonic()
+    router_lost_s = router_back_s = first_frame_s = None
+    plug_in_cued = False
+    next_check_s = next_press_s = 0.0
+    retries_ms = []
+    outage_presses = failed_presses = 0
+    deadline_s = time.monotonic() + reconnect_timeout_s
+    while first_frame_s is None and time.monotonic() < deadline_s:
+        line = read_line()
+        now_s = time.monotonic()
+        if line and line.startswith(("wifi_", "server_address", "request_failed", "press")):
+            log(f"board: {line}")
+            if line.startswith("wifi_retry"):
+                retries_ms.append(line.split()[1].split("=")[1])
+            if line.startswith("press_failed") and router_lost_s:
+                failed_presses += 1
+            if line.startswith("press ") and (failed_presses or router_back_s):
+                first_frame_s = now_s
+        if now_s >= next_check_s:
+            next_check_s = now_s + 0.5
+            if router_answers(gateway):
+                last_router_answer_s = now_s
+                if router_lost_s and not router_back_s:
+                    router_back_s = now_s
+                    log("host: router answers again")
+            elif not router_lost_s and now_s - last_router_answer_s > router_silence_s:
+                router_lost_s = last_router_answer_s
+                log("host: router stopped answering")
+        if router_lost_s and not plug_in_cued and now_s - router_lost_s > cue_plug_in_after_s:
+            plug_in_cued = True
+            cue("Plug it back in now")
+        if router_lost_s and now_s >= next_press_s:
+            next_press_s = now_s + outage_press_interval_s
+            outage_presses += 1
+            send("press next")
+    if first_frame_s is None:
+        sys.exit(f"reconnect stopped: no frame after the outage (lost={router_lost_s} back={router_back_s})")
+    address_after = host_address()
+    router_back_to_frame = f"{first_frame_s - router_back_s:.1f}" if router_back_s else "none"
+    print(
+        f"reconnect last_reply_to_frame_s={first_frame_s - last_reply_s:.1f} "
+        f"router_back_to_frame_s={router_back_to_frame} presses={outage_presses} failed={failed_presses} "
+        f"retries_ms={','.join(retries_ms) or 'none'} host_address_before={address_before} "
+        f"after={address_after} changed={'yes' if address_after != address_before else 'no'}"
+    )
+
+
 wait_out_reset()
 command = sys.argv[2]
 if command == "setup":
@@ -106,6 +259,8 @@ elif command == "reset":
     reset()
 elif command == "latency":
     latency(int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 1)
+elif command == "reconnect":
+    reconnect()
 else:
     send(" ".join(sys.argv[2:]))
     print(last_line_if(wait_for((command, "unknown"), timeout_s=25), (command, "unknown")))
