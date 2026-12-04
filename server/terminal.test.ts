@@ -97,6 +97,7 @@ for (const recipe of store.recipes()) {
 
 test("planning an unknown recipe fails and leaves the plan as it was", async () => {
   const token = store.mintToken();
+  assert.equal(store.setPlan("fixture-plain-rice"), true);
   const frameBefore = await (await postTerminal(withToken(token))).arrayBuffer();
   assert.equal(store.setPlan("no-such-recipe"), false);
   const frameAfter = await (await postTerminal(withToken(token))).arrayBuffer();

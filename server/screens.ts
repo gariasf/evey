@@ -1,7 +1,7 @@
 import { html } from "hono/html";
 import type { Ingredient, IngredientLine, RecipeDocument } from "./recipe.ts";
 
-const smallestIngredientFontPx = 16;
+const smallestIngredientFontPx = 18;
 
 export const emptySessionStart = `<!doctype html>
 <html>
@@ -25,7 +25,7 @@ p + p { margin-top: 12px; }
 </html>
 `;
 
-function quantity(line: IngredientLine, ingredient: Ingredient | undefined) {
+function quantityLabel(line: IngredientLine, ingredient: Ingredient | undefined) {
   if (line.quantity === undefined) return "";
   const unit = ingredient?.units?.[line.unit ?? ""]?.label ?? line.unit;
   return unit && unit !== "pc" ? `${line.quantity} ${unit}` : `${line.quantity}`;
@@ -37,9 +37,9 @@ export async function sessionStart(
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
   const { adaptation, utensils = [] } = recipe.additions;
-  const lines = ingredients.map((line) => {
+  const listItems = ingredients.map((line) => {
     const ingredient = ingredientByKey(line.ingredientKey);
-    return html`<li><b>${quantity(line, ingredient)}</b> ${ingredient?.name ?? line.ingredientKey}</li>`;
+    return html`<li><b>${quantityLabel(line, ingredient)}</b> ${ingredient?.name ?? line.ingredientKey}</li>`;
   });
   return String(
     await html`<!doctype html>
@@ -57,7 +57,7 @@ h1 { font-size: 39px; line-height: 1.15; }
 .adapted b { background: #000; color: #fff; padding: 0 6px; margin-right: 4px; }
 .ingredients { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 3; column-gap: 24px; overflow-wrap: anywhere; }
-li { break-inside: avoid; }
+li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .foot { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
 .foot b { white-space: nowrap; }
 </style>
@@ -69,7 +69,7 @@ li { break-inside: avoid; }
 <div class="credit">${reference.author} · ${reference.series}, day ${reference.day}</div>
 ${adaptation && html`<div class="adapted"><b>Adapted</b>${adaptation}</div>`}
 </div>
-<div class="ingredients"><ul>${lines}</ul></div>
+<div class="ingredients"><ul>${listItems}</ul></div>
 <div class="foot"><span>${utensils.length > 0 && `Get out: ${utensils.join(" · ")}`}</span><b>Next: start</b></div>
 <script>
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
