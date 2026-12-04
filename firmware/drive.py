@@ -1,3 +1,4 @@
+import statistics
 import subprocess
 import sys
 import time
@@ -82,12 +83,29 @@ def setup(wifi_path, server_name):
         sys.exit("setup stopped: the board showed no frame")
 
 
+def latency(press_count, pause_s):
+    visible_ms = []
+    for _ in range(press_count):
+        time.sleep(pause_s)
+        send("press next")
+        line = last_line_if(wait_for(("press ", "press_failed"), timeout_s=30), ("press ", "press_failed"))
+        print(line, flush=True)
+        if line and line.startswith("press "):
+            fields = dict(pair.split("=", 1) for pair in line.split()[1:])
+            visible_ms.append(float(fields["visible_ms"]))
+    if not visible_ms:
+        sys.exit("latency stopped: no press showed a frame")
+    print(f"latency presses={press_count} shown={len(visible_ms)} median_visible_ms={statistics.median(visible_ms):.0f}")
+
+
 wait_out_reset()
 command = sys.argv[2]
 if command == "setup":
     setup(sys.argv[3], sys.argv[4])
 elif command == "reset":
     reset()
+elif command == "latency":
+    latency(int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 1)
 else:
     send(" ".join(sys.argv[2:]))
     print(last_line_if(wait_for((command, "unknown"), timeout_s=25), (command, "unknown")))

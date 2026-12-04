@@ -123,9 +123,10 @@ npm run firmware -- --upload -p /dev/cu.usbserial-10
 - **Start the server first** (`npm run serve`): setup mints the terminal's token with `npm run token`, then resets the board, which fetches its first frame.
 - **The Wi-Fi file** sits outside the repo: the SSID on line 1, the password on line 2, mode 600. The script sends it to the board and never prints it.
 - **The last argument is the server's name.** A name ending in `.local` is looked up over mDNS on every boot (ADR 0010); anything else is used as an address or a DNS name. A Mac whose `/Library/Preferences/com.apple.mDNSResponder.plist` sets `NoMulticastAdvertisements` never answers for its own name, so pass its address instead, `"$(ipconfig getifaddr en0)"`, and run setup again when the router reboots and the address changes.
-- **NVS keeps** the Wi-Fi credentials, the name, the port and the token across resets and reflashes; a full erase means setup again.
+- **NVS keeps** the Wi-Fi credentials, the name, the port, the token and the last press's sequence number across resets and reflashes; a full erase means setup again.
 - **What a good run prints:** `wifi stored connected=1`, `server name=… port=8021`, `token stored length=43`, then the boot: `request …`, `reply status=200 … refresh=full …`, `shown frame_id=…`, `ready`. A `reply status=401` means the token is stale: run setup again. The board keeps its last frame.
 - **Other commands:** `drive.py <port> reset` resets the board and prints its boot; `drive.py <port> status` prints the board's state without secrets; any other line is sent to the board as typed.
+- **Latency:** `drive.py <port> latency <presses> [pause_s]` sends `press next` that many times, `pause_s` apart (1 s by default), prints each press's timing line, then `latency … median_visible_ms=…`. `press next` acts exactly like the green key, Next. A timing line's times are ms from the key edge; `visible_ms` is when the new frame shows. A Next sent while one is unanswered logs `press_ignored`.
 
 ## Read the serial log
 
