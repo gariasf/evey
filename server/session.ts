@@ -1,6 +1,6 @@
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { emptySessionStart, sessionStart, stepScreen } from "./screens.ts";
-import type { Shown, Store } from "./store.ts";
+import type { Store } from "./store.ts";
 
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
   const { steps, displayOrder } = recipe.source;
@@ -9,7 +9,9 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
-export function pressNext(store: Store, shown: Shown) {
+export function pressNext(store: Store, frameId: string) {
+  const shown = store.shownByFrame(frameId);
+  if (shown === undefined) return;
   const session = store.session();
   if (shown.stepId === undefined) {
     const planned = store.plannedRecipe();
@@ -21,7 +23,11 @@ export function pressNext(store: Store, shown: Shown) {
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
   const [current, ...later] = recipe ? stepsAhead(recipe, session.stepsDone) : [];
-  if (current?.id !== shown.stepId) return;
+  if (current === undefined) {
+    store.endSession();
+    return;
+  }
+  if (current.id !== shown.stepId) return;
   if (later.length === 0) store.endSession();
   else store.saveSession({ ...session, stepsDone: [...session.stepsDone, current.id] });
 }

@@ -49,13 +49,17 @@ export function openStore(path: string) {
   const selectSession = database.prepare("SELECT recipe_id, steps_done FROM session");
   const deleteSession = database.prepare("DELETE FROM session");
   const replaceTerminal = database.prepare(
-    "INSERT OR REPLACE INTO terminal (id, token_hash) VALUES (1, ?)",
+    "INSERT OR REPLACE INTO terminal (id, token_hash, last_sequence) VALUES (1, ?, 0)",
   );
   const selectTokenHash = database.prepare("SELECT 1 FROM terminal WHERE token_hash = ?");
   const replaceFrame = database.prepare("INSERT OR REPLACE INTO frames (id, shown) VALUES (?, ?)");
   const selectFrame = database.prepare("SELECT shown FROM frames WHERE id = ?");
-  const selectLastSequence = database.prepare("SELECT last_sequence FROM terminal");
-  const updateLastSequence = database.prepare("UPDATE terminal SET last_sequence = ?");
+  const selectLastSequence = database.prepare(
+    "SELECT last_sequence FROM terminal WHERE token_hash = ?",
+  );
+  const updateLastSequence = database.prepare(
+    "UPDATE terminal SET last_sequence = ? WHERE token_hash = ?",
+  );
 
   function inTransaction<Result>(work: () => Result): Result {
     database.exec("BEGIN IMMEDIATE");
@@ -64,7 +68,7 @@ export function openStore(path: string) {
       database.exec("COMMIT");
       return result;
     } catch (error) {
-      database.exec("ROLLBACK");
+      if (database.isTransaction) database.exec("ROLLBACK");
       throw error;
     }
   }
@@ -131,12 +135,12 @@ export function openStore(path: string) {
     acceptsToken(token: string): boolean {
       return selectTokenHash.get(tokenHash(token)) !== undefined;
     },
-    applyPressOnce(sequence: number, apply: () => void): boolean {
+    applyPressOnce(token: string, sequence: number, apply: () => void): boolean {
       return inTransaction(() => {
-        const lastSequence = Number(selectLastSequence.get()?.last_sequence ?? 0);
-        if (!Number.isInteger(sequence) || sequence <= lastSequence) return false;
+        const row = selectLastSequence.get(tokenHash(token));
+        if (row === undefined || sequence <= Number(row.last_sequence)) return false;
         apply();
-        updateLastSequence.run(sequence);
+        updateLastSequence.run(sequence, tokenHash(token));
         return true;
       });
     },

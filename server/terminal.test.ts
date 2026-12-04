@@ -221,12 +221,12 @@ test("the same press body sent twice marks one step done; the log shows applied,
 test("two Next presses with consecutive sequence numbers naming the same frame mark one step done", async () => {
   assert.equal(store.setPlan("fixture-plain-rice"), true);
   const token = withToken(store.mintToken());
-  const before = await postTerminal(token);
-  const frameId = before.headers.get(terminalHeaders.frameId);
-  const first = await frameOf(await postTerminal(token, nextPress(frameId)));
-  const second = await frameOf(await postTerminal(token, nextPress(frameId)));
-  assert.notDeepEqual(first, await frameOf(before));
-  assert.deepEqual(second, first);
+  const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
+  const stepOne = await postTerminal(token, nextPress(sessionStartId));
+  const stepOneId = stepOne.headers.get(terminalHeaders.frameId);
+  await postTerminal(token, nextPress(stepOneId));
+  const response = await postTerminal(token, nextPress(stepOneId));
+  assertMatchesGolden("step-fixture-plain-rice-2", await frameOf(response));
 });
 
 test("a new plan abandons the running session; a press naming one of its frames gets the new plan's session start", async () => {
@@ -235,10 +235,8 @@ test("a new plan abandons the running session; a press naming one of its frames 
   const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
   const stepOne = await postTerminal(token, nextPress(sessionStartId));
   assert.equal(store.setPlan("fixture-plain-rice"), true);
-  const response = await postTerminal(
-    token,
-    nextPress(stepOne.headers.get(terminalHeaders.frameId)),
-  );
+  const oldFrames = [sessionStartId, stepOne.headers.get(terminalHeaders.frameId)];
+  const response = await postTerminal(token, oldFrames.map(nextPress).join("\n"));
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(response));
   assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
@@ -269,6 +267,6 @@ test("several presses in one body apply in sequence-number order", async () => {
   assert.equal(store.setPlan("fixture-chicken-vegetable-curry"), true);
   const startPress = nextPress(sessionStartId);
   const stepOnePress = nextPress(stepOne.headers.get(terminalHeaders.frameId));
-  const response = await postTerminal(token, `${stepOnePress}\n${startPress}\n`);
+  const response = await postTerminal(token, `${stepOnePress}\nkey=next\n${startPress}\n`);
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-2", await frameOf(response));
 });

@@ -36,17 +36,23 @@ const loggedHeaders = [
 const loggedPressFields = [pressFields.sequence, pressFields.frameId, pressFields.key];
 
 function sequenceOf(press: Record<string, string>) {
-  return Number(press[pressFields.sequence]);
+  const sequence = Number(press[pressFields.sequence]);
+  return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : 0;
 }
 
+type TerminalEnv = { Variables: { token: string } };
+
 export function createApp(renderer: Renderer, store: Store) {
-  return new Hono()
+  return new Hono<TerminalEnv>()
     .use(
       "/terminal",
-      bearerAuth({
+      bearerAuth<TerminalEnv>({
         headerName: terminalHeaders.token,
         prefix: tokenScheme,
-        verifyToken: (token) => store.acceptsToken(token),
+        verifyToken: (token, context) => {
+          context.set("token", token);
+          return store.acceptsToken(token);
+        },
       }),
     )
     .post("/terminal", async (context) => {
@@ -65,12 +71,16 @@ export function createApp(renderer: Renderer, store: Store) {
         )
         .sort((first, second) => sequenceOf(first) - sequenceOf(second));
       for (const press of presses) {
-        const applied = store.applyPressOnce(sequenceOf(press), () => {
-          const shown = store.shownByFrame(press[pressFields.frameId] ?? "");
-          if (press[pressFields.key] === "next" && shown) pressNext(store, shown);
-        });
+        let outcome = "ignored";
+        if (sequenceOf(press) > 0) {
+          const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
+            if (press[pressFields.key] === "next")
+              pressNext(store, press[pressFields.frameId] ?? "");
+          });
+          outcome = applied ? "applied" : "replayed";
+        }
         const fields = loggedPressFields.map((name) => `${name}=${press[name] ?? ""}`);
-        console.log(`press ${applied ? "applied" : "replayed"} ${fields.join(" ")}`);
+        console.log(`press ${outcome} ${fields.join(" ")}`);
       }
       const { screen, refreshKind, shown } = await currentScreen(store);
       const frame = encodePng(await renderer.render(screen));
