@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-chicken-mushroom-rice-bowl",
+  "source": {
+    "name": { "romaji": "Tori to kinoko no donburi", "english": "Chicken and mushroom rice bowl" },
+    "reference": {
+      "author": "Fixture Cook",
+      "series": "Fixture Kitchen",
+      "day": 9,
+      "video": "https://example.com/fixture-kitchen/9"
+    },
+    "ingredients": [
+      { "id": "kombu", "ingredientKey": "kombu", "quantity": 5, "unit": "g" },
+      { "id": "water", "ingredientKey": "water", "quantity": 400, "unit": "ml" },
+      { "id": "chicken", "ingredientKey": "chicken-thigh", "quantity": 300, "unit": "g" },
+      { "id": "salt", "ingredientKey": "salt", "quantity": 0.5, "unit": "tsp" },
+      { "id": "onion", "ingredientKey": "onion", "quantity": 1, "unit": "pc" },
+      { "id": "mushrooms", "ingredientKey": "mushroom", "quantity": 150, "unit": "g" },
+      { "id": "carrot", "ingredientKey": "carrot", "quantity": 1, "unit": "pc" },
+      { "id": "garlic", "ingredientKey": "garlic", "quantity": 2, "unit": "clove" },
+      { "id": "ginger", "ingredientKey": "ginger", "quantity": 1, "unit": "knob" },
+      { "id": "oil", "ingredientKey": "neutral-oil", "quantity": 1, "unit": "tbsp" },
+      { "id": "soy", "ingredientKey": "soy-sauce", "quantity": 2, "unit": "tbsp" },
+      { "id": "mirin", "ingredientKey": "mirin", "quantity": 2, "unit": "tbsp" },
+      { "id": "honey", "ingredientKey": "honey", "quantity": 1, "unit": "tsp" },
+      { "id": "eggs", "ingredientKey": "egg", "quantity": 2, "unit": "pc" },
+      { "id": "rice", "ingredientKey": "cooked-rice", "quantity": 400, "unit": "g" },
+      { "id": "butter", "ingredientKey": "butter", "quantity": 10, "unit": "g" }
+    ],
+    "steps": [
+      { "id": "soak", "text": "Soak, 30 min", "inputs": ["kombu", "water"] },
+      { "id": "season", "text": "Salt, cut bite-size", "inputs": ["chicken", "salt"] },
+      { "id": "cut", "text": "Slice the onion, quarter the mushrooms, dice the carrot", "inputs": ["onion", "mushrooms", "carrot"] },
+      { "id": "grate", "text": "Grate", "inputs": ["garlic", "ginger"] },
+      { "id": "brown", "text": "Brown skin side down", "inputs": ["season", "oil"], "equipment": ["frying-pan"] },
+      { "id": "sauce", "text": "Mix", "inputs": ["soy", "mirin", "honey"] },
+      { "id": "simmer", "text": "Add everything, simmer 12 min", "inputs": ["soak", "brown", "cut", "grate", "sauce"], "equipment": ["frying-pan"] },
+      { "id": "set", "text": "Beat, pour over, cover until just set", "inputs": ["simmer", "eggs"], "equipment": ["frying-pan"] },
+      { "id": "serve", "text": "Spoon over the rice, top with the butter", "inputs": ["set", "rice", "butter"] }
+    ],
+    "displayOrder": ["soak", "season", "cut", "grate", "brown", "sauce", "simmer", "set", "serve"]
+  },
+  "additions": { "category": "main", "servings": 2, "utensils": ["grater", "lid"] }
+}
