@@ -130,11 +130,11 @@ The kitchen words evey can gloss, each with the owner's mark: known, needs a loc
 _Avoid_: dictionary, word list
 
 **Gloss**:
-Help set with a step's word that the owner marked as unknown: its local word or its how-to. It belongs to the word in every recipe, so it is ours but not an addition.
+Help set beside a word in a step or its ingredient lines, where the owner marked that word as needing it: its local word or its how-to. It belongs to the word in every recipe, so it is ours but not an addition.
 _Avoid_: explanation, hint, tip, definition
 
 **Local word**:
-The word in the owner's language for a kitchen word, shown in brackets after it.
+A kitchen word in the local language, shown in brackets after it.
 _Avoid_: translation
 
 **How-to**:
