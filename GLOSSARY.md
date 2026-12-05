@@ -123,6 +123,24 @@ _Avoid_: batch (a batch is the session's multiplier)
 An item a recipe needs that no step occupies, such as a grater or a mortar.
 _Avoid_: tool, gadget
 
+### Words
+
+**Vocabulary**:
+The kitchen words evey can gloss, each with the owner's mark: known, needs a local word, or needs a how-to.
+_Avoid_: dictionary, word list
+
+**Gloss**:
+Help set beside a word in a step or its ingredient lines, where the owner marked that word as needing it: its local word or its how-to. It belongs to the word in every recipe, so it is ours but not an addition.
+_Avoid_: explanation, hint, tip, definition
+
+**Local word**:
+A kitchen word in the local language, shown in brackets after it.
+_Avoid_: translation
+
+**How-to**:
+A line under a step telling how one of its words is done and what it looks like when it is right.
+_Avoid_: instructions, definition
+
 ### Stock
 
 **Pantry**:
