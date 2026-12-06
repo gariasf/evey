@@ -117,7 +117,7 @@ test("POST /terminal with the token answers session start's empty state as a 1-b
 
 for (const recipe of store.recipes()) {
   test(`after planning ${recipe.id}, Next walks from session start through each step screen and back`, async (context: TestContext) => {
-    assert.equal(store.setPlan(recipe.id), true);
+    assert.equal(store.setPlan(recipe.id, fixedNow), true);
     const token = withToken(store.mintToken());
     const expectedFrames = [
       `session-start-${recipe.id}`,
@@ -141,9 +141,9 @@ for (const recipe of store.recipes()) {
 
 test("planning an unknown recipe fails and leaves the plan as it was", async () => {
   const token = store.mintToken();
-  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
   const frameBefore = await (await postTerminal(withToken(token))).arrayBuffer();
-  assert.equal(store.setPlan("no-such-recipe"), false);
+  assert.equal(store.setPlan("no-such-recipe", fixedNow), false);
   const frameAfter = await (await postTerminal(withToken(token))).arrayBuffer();
   assert.deepEqual(Buffer.from(frameAfter), Buffer.from(frameBefore));
 });
@@ -187,7 +187,7 @@ test("POST /terminal logs the battery, RSSI, firmware version and wake reason", 
 });
 
 test("after a server restart mid-session, the next POST answers the same step screen", async () => {
-  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
   const token = withToken(store.mintToken());
   const sessionStart = await postTerminal(token);
   const stepOne = await postTerminal(
@@ -212,7 +212,7 @@ test("after a server restart mid-session, the next POST answers the same step sc
 });
 
 test("the same press body sent twice marks one step done; the log shows applied, then replayed", async (context) => {
-  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
   const token = withToken(store.mintToken());
   const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
   const body = nextPress(sessionStartId);
@@ -229,7 +229,7 @@ test("the same press body sent twice marks one step done; the log shows applied,
 });
 
 test("two Next presses with consecutive sequence numbers naming the same frame mark one step done", async () => {
-  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
   const token = withToken(store.mintToken());
   const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
   const stepOne = await postTerminal(token, nextPress(sessionStartId));
@@ -240,16 +240,16 @@ test("two Next presses with consecutive sequence numbers naming the same frame m
 });
 
 test("a new plan abandons the running session; a press naming one of its frames gets the new plan's session start", async () => {
-  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
   const token = withToken(store.mintToken());
   const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
   const stepOne = await postTerminal(token, nextPress(sessionStartId));
-  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
   const oldFrames = [sessionStartId, stepOne.headers.get(terminalHeaders.frameId)];
   const response = await postTerminal(token, oldFrames.map(nextPress).join("\n"));
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(response));
-  assert.equal(store.setPlan("fixture-ginger-pork-bowl"), true);
+  assert.equal(store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
   assertMatchesGolden(
     "session-start-fixture-ginger-pork-bowl",
     await frameOf(await postTerminal(token)),
@@ -257,7 +257,7 @@ test("a new plan abandons the running session; a press naming one of its frames 
 });
 
 test("after a fresh token is minted, sequence number 1 is accepted again", async (context) => {
-  assert.equal(store.setPlan("fixture-plain-rice"), true);
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
   const retired = withToken(store.mintToken());
   const sessionStartId = (await postTerminal(retired)).headers.get(terminalHeaders.frameId);
   const stepOne = await postTerminal(retired, press(2, sessionStartId));
@@ -270,11 +270,11 @@ test("after a fresh token is minted, sequence number 1 is accepted again", async
 });
 
 test("several presses in one body apply in sequence-number order", async () => {
-  assert.equal(store.setPlan("fixture-chicken-vegetable-curry"), true);
+  assert.equal(store.setPlan("fixture-chicken-vegetable-curry", fixedNow), true);
   const token = withToken(store.mintToken());
   const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
   const stepOne = await postTerminal(token, nextPress(sessionStartId));
-  assert.equal(store.setPlan("fixture-chicken-vegetable-curry"), true);
+  assert.equal(store.setPlan("fixture-chicken-vegetable-curry", fixedNow), true);
   const startPress = nextPress(sessionStartId);
   const stepOnePress = nextPress(stepOne.headers.get(terminalHeaders.frameId));
   const response = await postTerminal(token, `${stepOnePress}\nkey=next\n${startPress}\n`);

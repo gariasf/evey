@@ -6,15 +6,19 @@ const weekMs = 7 * 24 * 60 * 60 * 1000;
 
 export function usageReport(store: Store, now: Date, weeks: number): string {
   const firstWeekStartMs = now.getTime() - weeks * weekMs;
-  const counts = Array.from({ length: weeks }, () => new Map(inputKinds.map((kind) => [kind, 0])));
+  const weekCounts = Array.from(
+    { length: weeks },
+    () => new Map(inputKinds.map((kind) => [kind, 0])),
+  );
   for (const { kind, at } of store.inputsSince(new Date(firstWeekStartMs))) {
-    const week = counts[Math.floor((at.getTime() - firstWeekStartMs) / weekMs)];
-    week?.set(kind, (week.get(kind) ?? 0) + 1);
+    const weekIndex = Math.min(Math.floor((at.getTime() - firstWeekStartMs) / weekMs), weeks - 1);
+    const countsByKind = weekCounts[weekIndex];
+    countsByKind.set(kind, (countsByKind.get(kind) ?? 0) + 1);
   }
   const header = ["week from ", ...inputKinds].join("  ");
-  const rows = counts.map((week, index) => {
+  const rows = weekCounts.map((countsByKind, index) => {
     const weekStart = new Date(firstWeekStartMs + index * weekMs).toISOString().slice(0, 10);
-    const cells = inputKinds.map((kind) => String(week.get(kind)).padStart(kind.length));
+    const cells = inputKinds.map((kind) => String(countsByKind.get(kind)).padStart(kind.length));
     return [weekStart, ...cells].join("  ");
   });
   return [header, ...rows].join("\n");

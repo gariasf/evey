@@ -101,11 +101,12 @@ export function openStore(path: string) {
     recipes(): RecipeDocument[] {
       return selectRecipes.all().map((row) => JSON.parse(row.document as string));
     },
-    setPlan(recipeId: string): boolean {
+    setPlan(recipeId: string, at: Date): boolean {
       if (selectRecipe.get(recipeId) === undefined) return false;
       inTransaction(() => {
         replacePlan.run(recipeId);
         deleteSession.run();
+        insertInput.run("plan set", at.toISOString());
       });
       return true;
     },

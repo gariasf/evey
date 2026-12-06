@@ -10,8 +10,7 @@ if (recipeId === undefined) {
   for (const { id, source } of recipes) {
     console.log(`${id}  ${source.name.romaji} (${source.name.english})`);
   }
-} else if (store.setPlan(recipeId)) {
-  store.logInput("plan set", systemClock());
+} else if (store.setPlan(recipeId, systemClock())) {
   console.log(`Planned ${recipeId} at ×1`);
 } else {
   console.error(`No recipe ${recipeId}; npm run plan lists them`);
