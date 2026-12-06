@@ -18,6 +18,8 @@ export type Shown = { recipeId?: string; stepId?: string };
 export const inputKinds = ["plan set"] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
+export type Plan = { recipe: RecipeDocument; multiplier: number };
+export const multipliers = [1, 2, 3, 4, 5, 6];
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
@@ -34,6 +36,10 @@ export function openStore(path: string) {
   if (!terminalColumns.some((column) => column.name === "last_sequence")) {
     database.exec("ALTER TABLE terminal ADD COLUMN last_sequence INTEGER NOT NULL DEFAULT 0");
   }
+  const planColumns = database.prepare("SELECT name FROM pragma_table_info('plan')").all();
+  if (!planColumns.some((column) => column.name === "multiplier")) {
+    database.exec("ALTER TABLE plan ADD COLUMN multiplier INTEGER NOT NULL DEFAULT 1");
+  }
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
@@ -43,9 +49,11 @@ export function openStore(path: string) {
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
-  const replacePlan = database.prepare("INSERT OR REPLACE INTO plan (id, recipe_id) VALUES (1, ?)");
-  const selectPlannedRecipe = database.prepare(
-    "SELECT document FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
+  const replacePlan = database.prepare(
+    "INSERT OR REPLACE INTO plan (id, recipe_id, multiplier) VALUES (1, ?, ?)",
+  );
+  const selectPlan = database.prepare(
+    "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
   const replaceSession = database.prepare(
     "INSERT OR REPLACE INTO session (id, recipe_id, steps_done) VALUES (1, ?, ?)",
@@ -101,18 +109,22 @@ export function openStore(path: string) {
     recipes(): RecipeDocument[] {
       return selectRecipes.all().map((row) => JSON.parse(row.document as string));
     },
-    setPlan(recipeId: string, at: Date): boolean {
-      if (selectRecipe.get(recipeId) === undefined) return false;
+    setPlan(recipeId: string, at: Date, multiplier = 1): boolean {
+      if (!multipliers.includes(multiplier) || selectRecipe.get(recipeId) === undefined) {
+        return false;
+      }
       inTransaction(() => {
-        replacePlan.run(recipeId);
+        replacePlan.run(recipeId, multiplier);
         deleteSession.run();
         insertInput.run("plan set", at.toISOString());
       });
       return true;
     },
-    plannedRecipe(): RecipeDocument | undefined {
-      const row = selectPlannedRecipe.get();
-      return row && JSON.parse(row.document as string);
+    plan(): Plan | undefined {
+      const row = selectPlan.get();
+      return (
+        row && { recipe: JSON.parse(row.document as string), multiplier: Number(row.multiplier) }
+      );
     },
     session(): Session | undefined {
       const row = selectSession.get();

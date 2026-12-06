@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
+import { csrf } from "hono/csrf";
+import { planRefused, recipeList } from "./backoffice.ts";
 import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
@@ -94,8 +96,17 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
         Date: clock().toUTCString(),
       });
     });
-  const backoffice = new Hono().get("/", (context) =>
-    context.html("<!doctype html><title>evey</title><h1>evey</h1>"),
-  );
+  const backoffice = new Hono()
+    .use("/plan", csrf())
+    .get("/", (context) =>
+      context.html(recipeList(store.recipes(), store.plan(), context.req.query("filter") ?? "")),
+    )
+    .post("/plan", async (context) => {
+      const { recipe, multiplier } = await context.req.parseBody();
+      if (!store.setPlan(String(recipe), clock(), Number(multiplier))) {
+        return context.html(planRefused(), 400);
+      }
+      return context.redirect("/", 303);
+    });
   return { terminal, backoffice };
 }

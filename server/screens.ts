@@ -55,6 +55,7 @@ function ingredientLabel(
 
 export async function sessionStart(
   recipe: RecipeDocument,
+  multiplier: number,
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
@@ -72,6 +73,7 @@ ${raw(frameStyle)}
 body { display: flex; flex-direction: column; }
 .dish { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
 h1 { font-size: 39px; line-height: 1.15; }
+.multiplier { background: #000; color: #fff; padding: 0 8px; }
 .english { font-size: 24px; line-height: 1.3; }
 .credit, .adapted { font-size: 18px; line-height: 1.3; margin-top: 8px; }
 .adapted b { background: #000; color: #fff; padding: 0 6px; margin-right: 4px; }
@@ -84,7 +86,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </head>
 <body>
 <div class="dish">
-<h1>${name.romaji}</h1>
+<h1>${name.romaji}${multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`}</h1>
 <div class="english">${name.english}</div>
 <div class="credit">${reference.author} · ${reference.series}, day ${reference.day}</div>
 ${adaptation && html`<div class="adapted"><b>Adapted</b>${adaptation}</div>`}
