@@ -32,14 +32,14 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inputs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
   `);
-  const terminalColumns = database.prepare("SELECT name FROM pragma_table_info('terminal')").all();
-  if (!terminalColumns.some((column) => column.name === "last_sequence")) {
-    database.exec("ALTER TABLE terminal ADD COLUMN last_sequence INTEGER NOT NULL DEFAULT 0");
+  function addColumnIfMissing(table: string, column: string, definition: string) {
+    const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
+    if (!columns.some((existing) => existing.name === column)) {
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
-  const planColumns = database.prepare("SELECT name FROM pragma_table_info('plan')").all();
-  if (!planColumns.some((column) => column.name === "multiplier")) {
-    database.exec("ALTER TABLE plan ADD COLUMN multiplier INTEGER NOT NULL DEFAULT 1");
-  }
+  addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );

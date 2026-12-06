@@ -1,5 +1,6 @@
 import { html, raw } from "hono/html";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
+import type { Plan } from "./store.ts";
 
 const smallestFontPx = 18;
 
@@ -54,8 +55,7 @@ function ingredientLabel(
 }
 
 export async function sessionStart(
-  recipe: RecipeDocument,
-  multiplier: number,
+  { recipe, multiplier }: Plan,
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;

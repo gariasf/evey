@@ -45,9 +45,7 @@ export async function currentScreen(store: Store) {
   }
   const plan = store.plan();
   return {
-    screen: plan
-      ? await sessionStart(plan.recipe, plan.multiplier, store.ingredient)
-      : emptySessionStart,
+    screen: plan ? await sessionStart(plan, store.ingredient) : emptySessionStart,
     refreshKind: "full",
     shown: { recipeId: plan?.recipe.id },
   };

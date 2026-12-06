@@ -142,12 +142,12 @@ for (const recipe of store.recipes()) {
 test("a plan posted from the backoffice at ×2 makes the next frame its session start showing ×2", async () => {
   const token = withToken(store.mintToken());
   assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
-  const planned = await backoffice.request("/plan", {
+  const planResponse = await backoffice.request("/plan", {
     method: "POST",
     headers: { Origin: "http://localhost" },
     body: new URLSearchParams({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" }),
   });
-  assert.equal(planned.status, 303);
+  assert.equal(planResponse.status, 303);
   assertMatchesGolden(
     "session-start-fixture-ginger-pork-bowl-x2",
     await frameOf(await postTerminal(token)),
