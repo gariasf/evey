@@ -32,6 +32,7 @@ The owner coordinates what is worked on. Agents implement, commit, open PRs and 
 - `GLOSSARY.md`: the vocabulary of code, tickets and reviews. `/domain-modeling` adds to it as terms are resolved.
 - `docs/adr/`: decisions that are hard to reverse. A change that contradicts one says so.
 - `docs/research/`: cited research notes, linked from tickets so each is read once.
+- `docs/host.md`: setting up the host and moving the live store to it.
 - `docs/terminal-over-usb.md`: reaching the terminal from a Mac over USB: port, flash backup, flashing, serial log.
 
 If any of these conflicts with the current code, **the code is the source of truth**. Flag the drift to the owner explicitly; do not silently follow stale guidance.
@@ -54,7 +55,7 @@ Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/a
 
 The server is TypeScript run directly by Node 24 (erasable syntax only), with Hono and server-rendered pages for the backoffice. Frames come from a long-lived headless Chromium with fontconfig anti-aliasing off, so they are only right in the Linux image. One Dockerfile builds the host's `runtime` image and a `verify` image that adds the firmware toolchain; development and `npm run verify` use `verify`. The dependencies are the ones ADR 0009 lists; adding one is a roadmap decision (ADR 0009).
 
-Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++), `fixtures/` (fixture recipes and golden PNGs), with `package.json` and `Dockerfile` at the root.
+Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++), `fixtures/` (fixture recipes and golden PNGs), `host/` (the host's setup wizard, from M1), with `package.json` and `Dockerfile` at the root.
 
 The terminal is a Seeed reTerminal E1001 running our own MIT firmware on Seeed_GFX2; the 10.3″ E1003 is the upgrade path (ADR 0005).
 

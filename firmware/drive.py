@@ -82,10 +82,15 @@ def reset():
     return lines
 
 
-def setup(wifi_path, server_name):
+def setup(wifi_path, server_name, token_host=None):
     ssid, password = Path(wifi_path).expanduser().read_text().splitlines()[:2]
+    token_command = (
+        ["ssh", token_host, "docker", "exec", "evey", "node", "server/token.ts"]
+        if token_host
+        else ["npm", "run", "--silent", "token"]
+    )
     token = subprocess.run(
-        ["npm", "run", "--silent", "token"], cwd=repository_root, capture_output=True, text=True, check=True
+        token_command, cwd=repository_root, capture_output=True, text=True, check=True
     ).stdout.split()[-1]
     ask(f"wifi {ssid}\t{password}", "wifi_up", "wifi_up")
     ask(f"server {server_name} {server_port}", "server ", "server name=")
@@ -254,7 +259,7 @@ def time_outage(gateway, address_before):
 wait_out_reset()
 command = sys.argv[2]
 if command == "setup":
-    setup(sys.argv[3], sys.argv[4])
+    setup(*sys.argv[3:6])
 elif command == "reset":
     reset()
 elif command == "latency":
