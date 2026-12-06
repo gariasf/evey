@@ -8,6 +8,7 @@ import { after, type TestContext, test } from "node:test";
 import { serve } from "@hono/node-server";
 import { PNG } from "pngjs";
 import { createApp, pressFields, terminalHeaders, tokenScheme } from "./app.ts";
+import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
@@ -19,7 +20,10 @@ const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-terminal-"));
 const fixtureStorePath = join(temporaryDirectory, "fixture.sqlite");
 const store = openLiveOrFixtureStore(undefined, fixtureStorePath);
 const renderer = createRenderer();
-const server = serve({ fetch: createApp(renderer, store).fetch, port: 0 });
+const fixedNow = new Date("2026-12-06T18:30:00Z");
+const fixedClock: Clock = () => fixedNow;
+const { terminal, backoffice } = createApp(renderer, store, fixedClock);
+const server = serve({ fetch: terminal.fetch, port: 0 });
 await once(server, "listening");
 const { port } = server.address() as AddressInfo;
 after(async () => {
@@ -39,7 +43,7 @@ function press(sequence: number, frameId: string | null) {
     `${pressFields.frameId}=${frameId}`,
     `${pressFields.key}=next`,
     `${pressFields.moveStop}=`,
-    `${pressFields.unixSeconds}=${Math.floor(Date.now() / 1000)}`,
+    `${pressFields.unixSeconds}=${Math.floor(fixedNow.getTime() / 1000)}`,
   ].join(" ");
 }
 
@@ -96,8 +100,7 @@ test("POST /terminal with the token answers session start's empty state as a 1-b
   assert.equal(response.headers.get("content-type"), "image/png");
   assert.match(response.headers.get(terminalHeaders.frameId) ?? "", /^[0-9a-f]{16}$/);
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
-  const sentMs = Date.parse(response.headers.get("date") ?? "");
-  assert.ok(Math.abs(Date.now() - sentMs) < 5_000, "Date is the server's clock");
+  assert.equal(response.headers.get("date"), fixedNow.toUTCString(), "Date is the server's clock");
   const frame = Buffer.from(await response.arrayBuffer());
   assert.deepEqual(
     {
@@ -145,6 +148,13 @@ test("planning an unknown recipe fails and leaves the plan as it was", async () 
   assert.deepEqual(Buffer.from(frameAfter), Buffer.from(frameBefore));
 });
 
+test("the terminal app answers 404 for / and every backoffice route", async () => {
+  const paths = new Set(["/", ...backoffice.routes.map((route) => route.path)]);
+  for (const path of paths) {
+    assert.equal((await terminal.request(path)).status, 404, path);
+  }
+});
+
 test("POST /terminal without the token answers 401 and no frame", async () => {
   store.mintToken();
   const response = await postTerminal();
@@ -187,7 +197,7 @@ test("after a server restart mid-session, the next POST answers the same step sc
   const frameBeforeRestart = Buffer.from(await stepOne.arrayBuffer());
 
   const restartedStore = openLiveOrFixtureStore(undefined, fixtureStorePath);
-  const restartedApp = createApp(renderer, restartedStore);
+  const restartedApp = createApp(renderer, restartedStore, fixedClock).terminal;
   const postRestarted = (body?: string) =>
     restartedApp.request("/terminal", { method: "POST", headers: token, body });
   let response = await postRestarted();
