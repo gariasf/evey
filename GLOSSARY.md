@@ -22,6 +22,10 @@ _Avoid_: backend, hub
 One terminal screen as the server renders it: a 1-bit image at the panel's native resolution.
 _Avoid_: screenshot, image, render
 
+**Home**:
+The terminal's screen outside a session: the plan, then the leftovers by eat-by date.
+_Avoid_: dashboard, idle screen, start screen
+
 ### Recipes
 
 **Recipe**:
@@ -103,6 +107,18 @@ _Avoid_: cook screen, card
 Every running walk-away step and its time left, visible throughout a session.
 _Avoid_: timer bar, timer list
 
+**Timer done**:
+A walk-away step's timer has rung: its done-cue shows above the current step until the next press.
+_Avoid_: alarm, timer screen
+
+**Put away**:
+The terminal's screen after a session's last step: the leftover it made, its eat-by date and "froze it".
+_Avoid_: session end screen, summary
+
+**Undo**:
+A long Move, walking back one of the last few presses: a step done with any timer it started, a word marked known, or a leftover press.
+_Avoid_: back, cancel
+
 **Hands-on step**:
 A step that needs the cook throughout.
 _Avoid_: active step, attended step, stay-with-it
@@ -170,6 +186,9 @@ _Avoid_: frozen meal
 **Eat-by date**:
 The last day a leftover should be eaten.
 _Avoid_: expiry, use-by
+
+**Leftover detail**:
+The terminal's screen for one leftover: its dates and its presses, finished and froze it, or thawed and finished.
 
 **Can cook now**:
 A recipe whose ingredients are all in the pantry.

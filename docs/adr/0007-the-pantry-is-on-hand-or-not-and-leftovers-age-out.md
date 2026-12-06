@@ -33,7 +33,7 @@ People stop tracking food mainly because every entry costs effort, and a missed 
 
 ### Leftovers
 
-- **Made by a session's end.** A session makes one leftover per recipe that no other recipe in the session consumes, so a sub-recipe makes none. The eat-by date is the day cooked plus the recipe's keep time in whole days. A recipe with no keep time gets 3 days, inside FSIS's 3 to 4 days; the UK FSA says 48 hours.
+- **Made by a session's end.** A session makes one leftover per recipe that no other recipe in the session consumes, so a sub-recipe makes none. The eat-by date is the day cooked plus the recipe's keep time in whole days. A recipe with no keep time gets 3 days, inside FSIS's 3 to 4 days; the UK FSA says 48 hours. A session with no press and no running timer for 12 h ages out and makes its leftovers all the same: a wrong leftover leaves at its eat-by date, while a missing one stays missing until it is added by hand ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06).
 - **Presses.** Each is one optional press, as [ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md) requires.
   - A fridge leftover offers **finished** and **froze it**.
   - A freezer leftover offers **thawed** and **finished**.

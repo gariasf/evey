@@ -18,6 +18,7 @@ A home server keeps the terminal working when the internet is down, because the 
 - **The host has at least 2 GB of RAM** and runs the container all the time. It restarts the container by itself after a reboot or a power cut, and takes unattended OS security updates.
 - **Away from home, the backoffice is reached over Tailscale only.** Tailscale is set up once on the host and the phone and stays on in the background, so there is nothing to toggle.
 - **On the home network, the terminal talks to the server directly**, not over Tailscale.
+- **The backoffice listens on the tailnet only, and the terminal's endpoint on the home network only.** The phone keeps Tailscale on at home too, so the backoffice needs no login, and a guest on the Wi-Fi reaches neither plans nor leftovers ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06).
 - **No hardware is bought for the server.** A machine that meets the contract already exists.
 
 ## Consequences
