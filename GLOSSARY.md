@@ -63,7 +63,7 @@ What tells the cook a step is finished, such as "until translucent".
 _Avoid_: doneness, until-condition
 
 **Addition**:
-Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip or session ordering.
+Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, session ordering, or the equipment a step occupies and its round capacity.
 
 **Adaptation**:
 A labelled change to a recipe so that it keeps a diet rule.
@@ -92,7 +92,7 @@ What picks the next step across a session's recipes, as the session runs, within
 _Avoid_: scheduler
 
 **Session start**:
-The terminal's screen before a session's first step: the dish, its source credit, its ingredients and the utensils to get out. Next starts the session.
+The terminal's screen before a session's first step: the dish, its source credit, its process grid (or its ingredients when the grid doesn't fit) and the equipment and utensils to get out. Next starts the session.
 _Avoid_: recipe screen, overview
 
 **Step screen**:
@@ -126,11 +126,11 @@ _Avoid_: tool, gadget
 ### Words
 
 **Vocabulary**:
-The kitchen words evey can gloss, each with the owner's mark: known, needs a local word, or needs a how-to.
+The kitchen words evey can gloss, and the ingredients it can gloss when a line gives no amount, each with the owner's mark: known, needs a local word, or needs a how-to.
 _Avoid_: dictionary, word list
 
 **Gloss**:
-Help set beside a word in a step or its ingredient lines, where the owner marked that word as needing it: its local word or its how-to. It belongs to the word in every recipe, so it is ours but not an addition.
+Help set beside a word in a step or its ingredient lines, or with an ingredient line that gives no amount, where the owner marked it as needing help: its local word or its how-to. It belongs to the word in every recipe, so it is ours but not an addition.
 _Avoid_: explanation, hint, tip, definition
 
 **Local word**:
