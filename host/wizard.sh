@@ -40,6 +40,10 @@ confirm() {
   read -r reply
   [[ "$reply" =~ ^[Yy] ]]
 }
+recipe_count_of() {
+  docker run --rm --volume "$1:/check/live.sqlite:ro" "$image" \
+    sqlite3 -readonly /check/live.sqlite "select count(*) from recipes"
+}
 http_status() {
   curl --silent --output /dev/null --max-time 3 --write-out '%{http_code}' "$@" || true
 }
@@ -68,7 +72,7 @@ if ! command -v docker >/dev/null; then
 fi
 sudo systemctl enable --now docker >/dev/null 2>&1 || stop "could not start Docker"
 if ! grep --quiet --word-regexp docker <<<"$(id --name --groups)"; then
-  sudo usermod --append --groups docker "$USER"
+  sudo usermod --append --groups docker "$USER" || stop "could not add $USER to the docker group"
   stop "$USER was added to the docker group: log out, log back in"
 fi
 docker info >/dev/null 2>&1 || stop "docker info fails for $USER"
@@ -83,12 +87,12 @@ if ! tailscale ip -4 >/dev/null 2>&1; then
   say "Open the link Tailscale prints and sign in with the account the phone uses."
   sudo tailscale up || stop "tailscale up failed"
 fi
-tailnet_address=$(tailscale ip -4 2>/dev/null | head -n 1)
+tailnet_address=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
 [[ -n "$tailnet_address" ]] || stop "this host has no tailnet address"
 passed "tailnet address $tailnet_address"
 
 stage "LAN address"
-lan_address=$(ip -4 route get 1.1.1.1 | awk '{ for (field = 1; field < NF; field++) if ($field == "src") print $(field + 1) }')
+lan_address=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (field = 1; field < NF; field++) if ($field == "src") print $(field + 1) }' || true)
 [[ -n "$lan_address" ]] || stop "no route to the LAN"
 say "This host's LAN address is $lan_address. The terminal finds it by name, but the server binds to it,"
 say "so it must not change: reserve it for this host in the router's DHCP settings."
@@ -97,21 +101,32 @@ passed "LAN address $lan_address"
 
 stage "Announce $server_name over mDNS"
 sudo apt-get install --yes --quiet avahi-daemon avahi-utils libnss-mdns >/dev/null || stop "could not install Avahi"
-host_line="$lan_address $server_name"
-if ! grep --quiet --line-regexp --fixed-strings "$host_line" /etc/avahi/hosts 2>/dev/null; then
-  sudo sed --in-place "/ $server_name\$/d" /etc/avahi/hosts 2>/dev/null || true
-  echo "$host_line" | sudo tee --append /etc/avahi/hosts >/dev/null
-  sudo systemctl restart avahi-daemon
+announce_unit="[Unit]
+Description=Announce $server_name over mDNS
+Requires=avahi-daemon.service
+After=avahi-daemon.service
+
+[Service]
+ExecStart=/usr/bin/avahi-publish --address --no-reverse $server_name $lan_address
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target"
+if [[ "$(cat /etc/systemd/system/evey-mdns.service 2>/dev/null || true)" != "$announce_unit" ]]; then
+  echo "$announce_unit" | sudo tee /etc/systemd/system/evey-mdns.service >/dev/null
+  sudo systemctl daemon-reload
+  sudo systemctl enable evey-mdns >/dev/null 2>&1 || stop "could not enable evey-mdns"
+  sudo systemctl restart evey-mdns || stop "could not start evey-mdns"
   sleep 2
 fi
-announced_address=$(avahi-resolve --name -4 "$server_name" 2>/dev/null | awk '{ print $2 }')
+announced_address=$(avahi-resolve --name -4 "$server_name" 2>/dev/null | awk '{ print $2 }' || true)
 [[ "$announced_address" == "$lan_address" ]] || stop "$server_name resolves to '${announced_address}', not $lan_address"
 passed "$server_name answers with $lan_address"
 
 stage "Data volume"
-sudo mkdir --parents "$data_directory"
-sudo chown "$container_user_id:$container_user_id" "$data_directory"
-sudo chmod 700 "$data_directory"
+sudo install --directory --owner "$container_user_id" --group "$container_user_id" --mode 700 "$data_directory" ||
+  stop "could not make $data_directory"
 passed "$data_directory, owned by the container's user"
 
 stage "Image"
@@ -131,16 +146,14 @@ if [[ "$copy_store" == yes ]]; then
   command_line "sqlite3 data/live.sqlite \".backup data/live-for-host.sqlite\" && scp data/live-for-host.sqlite $USER@$server_name:evey-live.sqlite && rm data/live-for-host.sqlite"
   pause
   [[ -f "$incoming_store" ]] || stop "no $incoming_store"
-  recipe_count=$(docker run --rm --volume "$incoming_store:/check/live.sqlite:ro" "$image" \
-    sqlite3 -readonly /check/live.sqlite "select count(*) from recipes") || stop "$incoming_store is not a live store"
+  recipe_count=$(recipe_count_of "$incoming_store") || stop "$incoming_store is not a live store"
   ((recipe_count > 0)) || stop "$incoming_store holds no recipes"
   docker rm --force "$container" >/dev/null 2>&1 || true
   sudo install --owner "$container_user_id" --group "$container_user_id" --mode 600 \
     "$incoming_store" "$data_directory/live.sqlite"
   rm "$incoming_store"
 fi
-recipe_count=$(docker run --rm --volume "$data_directory:/app/data:ro" "$image" \
-  sqlite3 -readonly /app/data/live.sqlite "select count(*) from recipes") || stop "no live store in $data_directory"
+recipe_count=$(recipe_count_of "$data_directory/live.sqlite") || stop "no live store in $data_directory"
 passed "live store in $data_directory, select count(*) from recipes: $recipe_count"
 
 stage "Backup deploy key"
@@ -156,10 +169,10 @@ docker run --detach --name "$container" --restart unless-stopped --init --networ
   --volume "$data_directory:/app/data" \
   "$image" >/dev/null || stop "the container did not start"
 for _ in $(seq 30); do
-  [[ "$(http_status "http://$tailnet_address:$backoffice_port/")" == 200 ]] && break
+  backoffice_status=$(http_status "http://$tailnet_address:$backoffice_port/")
+  [[ "$backoffice_status" == 200 ]] && break
   sleep 1
 done
-backoffice_status=$(http_status "http://$tailnet_address:$backoffice_port/")
 [[ "$backoffice_status" == 200 ]] || stop "the backoffice on the tailnet answers '$backoffice_status': docker logs $container"
 backoffice_lan_status=$(http_status "http://$lan_address:$backoffice_port/")
 [[ "$backoffice_lan_status" == 000 ]] || stop "the backoffice answers on the LAN with $backoffice_lan_status"
@@ -172,17 +185,20 @@ passed "backoffice on $tailnet_address:$backoffice_port only, terminal on $serve
 
 stage "Set up the terminal against this host"
 say "Plug the terminal into the PC, then run this in the evey checkout there:"
-command_line "\"\$(brew --prefix esptool)/libexec/bin/python\" -I firmware/drive.py /dev/cu.usbserial-10 setup ~/.config/evey/wifi $server_name $USER@$server_name"
-say "It mints the terminal's token on this host over SSH. Keep the line with source=mdns for the ticket."
-stage_started=$(date --utc +%Y-%m-%dT%H:%M:%SZ)
+command_line "\"\$(brew --prefix esptool)/libexec/bin/python\" -I firmware/drive.py /dev/cu.usbserial-* setup ~/.config/evey/wifi $server_name $USER@$server_name"
+say "It mints the terminal's token on this host over SSH. Its boot shows source=mdns when the terminal found this host by name."
+stage_started_at=$(date --utc +%Y-%m-%dT%H:%M:%SZ)
 pause
-grep --quiet '^terminal ' <<<"$(docker logs --since "$stage_started" "$container" 2>&1)" ||
-  stop "no request from the terminal reached the server since $stage_started"
+grep --quiet '^terminal ' <<<"$(docker logs --since "$stage_started_at" "$container" 2>&1)" ||
+  stop "no request from the terminal reached the server since $stage_started_at"
 passed "the terminal fetched a frame from this host"
 
 stage "The phone"
 say "With Tailscale on, open http://$tailnet_address:$backoffice_port/ on the phone."
 confirm "Does the backoffice answer?" || stop "the phone does not reach the backoffice"
-passed "the phone reaches the backoffice over Tailscale"
+say "On the PC, with Tailscale off or from another machine on the Wi-Fi, run:"
+command_line "curl --max-time 3 http://$lan_address:$backoffice_port/"
+confirm "Did it fail to connect?" || stop "the backoffice answers on the LAN"
+passed "the backoffice answers over Tailscale and not on the LAN"
 
 printf '\n%s%s✓ The server runs on this host.%s\n\n' "$bold" "$green" "$reset"

@@ -82,11 +82,11 @@ def reset():
     return lines
 
 
-def setup(wifi_path, server_name, token_host=None):
+def setup(wifi_path, server_name, ssh_target=None):
     ssid, password = Path(wifi_path).expanduser().read_text().splitlines()[:2]
     token_command = (
-        ["ssh", token_host, "docker", "exec", "evey", "node", "server/token.ts"]
-        if token_host
+        ["ssh", ssh_target, "docker", "exec", "evey", "node", "server/token.ts"]
+        if ssh_target
         else ["npm", "run", "--silent", "token"]
     )
     token = subprocess.run(
