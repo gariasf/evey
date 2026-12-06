@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
+import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
 import { currentScreen, pressNext } from "./session.ts";
@@ -42,8 +43,8 @@ function sequenceOf(press: Record<string, string>) {
 
 type TerminalEnv = { Variables: { token: string } };
 
-export function createApp(renderer: Renderer, store: Store) {
-  return new Hono<TerminalEnv>()
+export function createApp(renderer: Renderer, store: Store, clock: Clock) {
+  const terminal = new Hono<TerminalEnv>()
     .use(
       "/terminal",
       bearerAuth<TerminalEnv>({
@@ -90,6 +91,11 @@ export function createApp(renderer: Renderer, store: Store) {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
         [terminalHeaders.refreshKind]: refreshKind,
+        Date: clock().toUTCString(),
       });
     });
+  const backoffice = new Hono().get("/", (context) =>
+    context.html("<!doctype html><title>evey</title><h1>evey</h1>"),
+  );
+  return { terminal, backoffice };
 }

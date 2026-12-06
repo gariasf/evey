@@ -16,7 +16,7 @@ COPY server server
 COPY fixtures/store fixtures/store
 RUN mkdir data && chown node:node data
 USER node
-EXPOSE 8021
+EXPOSE 8021 8022
 CMD ["node", "server/main.ts"]
 
 FROM runtime AS verify
