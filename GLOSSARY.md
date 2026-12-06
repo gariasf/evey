@@ -26,6 +26,10 @@ _Avoid_: screenshot, image, render
 The terminal's screen outside a session: the plan, then the leftovers by eat-by date.
 _Avoid_: dashboard, idle screen, start screen
 
+**Owner input**:
+Something the owner does that evey asks for, such as setting a plan or marking a leftover finished. The input log keeps each one's kind and time, nothing else, and the usage report counts them per week by kind.
+_Avoid_: input (alone; a step's inputs are ingredients and earlier results), event, action
+
 ### Recipes
 
 **Recipe**:

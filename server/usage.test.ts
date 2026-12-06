@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { openLiveOrFixtureStore, openStore } from "./store.ts";
+import { usageReport } from "./usage.ts";
+
+const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-usage-"));
+after(() => rmSync(temporaryDirectory, { recursive: true }));
+
+const fixedNow = new Date("2026-12-06T12:00:00Z");
+const daysBefore = (days: number) => new Date(fixedNow.getTime() - days * 24 * 60 * 60 * 1000);
+
+test("the usage report prints one row per week, oldest first, and one column per kind", () => {
+  const store = openStore(join(temporaryDirectory, "seeded.sqlite"));
+  store.logInput("plan set", daysBefore(29));
+  store.logInput("plan set", daysBefore(27));
+  store.logInput("plan set", daysBefore(13));
+  store.logInput("plan set", daysBefore(14));
+  store.logInput("plan set", daysBefore(1));
+  assert.equal(
+    usageReport(store, fixedNow, 4),
+    [
+      "week from   plan set",
+      "2026-11-08         1",
+      "2026-11-15         0",
+      "2026-11-22         2",
+      "2026-11-29         1",
+    ].join("\n"),
+  );
+  store.close();
+});
+
+test("with no inputs logged, the usage report prints zeros", () => {
+  const store = openStore(join(temporaryDirectory, "empty.sqlite"));
+  assert.equal(
+    usageReport(store, fixedNow, 2),
+    ["week from   plan set", "2026-11-22         0", "2026-11-29         0"].join("\n"),
+  );
+  store.close();
+});
+
+test("the plan command logs one plan set, which the usage command counts in this week", () => {
+  const storePath = join(temporaryDirectory, "commands.sqlite");
+  const seeded = openLiveOrFixtureStore(undefined, storePath);
+  const [recipe] = seeded.recipes();
+  seeded.close();
+  const environment = { ...process.env, EVEY_LIVE_STORE_PATH: storePath };
+  const run = (script: string, ...commandArguments: string[]) =>
+    execFileSync(
+      process.execPath,
+      [fileURLToPath(new URL(script, import.meta.url)), ...commandArguments],
+      {
+        env: environment,
+        encoding: "utf8",
+      },
+    );
+  run("plan.ts", recipe.id);
+  const lines = run("usage.ts", "--weeks", "2").trimEnd().split("\n");
+  assert.deepEqual(
+    lines.slice(1).map((line) => line.split(" ").at(-1)),
+    ["0", "1"],
+  );
+});

@@ -14,6 +14,7 @@
     "serve": "npm run --silent image && docker run --rm --init --publish 8021:8021 --publish 127.0.0.1:8022:8022 --env EVEY_TERMINAL_ADDRESS=0.0.0.0 --env EVEY_BACKOFFICE_ADDRESS=0.0.0.0 --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey",
     "token": "npm run --silent image && docker run --rm --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey node server/token.ts",
     "plan": "npm run --silent image && docker run --rm --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey node server/plan.ts",
+    "usage": "npm run --silent image && docker run --rm --volume \"$PWD/data:/app/data\" --env EVEY_LIVE_STORE_PATH evey node server/usage.ts",
     "import:jbk": "npm run --silent image && import_jbk() { docker run --rm --volume \"$PWD/data:/app/data\" --volume \"$(cd \"$1\" && pwd):/jbk:ro\" --env EVEY_LIVE_STORE_PATH evey node server/import-jbk.ts /jbk; }; import_jbk"
   },
   "dependencies": {
