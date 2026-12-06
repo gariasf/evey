@@ -10,17 +10,91 @@ import { openLiveOrFixtureStore } from "./store.ts";
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-backoffice-"));
 const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
 const renderer = createRenderer();
-const { backoffice } = createApp(renderer, store, () => new Date("2026-12-06T18:30:00Z"));
+const fixedNow = new Date("2026-12-06T18:30:00Z");
+const { backoffice } = createApp(renderer, store, () => fixedNow);
 after(async () => {
   await renderer.close();
   store.close();
   rmSync(temporaryDirectory, { recursive: true });
 });
 
+function postPlan(fields: Record<string, string>) {
+  return backoffice.request("/plan", {
+    method: "POST",
+    headers: { Origin: "http://localhost" },
+    body: new URLSearchParams(fields),
+  });
+}
+
+function planned() {
+  const plan = store.plan();
+  return plan && { recipeId: plan.recipe.id, multiplier: plan.multiplier };
+}
+
 test("the backoffice app answers its home page at /", async () => {
   const response = await backoffice.request("/");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+});
+
+test("GET / lists every recipe by name, with its batch rating and source link", async () => {
+  const page = await (await backoffice.request("/")).text();
+  const recipes = store
+    .recipes()
+    .sort((first, second) => first.source.name.english.localeCompare(second.source.name.english));
+  const positions = recipes.map((recipe) => page.indexOf(recipe.source.name.english));
+  assert.ok(
+    positions.every((position, index) => position > (positions[index - 1] ?? 0)),
+    "sorted by name",
+  );
+  for (const { source, additions } of recipes) {
+    assert.ok(page.includes(source.name.romaji), source.name.romaji);
+    assert.ok(page.includes(`href="${source.reference.video}"`), source.reference.video);
+    assert.ok(additions.batchRating && page.includes(additions.batchRating), source.name.english);
+  }
+});
+
+test("GET /?filter= lists only the recipes whose name contains it, case ignored", async () => {
+  const page = await (await backoffice.request("/?filter=PLAIN")).text();
+  assert.ok(page.includes("Plain rice"));
+  assert.ok(!page.includes("Ginger pork rice bowl"));
+});
+
+test("posting a plan at ×2 replaces the plan, logs one plan set and goes back to the list", async () => {
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
+  const inputsBefore = store.inputsSince(new Date(0)).length;
+  const response = await postPlan({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" });
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/");
+  assert.deepEqual(planned(), { recipeId: "fixture-ginger-pork-bowl", multiplier: 2 });
+  assert.equal(store.inputsSince(new Date(0)).length, inputsBefore + 1);
+});
+
+test("a multiplier outside 1–6, a fractional one or an unknown recipe is refused and leaves the plan as it was", async () => {
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow, 3), true);
+  const refused: Record<string, string>[] = [
+    { recipe: "fixture-ginger-pork-bowl", multiplier: "0" },
+    { recipe: "fixture-ginger-pork-bowl", multiplier: "7" },
+    { recipe: "fixture-ginger-pork-bowl", multiplier: "1.5" },
+    { recipe: "fixture-ginger-pork-bowl", multiplier: "two" },
+    { recipe: "fixture-ginger-pork-bowl" },
+    { recipe: "no-such-recipe", multiplier: "2" },
+  ];
+  for (const fields of refused) {
+    assert.equal((await postPlan(fields)).status, 400, JSON.stringify(fields));
+    assert.deepEqual(planned(), { recipeId: "fixture-plain-rice", multiplier: 3 });
+  }
+});
+
+test("a plan posted from another site is refused", async () => {
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
+  const response = await backoffice.request("/plan", {
+    method: "POST",
+    headers: { Origin: "https://elsewhere.example" },
+    body: new URLSearchParams({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" }),
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(planned(), { recipeId: "fixture-plain-rice", multiplier: 1 });
 });
 
 test("the backoffice app answers 404 for /terminal", async () => {

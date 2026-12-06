@@ -18,6 +18,8 @@ export type Shown = { recipeId?: string; stepId?: string };
 export const inputKinds = ["plan set"] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
+export type Plan = { recipe: RecipeDocument; multiplier: number };
+export const multipliers = [1, 2, 3, 4, 5, 6];
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
@@ -30,10 +32,14 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inputs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
   `);
-  const terminalColumns = database.prepare("SELECT name FROM pragma_table_info('terminal')").all();
-  if (!terminalColumns.some((column) => column.name === "last_sequence")) {
-    database.exec("ALTER TABLE terminal ADD COLUMN last_sequence INTEGER NOT NULL DEFAULT 0");
+  function addColumnIfMissing(table: string, column: string, definition: string) {
+    const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
+    if (!columns.some((existing) => existing.name === column)) {
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
   }
+  addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
@@ -43,9 +49,11 @@ export function openStore(path: string) {
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
-  const replacePlan = database.prepare("INSERT OR REPLACE INTO plan (id, recipe_id) VALUES (1, ?)");
-  const selectPlannedRecipe = database.prepare(
-    "SELECT document FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
+  const replacePlan = database.prepare(
+    "INSERT OR REPLACE INTO plan (id, recipe_id, multiplier) VALUES (1, ?, ?)",
+  );
+  const selectPlan = database.prepare(
+    "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
   const replaceSession = database.prepare(
     "INSERT OR REPLACE INTO session (id, recipe_id, steps_done) VALUES (1, ?, ?)",
@@ -101,18 +109,22 @@ export function openStore(path: string) {
     recipes(): RecipeDocument[] {
       return selectRecipes.all().map((row) => JSON.parse(row.document as string));
     },
-    setPlan(recipeId: string, at: Date): boolean {
-      if (selectRecipe.get(recipeId) === undefined) return false;
+    setPlan(recipeId: string, at: Date, multiplier = 1): boolean {
+      if (!multipliers.includes(multiplier) || selectRecipe.get(recipeId) === undefined) {
+        return false;
+      }
       inTransaction(() => {
-        replacePlan.run(recipeId);
+        replacePlan.run(recipeId, multiplier);
         deleteSession.run();
         insertInput.run("plan set", at.toISOString());
       });
       return true;
     },
-    plannedRecipe(): RecipeDocument | undefined {
-      const row = selectPlannedRecipe.get();
-      return row && JSON.parse(row.document as string);
+    plan(): Plan | undefined {
+      const row = selectPlan.get();
+      return (
+        row && { recipe: JSON.parse(row.document as string), multiplier: Number(row.multiplier) }
+      );
     },
     session(): Session | undefined {
       const row = selectSession.get();

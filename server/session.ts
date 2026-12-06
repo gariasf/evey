@@ -14,7 +14,7 @@ export function pressNext(store: Store, frameId: string) {
   if (shown === undefined) return;
   const session = store.session();
   if (shown.stepId === undefined) {
-    const planned = store.plannedRecipe();
+    const planned = store.plan()?.recipe;
     if (session === undefined && planned !== undefined && planned.id === shown.recipeId) {
       store.saveSession({ recipeId: planned.id, stepsDone: [] });
     }
@@ -43,10 +43,10 @@ export async function currentScreen(store: Store) {
       shown: { recipeId: recipe.id, stepId: ahead[0]?.id },
     };
   }
-  const planned = store.plannedRecipe();
+  const plan = store.plan();
   return {
-    screen: planned ? await sessionStart(planned, store.ingredient) : emptySessionStart,
+    screen: plan ? await sessionStart(plan, store.ingredient) : emptySessionStart,
     refreshKind: "full",
-    shown: { recipeId: planned?.id },
+    shown: { recipeId: plan?.recipe.id },
   };
 }
