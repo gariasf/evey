@@ -1,3 +1,4 @@
+import { systemClock } from "./clock.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
 
 const [recipeId] = process.argv.slice(2);
@@ -10,6 +11,7 @@ if (recipeId === undefined) {
     console.log(`${id}  ${source.name.romaji} (${source.name.english})`);
   }
 } else if (store.setPlan(recipeId)) {
+  store.logInput("plan set", systemClock());
   console.log(`Planned ${recipeId} at ×1`);
 } else {
   console.error(`No recipe ${recipeId}; npm run plan lists them`);

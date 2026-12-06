@@ -209,3 +209,19 @@ test("a live store path with no file behind it stops the server instead of start
   assert.throws(() => openLiveOrFixtureStore(join(temporaryDirectory, "mistyped.sqlite")));
   assert.equal(existsSync(join(temporaryDirectory, "mistyped.sqlite")), false);
 });
+
+test("the input log keeps each input's kind and time, in the order they were made", () => {
+  const store = openStore(join(temporaryDirectory, "inputs.sqlite"));
+  const first = new Date("2026-12-01T08:00:00Z");
+  const second = new Date("2026-12-02T09:30:00Z");
+  store.logInput("plan set", first);
+  store.logInput("plan set", second);
+  assert.deepEqual(store.inputsSince(first), [
+    { kind: "plan set", at: first },
+    { kind: "plan set", at: second },
+  ]);
+  assert.deepEqual(store.inputsSince(new Date("2026-12-02T00:00:00Z")), [
+    { kind: "plan set", at: second },
+  ]);
+  store.close();
+});

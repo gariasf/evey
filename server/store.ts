@@ -15,6 +15,9 @@ const lockWaitMs = 5_000;
 export type Store = ReturnType<typeof openStore>;
 export type Session = { recipeId: string; stepsDone: string[] };
 export type Shown = { recipeId?: string; stepId?: string };
+export const inputKinds = ["plan set"] as const;
+export type InputKind = (typeof inputKinds)[number];
+export type Input = { kind: InputKind; at: Date };
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
@@ -25,6 +28,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, steps_done TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS inputs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
   `);
   const terminalColumns = database.prepare("SELECT name FROM pragma_table_info('terminal')").all();
   if (!terminalColumns.some((column) => column.name === "last_sequence")) {
@@ -59,6 +63,10 @@ export function openStore(path: string) {
   );
   const updateLastSequence = database.prepare(
     "UPDATE terminal SET last_sequence = ? WHERE token_hash = ?",
+  );
+  const insertInput = database.prepare("INSERT INTO inputs (kind, at) VALUES (?, ?)");
+  const selectInputsSince = database.prepare(
+    "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
   );
 
   function inTransaction<Result>(work: () => Result): Result {
@@ -126,6 +134,15 @@ export function openStore(path: string) {
     shownByFrame(id: string): Shown | undefined {
       const row = selectFrame.get(id);
       return row && JSON.parse(row.shown as string);
+    },
+    logInput(kind: InputKind, at: Date) {
+      insertInput.run(kind, at.toISOString());
+    },
+    inputsSince(since: Date): Input[] {
+      return selectInputsSince.all(since.toISOString()).map((row) => ({
+        kind: row.kind as InputKind,
+        at: new Date(row.at as string),
+      }));
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
