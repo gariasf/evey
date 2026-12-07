@@ -10,10 +10,12 @@ const interfaces = {
   lo: [entry("127.0.0.1", "IPv4")],
   enp1s0: [entry("fe80::1", "IPv6"), entry("192.168.1.20", "IPv4")],
   tailscale0: [entry("100.101.102.103", "IPv4")],
+  wlan0: [entry("192.168.1.21", "IPv4")],
 };
 
 const routeTable = `Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT
 docker0\t000011AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0
+wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\t0\t0\t0
 enp1s0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0
 enp1s0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\t0\t0\t0
 `;
@@ -33,7 +35,7 @@ test("an interface name listens on that interface's IPv4 address", () => {
   assert.equal(resolve("enp1s0"), "192.168.1.20");
 });
 
-test("default-route listens on the IPv4 address of the default route's interface", () => {
+test("default-route listens on the IPv4 address of the lowest-metric default route's interface", () => {
   assert.equal(resolve("default-route"), "192.168.1.20");
 });
 

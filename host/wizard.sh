@@ -44,6 +44,9 @@ http_status() {
 launch_location() {
   curl --silent --output /dev/null --max-time 3 --write-out '%{redirect_url}' "http://$umbrel_name:$launch_port/" || true
 }
+evey_running() {
+  [[ "$(launch_location)" == *":$backoffice_port/" ]]
+}
 
 printf '\n%s%sMove the evey server to the Umbrel%s\n' "$bold" "$blue" "$reset"
 say "Run this on the Mac, in the evey checkout. Each stage says what to do, checks the result"
@@ -77,7 +80,7 @@ confirm "Is $lan_address reserved for the Umbrel?" || stop "reserve the address 
 passed "$umbrel_name at $lan_address"
 
 stage "Install evey"
-if [[ "$(launch_location)" == *":$backoffice_port/" ]]; then
+if evey_running; then
   passed "evey is installed and running"
 else
   say "In the Umbrel's App Store, open ⋯ › Community App Stores, add this URL, then install evey from it:"
@@ -89,7 +92,8 @@ fi
 
 stage "Copy the live store from the Mac"
 copy_store=yes
-if [[ "$(launch_location)" == *":$backoffice_port/" ]]; then
+recipe_count=
+if evey_running; then
   say "evey on the Umbrel already runs with a live store."
   confirm "Replace it with the Mac's? Every change made on the Umbrel since is lost." || copy_store=no
 fi
@@ -106,24 +110,29 @@ if [[ "$copy_store" == yes ]]; then
   say "Then right-click evey on the Umbrel's home screen and choose Restart."
   pause
   for _ in $(seq 60); do
-    [[ "$(launch_location)" == *":$backoffice_port/" ]] && break
+    evey_running && break
     sleep 2
   done
   rm -r "$outgoing_directory"
 fi
+evey_running || stop "evey is not running: Settings › Troubleshoot shows its logs"
 backoffice_url=$(launch_location)
-[[ "$backoffice_url" == *":$backoffice_port/" ]] ||
-  stop "evey is not running: Settings › Troubleshoot shows its logs"
+[[ "$backoffice_url" =~ ^http://100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]] ||
+  stop "the backoffice listens at $backoffice_url, not on the tailnet: is Tailscale signed in on the Umbrel?"
 passed "evey runs, its backoffice is at $backoffice_url"
 
 stage "The terminal's token"
 say "In the Umbrel, open Settings › Advanced settings › Terminal, choose evey under App, and run:"
 command_line "node server/token.ts && sqlite3 -readonly data/live.sqlite 'select count(*) from recipes'"
-say "It prints the token, then the number of recipes. Keep the number for the PR."
+say "It prints the token, then the number of recipes in the Umbrel's live store."
 printf '  Paste the token (hidden): '
 read -rs token
 printf '\n'
 [[ -n "$token" ]] || stop "no token"
+printf '  The number of recipes: '
+read -r umbrel_recipe_count
+[[ -z "$recipe_count" || "$umbrel_recipe_count" == "$recipe_count" ]] ||
+  stop "the Umbrel's live store holds $umbrel_recipe_count recipes, the Mac's $recipe_count"
 terminal_reply=$(curl --silent --max-time 10 --request POST --output /dev/null \
   --write-out '%{http_code} %{content_type}' \
   --header "Authorization: Bearer $token" "http://$umbrel_name:$terminal_port/terminal" || true)

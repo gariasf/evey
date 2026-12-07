@@ -5,23 +5,30 @@ import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
 export function listenAddress(
   setting: string | undefined,
   interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
-  routeTable = () => readFileSync("/proc/net/route", "utf8"),
+  readRouteTable = () => readFileSync("/proc/net/route", "utf8"),
 ): string {
   if (setting === undefined || setting === "localhost" || isIP(setting)) {
     return setting ?? "localhost";
   }
-  const interfaceName = setting === "default-route" ? defaultRouteInterface(routeTable()) : setting;
+  const interfaceName =
+    setting === "default-route" ? defaultRouteInterface(readRouteTable()) : setting;
   const address = interfaces[interfaceName]?.find((entry) => entry.family === "IPv4")?.address;
   if (address === undefined) throw new Error(`No IPv4 address on ${interfaceName}`);
   return address;
 }
 
 function defaultRouteInterface(routeTable: string) {
-  const defaultRoute = routeTable
+  const defaultRoutes = routeTable
     .split("\n")
     .slice(1)
     .map((line) => line.split("\t"))
-    .find((fields) => fields[1] === "00000000" && fields[7] === "00000000");
-  if (defaultRoute === undefined) throw new Error("No default route");
-  return defaultRoute[0];
+    .map(([interfaceName, destination, , , , , metric, mask]) => ({
+      interfaceName,
+      metric: Number(metric),
+      isDefault: destination === "00000000" && mask === "00000000",
+    }))
+    .filter((route) => route.isDefault)
+    .sort((first, second) => first.metric - second.metric);
+  if (defaultRoutes.length === 0) throw new Error("No default route");
+  return defaultRoutes[0].interfaceName;
 }

@@ -7,11 +7,12 @@ import { openLiveOrFixtureStore } from "./store.ts";
 
 const terminalAddress = listenAddress(process.env.EVEY_TERMINAL_ADDRESS);
 const backofficeAddress = listenAddress(process.env.EVEY_BACKOFFICE_ADDRESS);
+const terminalPort = 8021;
 const backofficePort = 8022;
 const store = openLiveOrFixtureStore(process.env.EVEY_LIVE_STORE_PATH);
 const { terminal, backoffice } = createApp(createRenderer(), store, systemClock);
 const listeners = [
-  { name: "terminal", fetch: terminal.fetch, hostname: terminalAddress, port: 8021 },
+  { name: "terminal", fetch: terminal.fetch, hostname: terminalAddress, port: terminalPort },
   {
     name: "backoffice",
     fetch: backoffice.fetch,
