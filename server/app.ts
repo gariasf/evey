@@ -17,6 +17,7 @@ export const terminalHeaders = {
   wakeReason: "Wake-Reason",
   frameId: "Frame-Id",
   refreshKind: "Refresh-Kind",
+  moveStops: "Move-Stops",
 } as const;
 
 export const tokenScheme = "Bearer";
@@ -37,6 +38,11 @@ const loggedHeaders = [
 ];
 
 const loggedPressFields = [pressFields.sequence, pressFields.frameId, pressFields.key];
+
+function stopOf(press: Record<string, string>) {
+  const stop = press[pressFields.moveStop];
+  return stop === undefined || stop === "" ? undefined : Number(stop);
+}
 
 function sequenceOf(press: Record<string, string>) {
   const sequence = Number(press[pressFields.sequence]);
@@ -81,7 +87,7 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
             store.saveOpened(
               press[pressFields.key] === "next"
-                ? pressNext(store, press[pressFields.frameId] ?? "", clock())
+                ? pressNext(store, press[pressFields.frameId] ?? "", stopOf(press), clock())
                 : undefined,
             );
           });
@@ -90,15 +96,23 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
         const fields = loggedPressFields.map((name) => `${name}=${press[name] ?? ""}`);
         console.log(`press ${outcome} ${fields.join(" ")}`);
       }
-      if (!pressSent && store.opened()?.screen === "put away") store.saveOpened(undefined);
+      const opened = store.opened();
+      if (!pressSent && opened !== undefined && "leftover" in opened) store.saveOpened(undefined);
       const { screen, refreshKind, shown } = await currentScreen(store, clock(), store.opened());
-      const frame = encodePng(await renderer.render(screen));
-      const frameId = createHash("sha256").update(frame).digest("hex").slice(0, 16);
+      const rendered = await renderer.render(screen);
+      const frame = encodePng(rendered);
+      const frameId = createHash("sha256")
+        .update(frame)
+        .update(JSON.stringify(shown))
+        .digest("hex")
+        .slice(0, 16);
       store.recordFrame(frameId, shown);
+      const stops = rendered.stops.map(({ x, y, width, height }) => `${x},${y},${width},${height}`);
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
         [terminalHeaders.refreshKind]: refreshKind,
+        ...(stops.length > 0 && { [terminalHeaders.moveStops]: stops.join(" ") }),
         Date: clock().toUTCString(),
       });
     });

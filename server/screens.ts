@@ -1,5 +1,11 @@
 import { html, raw } from "hono/html";
-import { homeLine, type Leftover, weekday } from "./leftovers.ts";
+import {
+  homeLine,
+  type Leftover,
+  type LeftoverPress,
+  pressesOffered,
+  weekday,
+} from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
 import { roundCount, scaledQuantity } from "./scaling.ts";
 import type { Plan, Session } from "./store.ts";
@@ -44,7 +50,7 @@ export async function home(
 ): Promise<string> {
   const rows = leftovers.map(
     (leftover) =>
-      html`<li class="leftover"><b>${leftover.dish}</b> · ${homeLine(leftover, today)}</li>`,
+      html`<li class="leftover" data-stop><b>${leftover.dish}</b> · ${homeLine(leftover, today)}</li>`,
   );
   return String(
     await html`<!doctype html>
@@ -86,7 +92,27 @@ ${rows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
   );
 }
 
-export async function putAway(leftover: Leftover): Promise<string> {
+export function putAway(leftover: Leftover): Promise<string> {
+  return leftoverScreen("Put away", leftover, ["froze it"]);
+}
+
+export function leftoverDetail(leftover: Leftover): Promise<string> {
+  const label = leftover.frozenOn === undefined ? "In the fridge" : "In the freezer";
+  return leftoverScreen(label, leftover, pressesOffered(leftover));
+}
+
+async function leftoverScreen(
+  label: string,
+  leftover: Leftover,
+  presses: LeftoverPress[],
+): Promise<string> {
+  const dates =
+    leftover.frozenOn === undefined
+      ? html`<p class="eat-by">Eat by <b>${weekday(leftover.eatBy)}</b></p>`
+      : html`<p class="eat-by">Frozen <b>${weekday(leftover.frozenOn)}</b></p>`;
+  const pressBoxes = presses.map(
+    (press) => html`<b class="press" data-stop>${press[0].toUpperCase()}${press.slice(1)}</b>`,
+  );
   return String(
     await html`<!doctype html>
 <html>
@@ -99,13 +125,16 @@ body { padding: 48px 40px; }
 h1 { font-size: 39px; line-height: 1.15; margin-top: 8px; overflow-wrap: anywhere; }
 .eat-by { font-size: 39px; line-height: 1.15; margin-top: 40px; }
 .cooked { font-size: 24px; line-height: 1.3; margin-top: 12px; }
+.presses { position: absolute; left: 40px; bottom: 40px; display: flex; gap: 24px; }
+.press { border: 2px solid #000; padding: 10px 24px; font-size: 28px; line-height: 1.2; }
 </style>
 </head>
 <body>
-<div class="label">Put away</div>
+<div class="label">${label}</div>
 <h1>${leftover.dish}</h1>
-<p class="eat-by">Eat by <b>${weekday(leftover.eatBy)}</b></p>
+${dates}
 <p class="cooked">Cooked ${weekday(leftover.cookedOn)}</p>
+<div class="presses">${pressBoxes}</div>
 </body>
 </html>
 `,

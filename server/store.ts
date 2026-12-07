@@ -3,7 +3,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { addDays, dayOf, type Leftover } from "./leftovers.ts";
+import {
+  addDays,
+  addMonths,
+  dayOf,
+  type Leftover,
+  type LeftoverPress,
+  pressesOffered,
+} from "./leftovers.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
@@ -15,14 +22,22 @@ const lockWaitMs = 5_000;
 
 export type Store = ReturnType<typeof openStore>;
 export type Session = { recipeId: string; stepsDone: string[]; roundsDone: number };
-export type Shown = { home?: boolean; recipeId?: string; stepId?: string; roundsDone?: number };
-export const inputKinds = ["plan set"] as const;
+export type Shown = {
+  home?: boolean;
+  recipeId?: string;
+  stepId?: string;
+  roundsDone?: number;
+  leftoverIds?: number[];
+  leftoverId?: number;
+  leftoverPresses?: LeftoverPress[];
+};
+export const inputKinds = ["plan set", "finished", "froze it", "thawed"] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
 export type Plan = { recipe: RecipeDocument; multiplier: number };
 export type Opened =
   | { screen: "session start" }
-  | { screen: "put away"; leftover: Leftover }
+  | { screen: "put away" | "leftover detail"; leftover: Leftover }
   | undefined;
 export const multipliers = [1, 2, 3, 4, 5, 6];
 
@@ -39,7 +54,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS leftovers (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_on TEXT NOT NULL, eat_by TEXT NOT NULL, ended_on TEXT, end_reason TEXT);
     CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL, leftover_id INTEGER);
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
-    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3);
+    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
     const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
@@ -50,6 +65,7 @@ export function openStore(path: string) {
   addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing("leftovers", "frozen_on", "TEXT");
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
@@ -76,18 +92,19 @@ export function openStore(path: string) {
   );
   const selectOpened = database.prepare("SELECT screen, leftover_id FROM opened");
   const deleteOpened = database.prepare("DELETE FROM opened");
-  const selectFallbackKeepDays = database.prepare(
-    "SELECT value FROM defaults WHERE name = 'fallback keep days'",
-  );
+  const selectDefault = database.prepare("SELECT value FROM defaults WHERE name = ?");
   const insertLeftover = database.prepare(
-    "INSERT INTO leftovers (recipe_id, cooked_on, eat_by) VALUES (?, ?, ?) RETURNING id",
+    "INSERT INTO leftovers (recipe_id, cooked_on, eat_by, frozen_on) VALUES (?, ?, ?, ?) RETURNING id",
   );
-  const leftoverColumns = `leftovers.id, recipe_id, cooked_on, eat_by, ended_on, end_reason,
+  const endLeftover = database.prepare(
+    "UPDATE leftovers SET ended_on = ?, end_reason = ? WHERE id = ? AND ended_on IS NULL",
+  );
+  const leftoverColumns = `leftovers.id, recipe_id, cooked_on, eat_by, frozen_on, ended_on, end_reason,
     json_extract(document, '$.source.name.romaji') AS dish
     FROM leftovers JOIN recipes ON recipes.id = leftovers.recipe_id`;
   const selectLeftover = database.prepare(`SELECT ${leftoverColumns} WHERE leftovers.id = ?`);
   const selectOpenLeftovers = database.prepare(
-    `SELECT ${leftoverColumns} WHERE ended_on IS NULL ORDER BY eat_by, leftovers.id`,
+    `SELECT ${leftoverColumns} WHERE ended_on IS NULL ORDER BY frozen_on IS NOT NULL, eat_by, leftovers.id`,
   );
   const selectEndedLeftovers = database.prepare(
     `SELECT ${leftoverColumns} WHERE ended_on IS NOT NULL ORDER BY ended_on, leftovers.id`,
@@ -113,8 +130,19 @@ export function openStore(path: string) {
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
   );
 
+  function defaultValue(name: string): number {
+    return Number(selectDefault.get(name)?.value);
+  }
+
+  function openLeftover(id: number, today: string): Leftover | undefined {
+    ageOutLeftovers.run(today);
+    const row = selectLeftover.get(id);
+    const leftover = row && leftoverFrom(row);
+    return leftover?.ended === undefined ? leftover : undefined;
+  }
+
   function fallbackKeepDays(): number {
-    return Number(selectFallbackKeepDays.get()?.value);
+    return defaultValue("fallback keep days");
   }
 
   function inTransaction<Result>(work: () => Result): Result {
@@ -192,7 +220,8 @@ export function openStore(path: string) {
         const document: RecipeDocument = JSON.parse(recipe.document as string);
         const keepDays = document.additions.keepTime?.days ?? fallbackKeepDays();
         const cookedOn = dayOf(at);
-        const inserted = insertLeftover.get(document.id, cookedOn, addDays(cookedOn, keepDays));
+        const eatBy = addDays(cookedOn, keepDays);
+        const inserted = insertLeftover.get(document.id, cookedOn, eatBy, null);
         return leftoverFrom(selectLeftover.get(inserted?.id as number));
       });
     },
@@ -200,19 +229,38 @@ export function openStore(path: string) {
       ageOutLeftovers.run(today);
       return selectOpenLeftovers.all().map(leftoverFrom);
     },
+    openLeftover,
+    pressLeftover(id: number, press: LeftoverPress, at: Date) {
+      inTransaction(() => {
+        const today = dayOf(at);
+        const leftover = openLeftover(id, today);
+        if (leftover === undefined || !pressesOffered(leftover).includes(press)) return;
+        const { recipeId, cookedOn } = leftover;
+        if (press === "froze it") {
+          const eatBy = addMonths(today, defaultValue("freezer keep months"));
+          insertLeftover.get(recipeId, cookedOn, eatBy, today);
+        } else {
+          endLeftover.run(today, press, id);
+        }
+        if (press === "thawed") {
+          const eatBy = addDays(today, defaultValue("thawed keep days"));
+          insertLeftover.get(recipeId, cookedOn, eatBy, null);
+        }
+        insertInput.run(press, at.toISOString());
+      });
+    },
     opened(): Opened {
       const row = selectOpened.get();
       if (row === undefined) return undefined;
       if (row.screen === "session start") return { screen: "session start" };
       return {
-        screen: "put away",
+        screen: row.screen === "leftover detail" ? "leftover detail" : "put away",
         leftover: leftoverFrom(selectLeftover.get(Number(row.leftover_id))),
       };
     },
     saveOpened(opened: Opened) {
       if (opened === undefined) deleteOpened.run();
-      else
-        replaceOpened.run(opened.screen, opened.screen === "put away" ? opened.leftover.id : null);
+      else replaceOpened.run(opened.screen, "leftover" in opened ? opened.leftover.id : null);
     },
     endedLeftovers(): Leftover[] {
       return selectEndedLeftovers.all().map(leftoverFrom);
@@ -265,8 +313,12 @@ function leftoverFrom(row: Record<string, unknown> | undefined): Leftover {
     cookedOn: row.cooked_on as string,
     eatBy: row.eat_by as string,
   };
+  if (row.frozen_on !== null) leftover.frozenOn = row.frozen_on as string;
   if (row.ended_on !== null) {
-    leftover.ended = { on: row.ended_on as string, reason: row.end_reason as "aged out" };
+    leftover.ended = {
+      on: row.ended_on as string,
+      reason: row.end_reason as "aged out" | LeftoverPress,
+    };
   }
   return leftover;
 }
