@@ -20,6 +20,10 @@ export const inputKinds = ["plan set"] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
 export type Plan = { recipe: RecipeDocument; multiplier: number };
+export type Opened =
+  | { screen: "session start" }
+  | { screen: "put away"; leftover: Leftover }
+  | undefined;
 export const multipliers = [1, 2, 3, 4, 5, 6];
 
 export function openStore(path: string) {
@@ -33,6 +37,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inputs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS leftovers (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_on TEXT NOT NULL, eat_by TEXT NOT NULL, ended_on TEXT, end_reason TEXT);
+    CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL, leftover_id INTEGER);
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3);
   `);
@@ -65,6 +70,11 @@ export function openStore(path: string) {
   const selectSession = database.prepare("SELECT recipe_id, steps_done FROM session");
   const deleteSession = database.prepare("DELETE FROM session");
   const deletePlan = database.prepare("DELETE FROM plan");
+  const replaceOpened = database.prepare(
+    "INSERT OR REPLACE INTO opened (id, screen, leftover_id) VALUES (1, ?, ?)",
+  );
+  const selectOpened = database.prepare("SELECT screen, leftover_id FROM opened");
+  const deleteOpened = database.prepare("DELETE FROM opened");
   const selectFallbackKeepDays = database.prepare(
     "SELECT value FROM defaults WHERE name = 'fallback keep days'",
   );
@@ -146,6 +156,7 @@ export function openStore(path: string) {
       inTransaction(() => {
         replacePlan.run(recipeId, multiplier);
         deleteSession.run();
+        deleteOpened.run();
         insertInput.run("plan set", at.toISOString());
       });
       return true;
@@ -183,11 +194,23 @@ export function openStore(path: string) {
         return leftoverFrom(selectLeftover.get(inserted?.id as number));
       });
     },
-    ageOutLeftovers(today: string) {
+    leftovers(today: string): Leftover[] {
       ageOutLeftovers.run(today);
-    },
-    leftovers(): Leftover[] {
       return selectOpenLeftovers.all().map(leftoverFrom);
+    },
+    opened(): Opened {
+      const row = selectOpened.get();
+      if (row === undefined) return undefined;
+      if (row.screen === "session start") return { screen: "session start" };
+      return {
+        screen: "put away",
+        leftover: leftoverFrom(selectLeftover.get(Number(row.leftover_id))),
+      };
+    },
+    saveOpened(opened: Opened) {
+      if (opened === undefined) deleteOpened.run();
+      else
+        replaceOpened.run(opened.screen, opened.screen === "put away" ? opened.leftover.id : null);
     },
     endedLeftovers(): Leftover[] {
       return selectEndedLeftovers.all().map(leftoverFrom);
@@ -240,7 +263,9 @@ function leftoverFrom(row: Record<string, unknown> | undefined): Leftover {
     cookedOn: row.cooked_on as string,
     eatBy: row.eat_by as string,
   };
-  if (row.ended_on !== null) leftover.ended = { on: row.ended_on as string, reason: "aged out" };
+  if (row.ended_on !== null) {
+    leftover.ended = { on: row.ended_on as string, reason: row.end_reason as "aged out" };
+  }
   return leftover;
 }
 

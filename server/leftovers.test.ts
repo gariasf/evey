@@ -34,7 +34,7 @@ test("a day is the clock's local date, and adding days crosses months and years"
 test("ending a session makes one leftover eaten by the day cooked plus the keep time", () => {
   const store = fixtureStore();
   const leftover = cook(store, "fixture-chicken-vegetable-curry", sunday);
-  assert.deepEqual(store.leftovers(), [leftover]);
+  assert.deepEqual(store.leftovers("2026-12-06"), [leftover]);
   assert.equal(leftover?.dish, "Chikin yasai karē");
   assert.equal(leftover?.cookedOn, "2026-12-06");
   assert.equal(leftover?.eatBy, "2026-12-10");
@@ -53,7 +53,7 @@ test("a recipe with no keep time is eaten by the day cooked plus the store's 3 d
 test("ending with no session makes no leftover", () => {
   const store = fixtureStore();
   assert.equal(store.endSession(sunday), undefined);
-  assert.deepEqual(store.leftovers(), []);
+  assert.deepEqual(store.leftovers("2026-12-06"), []);
   store.close();
 });
 
@@ -73,10 +73,8 @@ test("a leftover is kept on its eat-by date and gone the day after, kept as aged
   const store = fixtureStore();
   const leftover = cook(store, "fixture-plain-rice", sunday);
   assert.ok(leftover);
-  store.ageOutLeftovers(dayOf(daysAfterSunday(1)));
-  assert.deepEqual(store.leftovers(), [leftover]);
-  store.ageOutLeftovers(dayOf(daysAfterSunday(2)));
-  assert.deepEqual(store.leftovers(), []);
+  assert.deepEqual(store.leftovers(dayOf(daysAfterSunday(1))), [leftover]);
+  assert.deepEqual(store.leftovers(dayOf(daysAfterSunday(2))), []);
   assert.deepEqual(store.endedLeftovers(), [
     { ...leftover, ended: { on: "2026-12-08", reason: "aged out" } },
   ]);
@@ -86,7 +84,7 @@ test("a leftover is kept on its eat-by date and gone the day after, kept as aged
 test("aging out late still dates the end the day after the eat-by date", () => {
   const store = fixtureStore();
   const leftover = cook(store, "fixture-plain-rice", sunday);
-  store.ageOutLeftovers(dayOf(daysAfterSunday(30)));
+  store.leftovers(dayOf(daysAfterSunday(30)));
   assert.deepEqual(store.endedLeftovers(), [
     { ...leftover, ended: { on: "2026-12-08", reason: "aged out" } },
   ]);
@@ -98,7 +96,7 @@ test("open leftovers come soonest eat-by first", () => {
   const curry = cook(store, "fixture-chicken-vegetable-curry", sunday);
   const rice = cook(store, "fixture-plain-rice", sunday);
   const pancake = cook(store, "fixture-chicken-cabbage-pancake", sunday);
-  assert.deepEqual(store.leftovers(), [rice, pancake, curry]);
+  assert.deepEqual(store.leftovers("2026-12-06"), [rice, pancake, curry]);
   store.close();
 });
 

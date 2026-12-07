@@ -157,7 +157,7 @@ for (const recipe of store.recipes()) {
       });
       body = nextPress(response.headers.get(terminalHeaders.frameId));
     }
-    assert.equal(terminal.store.leftovers().length, 1);
+    assert.equal(terminal.store.leftovers("2026-12-06").length, 1);
     assert.equal(terminal.store.plan(), undefined);
   });
 }
@@ -178,6 +178,38 @@ test("put away gives way to home, which lists the leftover until the day after i
   now = new Date("2026-12-11T18:30:00Z");
   assertMatchesGolden("home-empty", await frameOf(await terminal.post()));
   assert.equal(terminal.store.endedLeftovers()[0]?.ended?.reason, "aged out");
+});
+
+test("a replayed Next on home or on the last step gets session start or put away back", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
+  const home = await terminal.post();
+  const openPress = nextPress(home.headers.get(terminalHeaders.frameId));
+  await terminal.post(openPress);
+  const sessionStart = await terminal.post(openPress);
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(sessionStart));
+  let response = sessionStart;
+  for (let pressCount = 0; pressCount < 4; pressCount++) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  const lastPress = nextPress(response.headers.get(terminalHeaders.frameId));
+  await terminal.post(lastPress);
+  assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(await terminal.post(lastPress)));
+  assert.equal(terminal.store.leftovers("2026-12-06").length, 1);
+});
+
+test("a wake keeps session start on screen, and put away gives way to home", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
+  const home = await terminal.post();
+  await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(await terminal.post()));
+  terminal.store.saveSession({ recipeId: "fixture-plain-rice", stepsDone: [] });
+  terminal.store.saveOpened({
+    screen: "put away",
+    leftover: terminal.store.endSession(fixedNow) ?? assert.fail("no leftover"),
+  });
+  assertMatchesGolden("home-rice-leftover", await frameOf(await terminal.post()));
 });
 
 test("home lists the leftovers soonest eat-by first under the plan, and +N more past what fits", async () => {

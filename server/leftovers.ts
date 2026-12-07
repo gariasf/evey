@@ -7,9 +7,9 @@ export type Leftover = {
   ended?: { on: string; reason: "aged out" };
 };
 
-function dateOf(day: string, addedDays = 0) {
-  const [year, month, date] = day.split("-").map(Number);
-  return new Date(year, month - 1, date + addedDays, 12);
+function noonOn(day: string, addedDays = 0) {
+  const [year, month, dayOfMonth] = day.split("-").map(Number);
+  return new Date(year, month - 1, dayOfMonth + addedDays, 12);
 }
 
 export function dayOf(at: Date): string {
@@ -19,11 +19,11 @@ export function dayOf(at: Date): string {
 }
 
 export function addDays(day: string, days: number): string {
-  return dayOf(dateOf(day, days));
+  return dayOf(noonOn(day, days));
 }
 
 export function weekday(day: string): string {
-  return dateOf(day).toLocaleDateString("en-GB", { weekday: "short" });
+  return noonOn(day).toLocaleDateString("en-GB", { weekday: "short" });
 }
 
 export function homeLine({ cookedOn, eatBy }: Leftover, today: string): string {
