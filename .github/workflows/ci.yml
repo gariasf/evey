@@ -71,23 +71,23 @@ jobs:
           ssh-key: ${{ secrets.STORE_DEPLOY_KEY }}
       - name: Offer the image to the Umbrel as an update
         working-directory: store/guillem-evey
-        env:
-          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
+          # Keep in step with the Dockerfile: every COPY source of its runtime target, and what filters them.
+          runtime_sources=(Dockerfile .dockerignore package.json package-lock.json server fixtures/store)
           offered_version=$(yq '.version' umbrel-app.yml)
-          # These paths are the runtime target's COPY sources in the Dockerfile.
-          if git -C "$GITHUB_WORKSPACE/evey" diff --quiet "$offered_version" "$GITHUB_SHA" -- \
-            Dockerfile package.json package-lock.json server fixtures/store; then
+          if git -C "$GITHUB_WORKSPACE/evey" diff --quiet "$offered_version...$GITHUB_SHA" -- "${runtime_sources[@]}"; then
             echo "The runtime image's sources are unchanged since $offered_version: nothing to offer"
             exit 0
           fi
-          digest=$(docker buildx imagetools inspect "$REPOSITORY:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
-          VERSION=${GITHUB_SHA::7} RELEASE_NOTES=${HEAD_COMMIT_MESSAGE%%$'\n'*} \
+          version=${GITHUB_SHA::7}
+          release_notes=$(git -C "$GITHUB_WORKSPACE/evey" log --format=%s "$offered_version..$GITHUB_SHA" -- "${runtime_sources[@]}")
+          image_digest=$(docker buildx imagetools inspect "$REPOSITORY:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          image="$REPOSITORY:$GITHUB_SHA@$image_digest"
+          VERSION=$version RELEASE_NOTES=$release_notes \
             yq --inplace '.version = strenv(VERSION) | .releaseNotes = strenv(RELEASE_NOTES)' umbrel-app.yml
-          IMAGE="$REPOSITORY:$GITHUB_SHA@$digest" \
-            yq --inplace '.services.server.image = strenv(IMAGE)' docker-compose.yml
+          IMAGE=$image yq --inplace '.services.server.image = strenv(IMAGE)' docker-compose.yml
           git -c user.name='github-actions[bot]' \
             -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit --quiet --all --message "Update evey to ${GITHUB_SHA::7}"
+            commit --quiet --all --message "Update evey to $version"
           git push --quiet
-          echo "Offered $REPOSITORY:$GITHUB_SHA@$digest as version ${GITHUB_SHA::7}"
+          echo "Offered $image as version $version"
