@@ -20,7 +20,7 @@ function fixtureStore() {
 
 function cook(store: Store, recipeId: string, at: Date) {
   assert.equal(store.setPlan(recipeId, at), true);
-  store.saveSession({ recipeId, stepsDone: [] });
+  store.saveSession({ recipeId, stepsDone: [], roundsDone: 0 });
   return store.endSession(at);
 }
 

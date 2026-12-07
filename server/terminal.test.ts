@@ -204,7 +204,7 @@ test("a wake keeps session start on screen, and put away gives way to home", asy
   const home = await terminal.post();
   await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(await terminal.post()));
-  terminal.store.saveSession({ recipeId: "fixture-plain-rice", stepsDone: [] });
+  terminal.store.saveSession({ recipeId: "fixture-plain-rice", stepsDone: [], roundsDone: 0 });
   terminal.store.saveOpened({
     screen: "put away",
     leftover: terminal.store.endSession(fixedNow) ?? assert.fail("no leftover"),
@@ -218,7 +218,7 @@ test("home lists the leftovers soonest eat-by first under the plan, and +N more 
   for (let count = 0; count < 12; count++) {
     const recipeId = recipeIds[count % recipeIds.length];
     assert.equal(terminal.store.setPlan(recipeId, fixedNow), true);
-    terminal.store.saveSession({ recipeId, stepsDone: [] });
+    terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0 });
     terminal.store.endSession(fixedNow);
   }
   assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow, 2), true);
@@ -238,6 +238,34 @@ test("a plan posted from the backoffice at ×2 makes Next on home open its sessi
     "session-start-fixture-ginger-pork-bowl-x2",
     await frameOf(await openSessionStart(token)),
   );
+});
+
+test("at ×2, Next walks the pancake's steps with scaled amounts and runs its one-portion pan step in two rounds", async (context: TestContext) => {
+  assert.equal(store.setPlan("fixture-chicken-cabbage-pancake", fixedNow, 2), true);
+  const token = withToken(store.mintToken());
+  let response = await openSessionStart(token);
+  const expectedFrames = ["1", "2", "3", "4-round-1", "4-round-2", "5"].map(
+    (suffix) => `step-fixture-chicken-cabbage-pancake-x2-${suffix}`,
+  );
+  for (const frameName of expectedFrames) {
+    response = await postTerminal(token, nextPress(response.headers.get(terminalHeaders.frameId)));
+    const frame = await frameOf(response);
+    await context.test(frameName, () => assertMatchesGolden(frameName, frame));
+  }
+  response = await postTerminal(token, nextPress(response.headers.get(terminalHeaders.frameId)));
+  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+});
+
+test("two Next presses naming the same round's frame finish one round", async () => {
+  assert.equal(store.setPlan("fixture-chicken-cabbage-pancake", fixedNow, 2), true);
+  const token = withToken(store.mintToken());
+  let frameId = (await openSessionStart(token)).headers.get(terminalHeaders.frameId);
+  for (let i = 0; i < 4; i++) {
+    frameId = (await postTerminal(token, nextPress(frameId))).headers.get(terminalHeaders.frameId);
+  }
+  await postTerminal(token, nextPress(frameId));
+  const response = await postTerminal(token, nextPress(frameId));
+  assertMatchesGolden("step-fixture-chicken-cabbage-pancake-x2-4-round-2", await frameOf(response));
 });
 
 test("planning an unknown recipe fails and leaves the plan as it was", async () => {

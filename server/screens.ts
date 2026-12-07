@@ -1,7 +1,8 @@
 import { html, raw } from "hono/html";
 import { homeLine, type Leftover, weekday } from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
-import type { Plan } from "./store.ts";
+import { roundCount, scaledQuantity } from "./scaling.ts";
+import type { Plan, Session } from "./store.ts";
 
 const smallestFontPx = 18;
 
@@ -111,15 +112,21 @@ h1 { font-size: 39px; line-height: 1.15; margin-top: 8px; overflow-wrap: anywher
   );
 }
 
-function quantityLabel(line: IngredientLine, ingredient: Ingredient | undefined) {
-  if (line.quantity === undefined) return "";
+function quantityLabel(
+  line: IngredientLine,
+  ingredient: Ingredient | undefined,
+  multiplier: number,
+) {
+  const quantity = scaledQuantity(line, multiplier);
+  if (quantity === undefined) return "";
   const unit = ingredient?.units?.[line.unit ?? ""]?.label ?? line.unit;
-  return unit && unit !== "pc" ? `${line.quantity} ${unit}` : `${line.quantity}`;
+  return unit && unit !== "pc" ? `${quantity} ${unit}` : quantity;
 }
 
 function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
+  multiplier = 1,
   { showShelfName = false } = {},
 ) {
   const ingredient = ingredientByKey(line.ingredientKey);
@@ -129,7 +136,7 @@ function ingredientLabel(
     showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
       ? html`<i>${shelfName}</i>`
       : name;
-  return html`<b>${quantityLabel(line, ingredient)}</b> ${displayedName}`;
+  return html`<b>${quantityLabel(line, ingredient, multiplier)}</b> ${displayedName}`;
 }
 
 export async function sessionStart(
@@ -180,16 +187,18 @@ ${shrinkToFit(".ingredients", ".ingredients")}
 
 export async function stepScreen(
   recipe: RecipeDocument,
-  stepsDone: string[],
+  { stepsDone, roundsDone }: Session,
+  multiplier: number,
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, ingredients, steps } = recipe.source;
   const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
+  const rounds = roundCount(current, multiplier);
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find((ingredientLine) => ingredientLine.id === input);
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    return html`<li>${ingredientLabel(line, ingredientByKey, { showShelfName: true })}${line.note && `, ${line.note}`}</li>`;
+    return html`<li>${ingredientLabel(line, ingredientByKey, multiplier, { showShelfName: true })}${line.note && `, ${line.note}`}</li>`;
   });
   const equipment = (current.equipment ?? []).map((kind) => kind.replaceAll("-", " "));
   return String(
@@ -213,7 +222,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </style>
 </head>
 <body>
-<div class="head"><b>${name.romaji}</b><span>step ${stepsDone.length + 1} of ${steps.length}</span></div>
+<div class="head"><b>${name.romaji}</b><span>${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b> · `}step ${stepsDone.length + 1} of ${steps.length}</span></div>
 <div class="now">
 <div class="text">${current.text}</div>
 ${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
