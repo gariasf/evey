@@ -40,11 +40,11 @@ function postTerminal(headers: Record<string, string> = {}, body?: string) {
   return fetch(`http://localhost:${port}/terminal`, { method: "POST", headers, body });
 }
 
-function press(sequence: number, frameId: string | null, stop = "") {
+function press(sequence: number, frameId: string | null, stop = "", key = "next") {
   return [
     `${pressFields.sequence}=${sequence}`,
     `${pressFields.frameId}=${frameId}`,
-    `${pressFields.key}=next`,
+    `${pressFields.key}=${key}`,
     `${pressFields.moveStop}=${stop}`,
     `${pressFields.unixSeconds}=${Math.floor(fixedNow.getTime() / 1000)}`,
   ].join(" ");
@@ -55,6 +55,11 @@ let lastSequence = 0;
 function nextPress(frameId: string | null, stop = "") {
   lastSequence++;
   return press(lastSequence, frameId, stop);
+}
+
+function gridPress(frameId: string | null) {
+  lastSequence++;
+  return press(lastSequence, frameId, "", "grid");
 }
 
 function pressLog(log: { mock: { calls: { arguments: unknown[] }[] } }) {
@@ -713,4 +718,57 @@ test("a battery below 3490 mV shows low battery on home and in the backoffice un
   assert.equal(await backofficeWarns(), true, "a missing reading keeps the last one");
   assertMatchesGolden("home-empty", await frameOf(await terminal.post(undefined, battery("4012"))));
   assert.equal(await backofficeWarns(), false);
+});
+
+async function openThirdPancakeStep(terminal: ReturnType<typeof freshTerminal>) {
+  let response = await openFirstStep(terminal, "fixture-chicken-cabbage-pancake");
+  for (let pressCount = 0; pressCount < 2; pressCount++) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  return response;
+}
+
+test("Grid mid-session answers the process grid with the current step inverted and the steps done shaded", async () => {
+  const terminal = freshTerminal();
+  const step = await openThirdPancakeStep(terminal);
+  const grid = await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  assert.equal(grid.headers.get(terminalHeaders.refreshKind), "partial");
+  assertMatchesGolden("grid-fixture-chicken-cabbage-pancake-3", await frameOf(grid));
+});
+
+test("Grid again answers the step screen it left, and Next on the grid marks the step done on the step screen", async () => {
+  const terminal = freshTerminal();
+  const step = await openThirdPancakeStep(terminal);
+  const stepFrame = await frameOf(step);
+  assertMatchesGolden("step-fixture-chicken-cabbage-pancake-3", stepFrame);
+  let grid = await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  const back = await terminal.post(gridPress(grid.headers.get(terminalHeaders.frameId)));
+  assert.equal(back.headers.get(terminalHeaders.refreshKind), "partial");
+  assert.deepEqual(await frameOf(back), stepFrame);
+  grid = await terminal.post(gridPress(back.headers.get(terminalHeaders.frameId)));
+  const next = await terminal.post(nextPress(grid.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("step-fixture-chicken-cabbage-pancake-4", await frameOf(next));
+});
+
+test("Grid on a leftover's detail answers home and changes nothing", async () => {
+  const terminal = freshTerminal();
+  const leftover = cookedOnSunday(terminal, "fixture-plain-rice");
+  const detail = await pressStop(terminal, await terminal.post(), 0);
+  const home = await terminal.post(gridPress(detail.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("home-rice-leftover", await frameOf(home));
+  assert.deepEqual(terminal.store.leftovers("2026-12-06"), [leftover]);
+});
+
+test("a Grid press counts as a press: the session ages out 12 h after it, not after the last Next", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const step = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  now = new Date(fixedNow.getTime() + 11 * hourMs);
+  await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  const refreshKindAfter = async (elapsedMs: number) => {
+    now = new Date(fixedNow.getTime() + elapsedMs);
+    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+  };
+  assert.equal(await refreshKindAfter(23 * hourMs - 60_000), "partial");
+  assert.equal(await refreshKindAfter(23 * hourMs), "full");
 });

@@ -7,7 +7,7 @@ import type { Clock } from "./clock.ts";
 import { dayOf, leftoverPresses } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
-import { currentScreen, pressNext } from "./session.ts";
+import { currentScreen, pressGrid, pressNext } from "./session.ts";
 import { type Defaults, defaultNames, largestDefault, type Store } from "./store.ts";
 
 export const terminalHeaders = {
@@ -95,9 +95,11 @@ export function createApp(
         if (sequenceOf(press) > 0) {
           pressSent = true;
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
+            const frameId = press[pressFields.frameId] ?? "";
+            if (press[pressFields.key] === "grid") pressGrid(store, frameId, clock());
             store.saveOpened(
               press[pressFields.key] === "next"
-                ? pressNext(store, press[pressFields.frameId] ?? "", stopOf(press), clock())
+                ? pressNext(store, frameId, stopOf(press), clock())
                 : undefined,
             );
           });
