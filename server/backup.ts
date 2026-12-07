@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { type Clock, systemClock } from "./clock.ts";
 
-const run = promisify(execFile);
+const runCommand = promisify(execFile);
 const backupHour = 3;
 const dumpMaxBytes = 256 * 1024 * 1024;
 
@@ -19,24 +19,24 @@ function pathsIn(dataDirectory: string) {
 
 function git(dataDirectory: string, ...gitArguments: string[]) {
   const { repository, key, knownHosts } = pathsIn(dataDirectory);
-  return run("git", ["-C", repository, ...gitArguments], {
+  return runCommand("git", ["-C", repository, ...gitArguments], {
     env: {
       ...process.env,
-      GIT_SSH_COMMAND: `ssh -i ${key} -o IdentitiesOnly=yes -o UserKnownHostsFile=${knownHosts} -o StrictHostKeyChecking=accept-new`,
+      GIT_SSH_COMMAND: `ssh -i '${key}' -o IdentitiesOnly=yes -o 'UserKnownHostsFile=${knownHosts}' -o StrictHostKeyChecking=accept-new`,
     },
   });
 }
 
 export async function dumpStore(storePath: string): Promise<string> {
-  const sqlite = (command: string) =>
-    run("sqlite3", ["-readonly", "-cmd", ".timeout 5000", storePath, command], {
-      maxBuffer: dumpMaxBytes,
-    });
-  const { stdout: tables } = await sqlite(
-    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'frames' ORDER BY name",
+  const { stdout } = await runCommand(
+    "sqlite3",
+    ["-readonly", "-cmd", ".timeout 5000", storePath, ".dump"],
+    { maxBuffer: dumpMaxBytes },
   );
-  const { stdout: dump } = await sqlite(`.dump ${tables.split("\n").join(" ")}`);
-  return dump;
+  return stdout
+    .split("\n")
+    .filter((line) => !/^(CREATE TABLE|INSERT INTO) frames /.test(line))
+    .join("\n");
 }
 
 export async function setUpBackup(dataDirectory: string, repositoryUrl: string): Promise<string> {
@@ -45,16 +45,23 @@ export async function setUpBackup(dataDirectory: string, repositoryUrl: string):
   await git(dataDirectory, "init", "--quiet", "--initial-branch=main");
   await git(dataDirectory, "config", "remote.origin.url", repositoryUrl);
   if (!existsSync(key)) {
-    await run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "evey backup", "-f", key]);
+    await runCommand("ssh-keygen", [
+      "-q",
+      "-t",
+      "ed25519",
+      "-N",
+      "",
+      "-C",
+      "evey backup",
+      "-f",
+      key,
+    ]);
   }
   return readFileSync(`${key}.pub`, "utf8").trim();
 }
 
-export async function backUp(
-  dataDirectory: string,
-  storePath: string,
-  now: Date,
-): Promise<"pushed" | "unchanged"> {
+export async function backUp(storePath: string, now: Date): Promise<"pushed" | "unchanged"> {
+  const dataDirectory = dirname(storePath);
   const { repository, lastSuccess } = pathsIn(dataDirectory);
   if (!existsSync(join(repository, ".git"))) throw new Error("the backup is not set up");
   writeFileSync(join(repository, "store.sql"), await dumpStore(storePath));
@@ -83,12 +90,14 @@ export async function backUp(
 
 export function lastBackup(dataDirectory: string): Date | undefined {
   const { lastSuccess } = pathsIn(dataDirectory);
-  return existsSync(lastSuccess) ? new Date(readFileSync(lastSuccess, "utf8")) : undefined;
+  if (!existsSync(lastSuccess)) return undefined;
+  const recorded = new Date(readFileSync(lastSuccess, "utf8"));
+  return Number.isNaN(recorded.getTime()) ? undefined : recorded;
 }
 
 async function backUpAndLog(storePath: string, now: Date): Promise<boolean> {
   try {
-    console.log(`backup ${await backUp(dirname(storePath), storePath, now)}`);
+    console.log(`backup ${await backUp(storePath, now)}`);
     return true;
   } catch (error) {
     console.error(`backup failed: ${error instanceof Error ? error.message : error}`);
