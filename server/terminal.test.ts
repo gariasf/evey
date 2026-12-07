@@ -295,3 +295,31 @@ test("several presses in one body apply in sequence-number order", async () => {
   const response = await postTerminal(token, `${stepOnePress}\nkey=next\n${startPress}\n`);
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-2", await frameOf(response));
 });
+
+test("a step that overflows at the smallest type fails the frame with its recipe and step id", async (context) => {
+  const pancake = store.recipe("fixture-chicken-cabbage-pancake");
+  assert.ok(pancake);
+  const [batter, ...laterSteps] = pancake.source.steps;
+  const overflowing = {
+    ...pancake,
+    id: "fixture-overflowing-step",
+    source: {
+      ...pancake.source,
+      steps: [
+        { ...batter, text: "Whisk the flour, egg and water into a smooth batter ".repeat(30) },
+        ...laterSteps,
+      ],
+    },
+  };
+  assert.deepEqual(store.importRecipe(overflowing), []);
+  assert.equal(store.setPlan(overflowing.id, fixedNow), true);
+  const token = withToken(store.mintToken());
+  const sessionStartId = (await postTerminal(token)).headers.get(terminalHeaders.frameId);
+  const errorLog = context.mock.method(console, "error", () => {});
+  const response = await postTerminal(token, nextPress(sessionStartId));
+  assert.equal(response.status, 500);
+  assert.match(
+    String(errorLog.mock.calls[0]?.arguments[0]),
+    /fixture-overflowing-step step batter doesn't fit/,
+  );
+});

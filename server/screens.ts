@@ -7,7 +7,7 @@ const smallestFontPx = 18;
 const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }`;
 
-function shrinkToFit(boxSelector: string, textSelector: string) {
+function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: string) {
   return raw(`<script>
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
   const box = document.querySelector("${boxSelector}");
@@ -15,6 +15,7 @@ function shrinkToFit(boxSelector: string, textSelector: string) {
   for (let sizePx = parseFloat(getComputedStyle(text).fontSize); box.scrollHeight > box.clientHeight && sizePx > ${smallestFontPx}; sizePx--) {
     text.style.fontSize = (sizePx - 1) + "px";
   }
+  ${unfitMessage === undefined ? "" : `if (box.scrollHeight > box.clientHeight) document.documentElement.dataset.unfit = ${JSON.stringify(unfitMessage).replaceAll("<", "\\u003c")};`}
 }
 </script>`);
 }
@@ -49,9 +50,16 @@ function quantityLabel(line: IngredientLine, ingredient: Ingredient | undefined)
 function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
+  { showShelfName = false } = {},
 ) {
   const ingredient = ingredientByKey(line.ingredientKey);
-  return html`<b>${quantityLabel(line, ingredient)}</b> ${ingredient?.name ?? line.ingredientKey}`;
+  const name = ingredient?.name ?? line.ingredientKey;
+  const shelfName = ingredient?.owner?.shelfName;
+  const shown =
+    showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
+      ? html`<i>${shelfName}</i>`
+      : name;
+  return html`<b>${quantityLabel(line, ingredient)}</b> ${shown}`;
 }
 
 export async function sessionStart(
@@ -111,8 +119,9 @@ export async function stepScreen(
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find((ingredientLine) => ingredientLine.id === input);
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    return html`<li>${ingredientLabel(line, ingredientByKey)}${line.note && `, ${line.note}`}</li>`;
+    return html`<li>${ingredientLabel(line, ingredientByKey, { showShelfName: true })}${line.note && `, ${line.note}`}</li>`;
   });
+  const equipment = (current.equipment ?? []).map((kind) => kind.replaceAll("-", " "));
   return String(
     await html`<!doctype html>
 <html>
@@ -125,6 +134,7 @@ body { display: flex; flex-direction: column; }
 .head b { overflow: hidden; text-overflow: ellipsis; }
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .text { font-size: 39px; font-weight: bold; line-height: 1.15; }
+.equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
@@ -136,12 +146,13 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 <div class="head"><b>${name.romaji}</b><span>step ${stepsDone.length + 1} of ${steps.length}</span></div>
 <div class="now">
 <div class="text">${current.text}</div>
+${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
 <ul>${listItems}</ul>
 ${next && html`<p class="next"><b>Next:</b> ${next.text}</p>`}
 ${then && html`<p class="next"><b>Then:</b> ${then.text}</p>`}
 </div>
 ${lastDone && html`<div class="done">Done: ${lastDone.text}</div>`}
-${shrinkToFit(".now", ".text")}
+${shrinkToFit(".now", ".text", `${recipe.id} step ${current.id} doesn't fit at ${smallestFontPx} px`)}
 </body>
 </html>
 `,
