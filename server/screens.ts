@@ -181,6 +181,7 @@ function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) 
 function processGrid(
   { source }: RecipeDocument,
   ingredientByKey: (key: string) => Ingredient | undefined,
+  { multiplier = 1, stepsDone = [] as string[], currentStepId = "" } = {},
 ) {
   const { ingredients, steps, displayOrder } = source;
   const stepById = new Map(steps.map((step) => [step.id, step]));
@@ -211,9 +212,11 @@ function processGrid(
 
   const cellsByRow = rows.map((row) => {
     if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
-    const reach = columnOf.get(consumerOf.get(row.id)?.id ?? "") ?? 1;
-    const label = ingredientLabel(row, ingredientByKey, 1, { showShelfName: true });
-    return [{ column: 0, cell: html`<td class="ingredient" colspan="${reach}">${label}</td>` }];
+    const consumerId = consumerOf.get(row.id)?.id ?? "";
+    const reach = columnOf.get(consumerId) ?? 1;
+    const label = ingredientLabel(row, ingredientByKey, multiplier, { showShelfName: true });
+    const classes = stepsDone.includes(consumerId) ? "ingredient done" : "ingredient";
+    return [{ column: 0, cell: html`<td class="${classes}" colspan="${reach}">${label}</td>` }];
   });
   for (const step of steps) {
     const rowSpan = rowSpanOf.get(step.id);
@@ -221,9 +224,15 @@ function processGrid(
     if (rowSpan === undefined || column === undefined) continue;
     const consumer = consumerOf.get(step.id);
     const colspan = consumer ? (columnOf.get(consumer.id) ?? column + 1) - column : 1;
+    const classes = [
+      "step",
+      consumer ? "" : "root",
+      stepsDone.includes(step.id) ? "done" : "",
+      step.id === currentStepId ? "current" : "",
+    ].filter((name) => name !== "");
     cellsByRow[rowSpan.first].push({
       column,
-      cell: html`<td class="step${consumer ? "" : " root"}" colspan="${colspan}" rowspan="${rowSpan.count}"><span class="number">${displayOrder.indexOf(step.id) + 1}</span>${step.text}</td>`,
+      cell: html`<td class="${classes.join(" ")}" colspan="${colspan}" rowspan="${rowSpan.count}"><span class="number">${displayOrder.indexOf(step.id) + 1}</span>${step.text}</td>`,
     });
   }
   const tableRows = cellsByRow.map(
@@ -242,8 +251,22 @@ function getOutLine({ source, additions }: RecipeDocument) {
 export const gridFloorPx = 15;
 const largestGridPx = 22;
 export const smallestMeasuredGridPx = 8;
+const doneDotPattern =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAYAAABWKLW/AAAAG0lEQVR4AWNkYGD4DwQMIMD0//9/BhhgYkACAM3OBv8/JnQWAAAAAElFTkSuQmCC";
 
-function showGridWhereItFits() {
+const gridStyle = `.grid-wrap { flex: 1; min-height: 0; overflow: hidden; margin: 4px; }
+table { border-collapse: collapse; width: 100%; height: 100%; line-height: 1.1; }
+td { border: 1px solid #000; padding: 0.1em 0.3em; vertical-align: middle; }
+td.blank { border: none; }
+td.ingredient { white-space: nowrap; width: 1%; }
+td.ingredient b { font-family: "DejaVu Sans Mono"; }
+td.step { font-weight: bold; width: 1px; }
+td.root { border-width: 3px; }
+td.done { font-weight: normal; background: url("${doneDotPattern}") 0 0 / 3px 3px; image-rendering: pixelated; }
+td.current { background: #000; color: #fff; }
+.number { font-family: "DejaVu Sans Mono"; font-size: 0.8em; border: 1px solid currentColor; padding: 0 0.2em; margin-right: 0.3em; }`;
+
+function fitGrid(afterFit = "") {
   return raw(`<script>
 {
   const wrap = document.querySelector(".grid-wrap");
@@ -254,9 +277,15 @@ function showGridWhereItFits() {
     if (table.offsetHeight <= wrap.clientHeight + 1 && table.offsetWidth <= wrap.clientWidth + 1) gridPx = sizePx;
   }
   document.documentElement.dataset.gridPx = gridPx;
-  document.body.classList.add(gridPx >= ${gridFloorPx} ? "shows-grid" : "shows-list");
+  ${afterFit}
 }
 </script>`);
+}
+
+function showGridWhereItFits() {
+  return fitGrid(
+    `document.body.classList.add(gridPx >= ${gridFloorPx} ? "shows-grid" : "shows-list");`,
+  );
 }
 
 export async function sessionStart(
@@ -288,15 +317,7 @@ ${raw(frameStyle)}
 .head { min-height: 40px; flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 16px; padding: 6px 12px; border-bottom: 2px solid #000; font-size: 20px; }
 .head .credit { font-size: 16px; }
 .grid-start .adapted { padding: 4px 12px; font-size: 16px; border-bottom: 1px solid #000; }
-.grid-wrap { flex: 1; min-height: 0; overflow: hidden; margin: 4px; }
-table { border-collapse: collapse; width: 100%; height: 100%; line-height: 1.1; }
-td { border: 1px solid #000; padding: 0.1em 0.3em; vertical-align: middle; }
-td.blank { border: none; }
-td.ingredient { white-space: nowrap; width: 1%; }
-td.ingredient b { font-family: "DejaVu Sans Mono"; }
-td.step { font-weight: bold; width: 1px; }
-td.root { border-width: 3px; }
-.number { font-family: "DejaVu Sans Mono"; font-size: 0.8em; border: 1px solid currentColor; padding: 0 0.2em; margin-right: 0.3em; }
+${raw(gridStyle)}
 .grid-start .foot { min-height: 40px; padding: 4px 12px; }
 .dish { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
 h1 { font-size: 39px; line-height: 1.15; }
@@ -333,16 +354,30 @@ ${shrinkToFit(".ingredients", ".ingredients")}
   );
 }
 
+const sessionHeadStyle = `.head { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
+.head b { overflow: hidden; text-overflow: ellipsis; }`;
+
+function sessionHead(
+  { source }: RecipeDocument,
+  { stepsDone, roundsDone }: Session,
+  current: Step,
+  multiplier: number,
+  keyHint?: string,
+) {
+  const rounds = roundCount(current, multiplier);
+  return html`<div class="head"><b>${source.name.romaji}</b><span>${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b> · `}step ${stepsDone.length + 1} of ${source.steps.length}${keyHint && html` · <b>${keyHint}</b>`}</span></div>`;
+}
+
 export async function stepScreen(
   recipe: RecipeDocument,
-  { stepsDone, roundsDone }: Session,
+  session: Session,
   multiplier: number,
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
-  const { name, ingredients, steps } = recipe.source;
+  const { stepsDone } = session;
+  const { ingredients, steps } = recipe.source;
   const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
-  const rounds = roundCount(current, multiplier);
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find((ingredientLine) => ingredientLine.id === input);
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
@@ -357,8 +392,7 @@ export async function stepScreen(
 <style>
 ${raw(frameStyle)}
 body { display: flex; flex-direction: column; }
-.head { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
-.head b { overflow: hidden; text-overflow: ellipsis; }
+${raw(sessionHeadStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .text { font-size: 39px; font-weight: bold; line-height: 1.15; }
 .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
@@ -370,7 +404,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </style>
 </head>
 <body>
-<div class="head"><b>${name.romaji}</b><span>${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b> · `}step ${stepsDone.length + 1} of ${steps.length}</span></div>
+${sessionHead(recipe, session, current, multiplier)}
 <div class="now">
 <div class="text">${current.text}</div>
 ${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
@@ -380,6 +414,40 @@ ${then && html`<p class="next"><b>Then:</b> ${then.text}</p>`}
 </div>
 ${lastDone && html`<div class="done">Done: ${lastDone.text}</div>`}
 ${shrinkToFit(".now", ".text", `${recipe.id} step ${current.id} doesn't fit at ${smallestFontPx} px`)}
+</body>
+</html>
+`,
+  );
+}
+
+export async function gridScreen(
+  recipe: RecipeDocument,
+  session: Session,
+  multiplier: number,
+  current: Step,
+  ingredientByKey: (key: string) => Ingredient | undefined,
+): Promise<string> {
+  const grid = processGrid(recipe, ingredientByKey, {
+    multiplier,
+    stepsDone: session.stepsDone,
+    currentStepId: current.id,
+  });
+  return String(
+    await html`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+${raw(frameStyle)}
+body { display: flex; flex-direction: column; }
+${raw(sessionHeadStyle)}
+${raw(gridStyle)}
+</style>
+</head>
+<body>
+${sessionHead(recipe, session, current, multiplier, "Grid: back")}
+<div class="grid-wrap">${grid}</div>
+${fitGrid()}
 </body>
 </html>
 `,

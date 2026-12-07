@@ -1,7 +1,7 @@
 import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
-import { home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
+import { gridScreen, home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
 import type { Opened, Shown, Store } from "./store.ts";
 
 const minuteMs = 60 * 1000;
@@ -48,7 +48,12 @@ export function pressNext(
     const timerMs = current.timer?.attention === "walk-away" ? current.timer.minutes * minuteMs : 0;
     const idleFrom = new Date(Math.max(session.idleFrom.getTime(), at.getTime() + timerMs));
     if (session.roundsDone + 1 < roundCount(current, multiplier)) {
-      store.saveSession({ ...session, roundsDone: session.roundsDone + 1, idleFrom });
+      store.saveSession({
+        ...session,
+        roundsDone: session.roundsDone + 1,
+        idleFrom,
+        gridShowing: false,
+      });
       return;
     }
     if (later.length > 0) {
@@ -57,12 +62,25 @@ export function pressNext(
         stepsDone: [...session.stepsDone, current.id],
         roundsDone: 0,
         idleFrom,
+        gridShowing: false,
       });
       return;
     }
   }
   const leftover = store.endSession(at);
   return leftover && { screen: "put away", leftover };
+}
+
+export function pressGrid(store: Store, frameId: string, at: Date) {
+  const shown = store.shownByFrame(frameId);
+  const session = store.session(at);
+  if (session === undefined || shown?.stepId === undefined) return;
+  if (shown.recipeId !== session.recipeId) return;
+  store.saveSession({
+    ...session,
+    idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
+    gridShowing: !shown.grid,
+  });
 }
 
 export async function currentScreen(
@@ -75,10 +93,18 @@ export async function currentScreen(
   if (session && recipe) {
     const ahead = stepsAhead(recipe, session.stepsDone);
     const multiplier = store.plan()?.multiplier ?? 1;
+    const shown = { recipeId: recipe.id, stepId: ahead[0]?.id, roundsDone: session.roundsDone };
+    if (session.gridShowing) {
+      return {
+        screen: await gridScreen(recipe, session, multiplier, ahead[0], store.ingredient),
+        refreshKind: "partial",
+        shown: { ...shown, grid: true },
+      };
+    }
     return {
       screen: await stepScreen(recipe, session, multiplier, ahead, store.ingredient),
       refreshKind: "partial",
-      shown: { recipeId: recipe.id, stepId: ahead[0]?.id, roundsDone: session.roundsDone },
+      shown,
     };
   }
   const plan = store.plan();

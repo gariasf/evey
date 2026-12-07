@@ -27,12 +27,14 @@ export type Session = {
   stepsDone: string[];
   roundsDone: number;
   idleFrom: Date;
+  gridShowing?: boolean;
 };
 export type Shown = {
   home?: boolean;
   recipeId?: string;
   stepId?: string;
   roundsDone?: number;
+  grid?: boolean;
   leftoverIds?: number[];
   leftoverId?: number;
   leftoverPresses?: LeftoverPress[];
@@ -89,6 +91,7 @@ export function openStore(path: string) {
   addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "idle_from", "TEXT");
+  addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("leftovers", "frozen_on", "TEXT");
   addColumnIfMissing("leftovers", "dish", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
@@ -108,10 +111,10 @@ export function openStore(path: string) {
     "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
   const replaceSession = database.prepare(
-    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from) VALUES (1, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing) VALUES (1, ?, ?, ?, ?, ?)",
   );
   const selectSession = database.prepare(
-    "SELECT recipe_id, steps_done, rounds_done, idle_from FROM session",
+    "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing FROM session",
   );
   const deleteSession = database.prepare("DELETE FROM session");
   const deletePlan = database.prepare("DELETE FROM plan");
@@ -233,7 +236,13 @@ export function openStore(path: string) {
     const row = selectSession.get();
     if (row === undefined) return undefined;
     if (row.idle_from === null) {
-      replaceSession.run(row.recipe_id, row.steps_done, row.rounds_done, now.toISOString());
+      replaceSession.run(
+        row.recipe_id,
+        row.steps_done,
+        row.rounds_done,
+        now.toISOString(),
+        row.grid_showing,
+      );
     }
     const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
     if (now.getTime() - idleFrom.getTime() >= sessionAgeOutMs) {
@@ -245,6 +254,7 @@ export function openStore(path: string) {
       stepsDone: JSON.parse(row.steps_done as string),
       roundsDone: Number(row.rounds_done),
       idleFrom,
+      gridShowing: row.grid_showing === 1,
     };
   }
 
@@ -288,8 +298,14 @@ export function openStore(path: string) {
       );
     },
     session,
-    saveSession({ recipeId, stepsDone, roundsDone, idleFrom }: Session) {
-      replaceSession.run(recipeId, JSON.stringify(stepsDone), roundsDone, idleFrom.toISOString());
+    saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing }: Session) {
+      replaceSession.run(
+        recipeId,
+        JSON.stringify(stepsDone),
+        roundsDone,
+        idleFrom.toISOString(),
+        gridShowing ? 1 : 0,
+      );
     },
     fallbackKeepDays,
     endSession,
