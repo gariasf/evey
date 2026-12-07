@@ -728,12 +728,16 @@ async function openThirdPancakeStep(terminal: ReturnType<typeof freshTerminal>) 
   return response;
 }
 
-test("Grid mid-session answers the process grid with the current step inverted and the steps done shaded", async () => {
+test("Grid mid-session answers the process grid with the current step inverted and the steps done shaded, and a wake keeps it", async () => {
   const terminal = freshTerminal();
   const step = await openThirdPancakeStep(terminal);
   const grid = await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
   assert.equal(grid.headers.get(terminalHeaders.refreshKind), "partial");
   assertMatchesGolden("grid-fixture-chicken-cabbage-pancake-3", await frameOf(grid));
+  assertMatchesGolden(
+    "grid-fixture-chicken-cabbage-pancake-3",
+    await frameOf(await terminal.post()),
+  );
 });
 
 test("Grid again answers the step screen it left, and Next on the grid marks the step done on the step screen", async () => {

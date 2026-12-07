@@ -212,9 +212,11 @@ function processGrid(
 
   const cellsByRow = rows.map((row) => {
     if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
-    const reach = columnOf.get(consumerOf.get(row.id)?.id ?? "") ?? 1;
+    const consumerId = consumerOf.get(row.id)?.id ?? "";
+    const reach = columnOf.get(consumerId) ?? 1;
     const label = ingredientLabel(row, ingredientByKey, multiplier, { showShelfName: true });
-    return [{ column: 0, cell: html`<td class="ingredient" colspan="${reach}">${label}</td>` }];
+    const classes = stepsDone.includes(consumerId) ? "ingredient done" : "ingredient";
+    return [{ column: 0, cell: html`<td class="${classes}" colspan="${reach}">${label}</td>` }];
   });
   for (const step of steps) {
     const rowSpan = rowSpanOf.get(step.id);
