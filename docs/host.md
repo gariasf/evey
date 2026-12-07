@@ -1,30 +1,30 @@
-# Setting up the host
+# Moving the server to the Umbrel
 
-`host/wizard.sh` moves the evey server from the PC to the host: run it once on the host, and again whenever a stage fails, since finished stages pass on their own. It leaves the terminal app answering on `evey.local:8021` from the LAN only and the backoffice on the tailnet only. It needs a Debian-based host with systemd, sudo, 2 GB of RAM and an SSH server the PC can reach (ADR 0004).
+`host/wizard.sh` moves the evey server and its live store from the Mac to the owner's Umbrel, where evey runs as an app from the community app store [`gariasf/evey-umbrel-store`](https://github.com/gariasf/evey-umbrel-store). Run it once from the evey checkout on the Mac, and again whenever a stage fails, since finished stages pass on their own. How this way in was chosen is in [`research/umbrelos-host.md`](research/umbrelos-host.md).
 
 ## Run it
 
-On the host, as the user that will own the server:
+On the Mac, in the evey checkout:
 
 ```sh
-curl --fail --silent --show-error --location --remote-name \
-  https://raw.githubusercontent.com/gariasf/evey/main/host/wizard.sh
-bash wizard.sh
+bash host/wizard.sh
 ```
 
-It stops on the first failure with what to fix. Two stages ask for the PC: copying the live store over `scp`, and setting the terminal up again over serial, and both print the command to run there.
+The steps on the Umbrel itself happen in its web UI, and the wizard says which. It checks from the Mac what it can reach: the terminal app on the Umbrel's `.local` name, the backoffice not answering on the Wi-Fi, and the terminal's boot finding the Umbrel over mDNS.
 
 ## What it leaves behind
 
-| Stage | Result |
+| Where | Result |
 |---|---|
-| Docker | `docker.io`, started at boot; the user in the `docker` group |
-| Tailscale | the host on the tailnet; the backoffice binds to its tailnet address |
-| LAN address | an address the owner reserved in the router; the terminal app binds to it |
-| mDNS | `evey.local` announced by the `evey-mdns` service, `avahi-publish --no-reverse` (an entry in `/etc/avahi/hosts` would collide with the host's own reverse record) |
-| Data volume | `/srv/evey/data`, owned by the container's user (uid 1000), holding `live.sqlite` |
-| Image | `ghcr.io/gariasf/evey:main` |
-| Server | container `evey`, host network, `--restart unless-stopped` |
-| Terminal | set up against `evey.local`, its token minted on the host |
+| Umbrel apps | Tailscale, signed in with the phone's account; evey from the community store, which needs Tailscale |
+| The router | the Umbrel's LAN address reserved, since the terminal app binds to it |
+| evey's app data | `data/live.sqlite`, copied from the Mac's `data/live.sqlite` |
+| The terminal | its server name set to the Umbrel's `.local` name, with a token minted in the evey app's terminal |
 
-The wizard checks that `POST /terminal` with a fresh token returns `200 image/png`, that the backoffice answers on the tailnet and not on the LAN, and that the terminal fetched a frame after its setup. Each run mints a token at the server stage, so a run that stops before the terminal stage leaves the terminal on 401 until the next run gets past it.
+## How the app runs
+
+- **Host network.** The terminal app listens on port 8021 at the address of the interface holding the default route (`EVEY_TERMINAL_ADDRESS=default-route`), and the backoffice on 8022 at `tailscale0`'s address (`EVEY_BACKOFFICE_ADDRESS=tailscale0`). Either can also be a literal address or another interface's name.
+- **Starting before Tailscale.** After a reboot the server can start before `tailscale0` has an address. It then exits, and the app's restart policy starts it again.
+- **The launch port.** Umbrel opens an app on its manifest port, 8023, and forwards it to `127.0.0.1:8023` on every interface. The server answers there (`EVEY_LAUNCH_PORT`) with a redirect to the backoffice on the tailnet, so tapping evey on the Umbrel's home screen opens the backoffice from a phone with Tailscale on.
+- **A new release** is a new `version` and image digest in the store's `docker-compose.yml`. The Umbrel shows it as an update, installed with Update.
+- **Ports 8021 and 8022** are also the manifest ports of two other App Store apps. Installing either beside evey would clash.
