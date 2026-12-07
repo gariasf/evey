@@ -173,6 +173,11 @@ function ingredientLabel(
 
 const equipmentName = (kind: string) => kind.replaceAll("-", " ");
 
+function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
+  const stepById = new Map(steps.map((step) => [step.id, step]));
+  return displayOrder.flatMap((id) => stepById.get(id) ?? []);
+}
+
 function processGrid(
   { source }: RecipeDocument,
   ingredientByKey: (key: string) => Ingredient | undefined,
@@ -184,7 +189,7 @@ function processGrid(
     steps.flatMap((step) => step.inputs.map((input) => [input, step] as const)),
   );
   const columnOf = new Map<string, number>();
-  for (const step of displayOrder.flatMap((id) => stepById.get(id) ?? [])) {
+  for (const step of stepsInDisplayOrder(source)) {
     const inputColumns = step.inputs.map((input) => columnOf.get(input) ?? 0);
     columnOf.set(step.id, 1 + Math.max(0, ...inputColumns));
   }
@@ -204,7 +209,7 @@ function processGrid(
   const root = steps.find((step) => !consumerOf.has(step.id));
   if (root) walk(root);
 
-  const cells = rows.map((row) => {
+  const cellsByRow = rows.map((row) => {
     if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
     const reach = columnOf.get(consumerOf.get(row.id)?.id ?? "") ?? 1;
     const label = ingredientLabel(row, ingredientByKey, 1, { showShelfName: true });
@@ -216,21 +221,20 @@ function processGrid(
     if (rowSpan === undefined || column === undefined) continue;
     const consumer = consumerOf.get(step.id);
     const colspan = consumer ? (columnOf.get(consumer.id) ?? column + 1) - column : 1;
-    cells[rowSpan.first].push({
+    cellsByRow[rowSpan.first].push({
       column,
       cell: html`<td class="step${consumer ? "" : " root"}" colspan="${colspan}" rowspan="${rowSpan.count}"><span class="number">${displayOrder.indexOf(step.id) + 1}</span>${step.text}</td>`,
     });
   }
-  const tableRows = cells.map(
+  const tableRows = cellsByRow.map(
     (rowCells) =>
       html`<tr>${rowCells.sort((left, right) => left.column - right.column).map(({ cell }) => cell)}</tr>`,
   );
   return html`<table>${tableRows}</table>`;
 }
 
-function getOut({ source, additions }: RecipeDocument) {
-  const stepById = new Map(source.steps.map((step) => [step.id, step]));
-  const equipment = source.displayOrder.flatMap((id) => stepById.get(id)?.equipment ?? []);
+function getOutLine({ source, additions }: RecipeDocument) {
+  const equipment = stepsInDisplayOrder(source).flatMap((step) => step.equipment ?? []);
   const items = [...new Set(equipment)].map(equipmentName).concat(additions.utensils ?? []);
   return items.length > 0 && html`Get out: <i>${items.join(" · ")}</i>`;
 }
@@ -267,7 +271,7 @@ export async function sessionStart(
   const multiplierBadge = multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
   const credit = html`${reference.author} · ${reference.series}, day ${reference.day}`;
   const adapted = adaptation && html`<div class="adapted"><b>Adapted</b>${adaptation}</div>`;
-  const foot = html`<div class="foot"><span>${getOut(recipe)}</span><b>Next: start</b></div>`;
+  const foot = html`<div class="foot"><span>${getOutLine(recipe)}</span><b>Next: start</b></div>`;
   return String(
     await html`<!doctype html>
 <html>

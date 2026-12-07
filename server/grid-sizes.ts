@@ -2,7 +2,8 @@ import { createRenderer, type Renderer } from "./renderer.ts";
 import { gridFloorPx, sessionStart, smallestMeasuredGridPx } from "./screens.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
-const panelPxPerInch = 124;
+const panelDiagonalInches = 7.5;
+const panelPxPerInch = Math.hypot(800, 480) / panelDiagonalInches;
 const millimetres = (sizePx: number) => ((sizePx / panelPxPerInch) * 25.4).toFixed(1);
 
 export async function gridSizesReport(store: Store, renderer: Renderer): Promise<string> {
@@ -12,7 +13,9 @@ export async function gridSizesReport(store: Store, renderer: Renderer): Promise
   let fitCount = 0;
   for (const recipe of recipes) {
     const screen = await sessionStart({ recipe, multiplier: 1 }, store.ingredient);
-    const sizePx = Number((await renderer.render(screen)).dataset.gridPx);
+    const { gridPx } = (await renderer.render(screen)).dataset;
+    if (gridPx === undefined) throw new Error(`${recipe.id}'s session start reported no grid size`);
+    const sizePx = Number(gridPx);
     if (sizePx >= gridFloorPx) fitCount++;
     const size =
       sizePx > 0 ? `${sizePx} px  ${millimetres(sizePx)} mm` : `under ${smallestMeasuredGridPx} px`;
