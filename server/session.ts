@@ -1,4 +1,4 @@
-import { dayOf, pressesOffered } from "./leftovers.ts";
+import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
@@ -88,16 +88,16 @@ export async function currentScreen(
     return {
       screen: await putAway(opened.leftover),
       refreshKind: "full",
-      shown: { leftoverId: opened.leftover.id, leftoverPresses: ["froze it"] },
+      shown: { leftoverId: opened.leftover.id, leftoverPresses: putAwayPresses },
     };
   }
-  const detailed =
+  const detailLeftover =
     opened?.screen === "leftover detail" && store.openLeftover(opened.leftover.id, today);
-  if (detailed) {
+  if (detailLeftover) {
     return {
-      screen: await leftoverDetail(detailed),
+      screen: await leftoverDetail(detailLeftover),
       refreshKind: "full",
-      shown: { leftoverId: detailed.id, leftoverPresses: pressesOffered(detailed) },
+      shown: { leftoverId: detailLeftover.id, leftoverPresses: pressesOffered(detailLeftover) },
     };
   }
   const leftovers = store.leftovers(today);

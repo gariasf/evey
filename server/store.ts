@@ -236,15 +236,26 @@ export function openStore(path: string) {
         const leftover = openLeftover(id, today);
         if (leftover === undefined || !pressesOffered(leftover).includes(press)) return;
         const { recipeId, cookedOn } = leftover;
-        if (press === "froze it") {
-          const eatBy = addMonths(today, defaultValue("freezer keep months"));
-          insertLeftover.get(recipeId, cookedOn, eatBy, today);
-        } else {
-          endLeftover.run(today, press, id);
-        }
-        if (press === "thawed") {
-          const eatBy = addDays(today, defaultValue("thawed keep days"));
-          insertLeftover.get(recipeId, cookedOn, eatBy, null);
+        switch (press) {
+          case "froze it":
+            insertLeftover.get(
+              recipeId,
+              cookedOn,
+              addMonths(today, defaultValue("freezer keep months")),
+              today,
+            );
+            break;
+          case "thawed":
+            endLeftover.run(today, press, id);
+            insertLeftover.get(
+              recipeId,
+              cookedOn,
+              addDays(today, defaultValue("thawed keep days")),
+              null,
+            );
+            break;
+          case "finished":
+            endLeftover.run(today, press, id);
         }
         insertInput.run(press, at.toISOString());
       });

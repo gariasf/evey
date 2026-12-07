@@ -11,6 +11,8 @@ export type Leftover = {
 export const leftoverPresses = ["finished", "froze it", "thawed"] as const;
 export type LeftoverPress = (typeof leftoverPresses)[number];
 
+export const putAwayPresses: LeftoverPress[] = ["froze it"];
+
 export function pressesOffered({ frozenOn }: Leftover): LeftoverPress[] {
   return frozenOn === undefined ? ["finished", "froze it"] : ["thawed", "finished"];
 }

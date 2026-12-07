@@ -4,6 +4,7 @@ import {
   type Leftover,
   type LeftoverPress,
   pressesOffered,
+  putAwayPresses,
   weekday,
 } from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
@@ -93,7 +94,7 @@ ${rows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
 }
 
 export function putAway(leftover: Leftover): Promise<string> {
-  return leftoverScreen("Put away", leftover, ["froze it"]);
+  return leftoverScreen("Put away", leftover, putAwayPresses);
 }
 
 export function leftoverDetail(leftover: Leftover): Promise<string> {
