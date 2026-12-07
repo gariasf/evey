@@ -1,8 +1,8 @@
-import { dayOf } from "./leftovers.ts";
+import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
-import { home, putAway, sessionStart, stepScreen } from "./screens.ts";
-import type { Opened, Store } from "./store.ts";
+import { home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
+import type { Opened, Shown, Store } from "./store.ts";
 
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
   const { steps, displayOrder } = recipe.source;
@@ -11,9 +11,22 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
-export function pressNext(store: Store, frameId: string, at: Date): Opened {
+export function pressNext(
+  store: Store,
+  frameId: string,
+  stop: number | undefined,
+  at: Date,
+): Opened {
   const shown = store.shownByFrame(frameId);
   if (shown === undefined) return;
+  if (stop !== undefined) {
+    const openedId = shown.leftoverIds?.[stop];
+    const opened = openedId === undefined ? undefined : store.openLeftover(openedId, dayOf(at));
+    if (opened) return { screen: "leftover detail", leftover: opened };
+    const press = shown.leftoverPresses?.[stop];
+    if (press && shown.leftoverId !== undefined) store.pressLeftover(shown.leftoverId, press, at);
+    return;
+  }
   const session = store.session();
   const planned = store.plan()?.recipe;
   const startsPlan =
@@ -46,7 +59,11 @@ export function pressNext(store: Store, frameId: string, at: Date): Opened {
   return leftover && { screen: "put away", leftover };
 }
 
-export async function currentScreen(store: Store, now: Date, opened: Opened) {
+export async function currentScreen(
+  store: Store,
+  now: Date,
+  opened: Opened,
+): Promise<{ screen: string; refreshKind: string; shown: Shown }> {
   const session = store.session();
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
@@ -66,13 +83,31 @@ export async function currentScreen(store: Store, now: Date, opened: Opened) {
       shown: { recipeId: plan.recipe.id },
     };
   }
-  if (opened?.screen === "put away") {
-    return { screen: await putAway(opened.leftover), refreshKind: "full", shown: {} };
-  }
   const today = dayOf(now);
+  if (opened?.screen === "put away") {
+    return {
+      screen: await putAway(opened.leftover),
+      refreshKind: "full",
+      shown: { leftoverId: opened.leftover.id, leftoverPresses: putAwayPresses },
+    };
+  }
+  const detailLeftover =
+    opened?.screen === "leftover detail" && store.openLeftover(opened.leftover.id, today);
+  if (detailLeftover) {
+    return {
+      screen: await leftoverDetail(detailLeftover),
+      refreshKind: "full",
+      shown: { leftoverId: detailLeftover.id, leftoverPresses: pressesOffered(detailLeftover) },
+    };
+  }
+  const leftovers = store.leftovers(today);
   return {
-    screen: await home(plan, store.leftovers(today), today),
+    screen: await home(plan, leftovers, today),
     refreshKind: "full",
-    shown: { home: true, recipeId: plan?.recipe.id },
+    shown: {
+      home: true,
+      recipeId: plan?.recipe.id,
+      leftoverIds: leftovers.map((leftover) => leftover.id),
+    },
   };
 }

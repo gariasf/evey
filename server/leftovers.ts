@@ -4,12 +4,22 @@ export type Leftover = {
   dish: string;
   cookedOn: string;
   eatBy: string;
-  ended?: { on: string; reason: "aged out" };
+  frozenOn?: string;
+  ended?: { on: string; reason: "aged out" | LeftoverPress };
 };
 
-function noonOn(day: string, addedDays = 0) {
+export const leftoverPresses = ["finished", "froze it", "thawed"] as const;
+export type LeftoverPress = (typeof leftoverPresses)[number];
+
+export const putAwayPresses: LeftoverPress[] = ["froze it"];
+
+export function pressesOffered({ frozenOn }: Leftover): LeftoverPress[] {
+  return frozenOn === undefined ? ["finished", "froze it"] : ["thawed", "finished"];
+}
+
+function noonOn(day: string, addedDays = 0, addedMonths = 0) {
   const [year, month, dayOfMonth] = day.split("-").map(Number);
-  return new Date(year, month - 1, dayOfMonth + addedDays, 12);
+  return new Date(year, month - 1 + addedMonths, dayOfMonth + addedDays, 12);
 }
 
 export function dayOf(at: Date): string {
@@ -22,11 +32,16 @@ export function addDays(day: string, days: number): string {
   return dayOf(noonOn(day, days));
 }
 
+export function addMonths(day: string, months: number): string {
+  return dayOf(noonOn(day, 0, months));
+}
+
 export function weekday(day: string): string {
   return noonOn(day).toLocaleDateString("en-GB", { weekday: "short" });
 }
 
-export function homeLine({ cookedOn, eatBy }: Leftover, today: string): string {
+export function homeLine({ cookedOn, eatBy, frozenOn }: Leftover, today: string): string {
+  if (frozenOn !== undefined) return `frozen ${weekday(frozenOn)}`;
   const line = `cooked ${weekday(cookedOn)} · eat by ${weekday(eatBy)}`;
   return eatBy === today ? `${line} · eat today` : line;
 }

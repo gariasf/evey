@@ -21,14 +21,16 @@ test("the usage report prints one row per week, oldest first, and one column per
   store.logInput("plan set", daysBefore(13));
   store.logInput("plan set", daysBefore(14));
   store.logInput("plan set", daysBefore(1));
+  store.logInput("froze it", daysBefore(1));
+  store.logInput("finished", daysBefore(2));
   assert.equal(
     usageReport(store, fixedNow, 4),
     [
-      "week from   plan set",
-      "2026-11-08         1",
-      "2026-11-15         0",
-      "2026-11-22         2",
-      "2026-11-29         1",
+      "week from   plan set  finished  froze it  thawed",
+      "2026-11-08         1         0         0       0",
+      "2026-11-15         0         0         0       0",
+      "2026-11-22         2         0         0       0",
+      "2026-11-29         1         1         1       0",
     ].join("\n"),
   );
   store.close();
@@ -38,7 +40,11 @@ test("with no inputs logged, the usage report prints zeros", () => {
   const store = openStore(join(temporaryDirectory, "empty.sqlite"));
   assert.equal(
     usageReport(store, fixedNow, 2),
-    ["week from   plan set", "2026-11-22         0", "2026-11-29         0"].join("\n"),
+    [
+      "week from   plan set  finished  froze it  thawed",
+      "2026-11-22         0         0         0       0",
+      "2026-11-29         0         0         0       0",
+    ].join("\n"),
   );
   store.close();
 });
@@ -61,7 +67,7 @@ test("the plan command logs one plan set, which the usage command counts in this
   run("plan.ts", recipe.id);
   const lines = run("usage.ts", "--weeks", "2").trimEnd().split("\n");
   assert.deepEqual(
-    lines.slice(1).map((line) => line.split(" ").at(-1)),
+    lines.slice(1).map((line) => line.split(/ +/)[1]),
     ["0", "1"],
   );
 });
