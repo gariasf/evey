@@ -1,6 +1,7 @@
+import { dayOf } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
-import { emptySessionStart, sessionStart, stepScreen } from "./screens.ts";
-import type { Store } from "./store.ts";
+import { home, putAway, sessionStart, stepScreen } from "./screens.ts";
+import type { Opened, Store } from "./store.ts";
 
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
   const { steps, displayOrder } = recipe.source;
@@ -9,30 +10,31 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
-export function pressNext(store: Store, frameId: string) {
+export function pressNext(store: Store, frameId: string, at: Date): Opened {
   const shown = store.shownByFrame(frameId);
   if (shown === undefined) return;
   const session = store.session();
+  const planned = store.plan()?.recipe;
+  const startsPlan =
+    session === undefined && planned !== undefined && planned.id === shown.recipeId;
+  if (shown.home) return startsPlan ? { screen: "session start" } : undefined;
   if (shown.stepId === undefined) {
-    const planned = store.plan()?.recipe;
-    if (session === undefined && planned !== undefined && planned.id === shown.recipeId) {
-      store.saveSession({ recipeId: planned.id, stepsDone: [] });
-    }
+    if (startsPlan) store.saveSession({ recipeId: planned.id, stepsDone: [] });
     return;
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
   const [current, ...later] = recipe ? stepsAhead(recipe, session.stepsDone) : [];
-  if (current === undefined) {
-    store.endSession();
+  if (current !== undefined && current.id !== shown.stepId) return;
+  if (current !== undefined && later.length > 0) {
+    store.saveSession({ ...session, stepsDone: [...session.stepsDone, current.id] });
     return;
   }
-  if (current.id !== shown.stepId) return;
-  if (later.length === 0) store.endSession();
-  else store.saveSession({ ...session, stepsDone: [...session.stepsDone, current.id] });
+  const leftover = store.endSession(at);
+  return leftover && { screen: "put away", leftover };
 }
 
-export async function currentScreen(store: Store) {
+export async function currentScreen(store: Store, now: Date, opened: Opened) {
   const session = store.session();
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
@@ -44,9 +46,20 @@ export async function currentScreen(store: Store) {
     };
   }
   const plan = store.plan();
+  if (opened?.screen === "session start" && plan) {
+    return {
+      screen: await sessionStart(plan, store.ingredient),
+      refreshKind: "full",
+      shown: { recipeId: plan.recipe.id },
+    };
+  }
+  if (opened?.screen === "put away") {
+    return { screen: await putAway(opened.leftover), refreshKind: "full", shown: {} };
+  }
+  const today = dayOf(now);
   return {
-    screen: plan ? await sessionStart(plan, store.ingredient) : emptySessionStart,
+    screen: await home(plan, store.leftovers(today), today),
     refreshKind: "full",
-    shown: { recipeId: plan?.recipe.id },
+    shown: { home: true, recipeId: plan?.recipe.id },
   };
 }

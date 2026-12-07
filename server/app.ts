@@ -73,19 +73,25 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
           ),
         )
         .sort((first, second) => sequenceOf(first) - sequenceOf(second));
+      let pressSent = false;
       for (const press of presses) {
         let outcome = "ignored";
         if (sequenceOf(press) > 0) {
+          pressSent = true;
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
-            if (press[pressFields.key] === "next")
-              pressNext(store, press[pressFields.frameId] ?? "");
+            store.saveOpened(
+              press[pressFields.key] === "next"
+                ? pressNext(store, press[pressFields.frameId] ?? "", clock())
+                : undefined,
+            );
           });
           outcome = applied ? "applied" : "replayed";
         }
         const fields = loggedPressFields.map((name) => `${name}=${press[name] ?? ""}`);
         console.log(`press ${outcome} ${fields.join(" ")}`);
       }
-      const { screen, refreshKind, shown } = await currentScreen(store);
+      if (!pressSent && store.opened()?.screen === "put away") store.saveOpened(undefined);
+      const { screen, refreshKind, shown } = await currentScreen(store, clock(), store.opened());
       const frame = encodePng(await renderer.render(screen));
       const frameId = createHash("sha256").update(frame).digest("hex").slice(0, 16);
       store.recordFrame(frameId, shown);

@@ -1,4 +1,5 @@
 import { html, raw } from "hono/html";
+import { homeLine, type Leftover, weekday } from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
 import type { Plan } from "./store.ts";
 
@@ -20,26 +21,95 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 </script>`);
 }
 
-export const emptySessionStart = `<!doctype html>
+function hideOverflowingRows(boxSelector: string, rowSelector: string, moreSelector: string) {
+  return raw(`<script>
+{
+  const box = document.querySelector("${boxSelector}");
+  const rows = [...document.querySelectorAll("${rowSelector}")];
+  const more = document.querySelector("${moreSelector}");
+  for (let hidden = 1; box.scrollHeight > box.clientHeight && hidden <= rows.length; hidden++) {
+    rows[rows.length - hidden].remove();
+    more.hidden = false;
+    more.textContent = "+" + hidden + " more";
+  }
+}
+</script>`);
+}
+
+export async function home(
+  plan: Plan | undefined,
+  leftovers: Leftover[],
+  today: string,
+): Promise<string> {
+  const rows = leftovers.map(
+    (leftover) =>
+      html`<li class="leftover"><b>${leftover.dish}</b> · ${homeLine(leftover, today)}</li>`,
+  );
+  return String(
+    await html`<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <style>
-${frameStyle}
-body { padding: 48px 40px; }
-h1 { font-size: 39px; line-height: 1.15; }
-p { font-size: 24px; line-height: 1.3; margin-top: 24px; }
-p + p { margin-top: 12px; }
+${raw(frameStyle)}
+body { display: flex; flex-direction: column; }
+.plan { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
+.label { font-size: 20px; line-height: 1.3; }
+h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.multiplier { background: #000; color: #fff; padding: 0 8px; }
+.english { font-size: 24px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.leftovers { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; }
+ul { list-style: none; font-size: 24px; line-height: 1.4; }
+li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.foot { min-height: 48px; display: flex; align-items: center; justify-content: flex-end; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
 </style>
 </head>
 <body>
-<h1>No plan yet</h1>
-<p>Pick a recipe on the server:</p>
-<p><b>npm run plan</b> lists the recipes</p>
-<p><b>npm run plan -- &lt;recipe id&gt;</b> plans one</p>
+<div class="plan">
+${
+  plan
+    ? html`<div class="label">Planned</div>
+<h1>${plan.recipe.source.name.romaji}${plan.multiplier > 1 && html` <span class="multiplier">×${plan.multiplier}</span>`}</h1>
+<div class="english">${plan.recipe.source.name.english}</div>`
+    : html`<h1>Plan on the phone</h1>`
+}
+</div>
+<div class="leftovers">
+${rows.length > 0 && html`<div class="label">Leftovers</div><ul>${rows}<li class="more" hidden></li></ul>`}
+</div>
+${plan && html`<div class="foot"><b>Next: start</b></div>`}
+${rows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
 </body>
 </html>
-`;
+`,
+  );
+}
+
+export async function putAway(leftover: Leftover): Promise<string> {
+  return String(
+    await html`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+${raw(frameStyle)}
+body { padding: 48px 40px; }
+.label { font-size: 24px; line-height: 1.3; }
+h1 { font-size: 39px; line-height: 1.15; margin-top: 8px; overflow-wrap: anywhere; }
+.eat-by { font-size: 39px; line-height: 1.15; margin-top: 40px; }
+.cooked { font-size: 24px; line-height: 1.3; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div class="label">Put away</div>
+<h1>${leftover.dish}</h1>
+<p class="eat-by">Eat by <b>${weekday(leftover.eatBy)}</b></p>
+<p class="cooked">Cooked ${weekday(leftover.cookedOn)}</p>
+</body>
+</html>
+`,
+  );
+}
 
 function quantityLabel(line: IngredientLine, ingredient: Ingredient | undefined) {
   if (line.quantity === undefined) return "";
