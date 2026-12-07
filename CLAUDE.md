@@ -33,7 +33,8 @@ The owner coordinates what is worked on. Agents implement, commit, open PRs and 
 - `docs/adr/`: decisions that are hard to reverse. A change that contradicts one says so.
 - `docs/research/`: cited research notes, linked from tickets so each is read once.
 - `docs/host.md`: moving the server and its live store to the Umbrel, where it runs as the app `guillem-evey` from `gariasf/umbrel-community-app-store`.
-- `docs/terminal-over-usb.md`: reaching the terminal from a Mac over USB: port, flash backup, flashing, serial log.
+- `docs/terminal-over-usb.md`: reaching the terminal from a Mac or a Windows PC over USB: port, flash backup, flashing, serial log.
+- `docs/windows.md`: running the npm scripts from a Windows PC: Git Bash as npm's shell, line endings, Docker mounts (`--mount`, not `--volume`).
 
 If any of these conflicts with the current code, **the code is the source of truth**. Flag the drift to the owner explicitly; do not silently follow stale guidance.
 
