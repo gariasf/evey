@@ -97,6 +97,17 @@ test("a plan posted from another site is refused", async () => {
   assert.deepEqual(planned(), { recipeId: "fixture-plain-rice", multiplier: 1 });
 });
 
+test("a plan posted from the same host over the Umbrel's HTTPS is saved", async () => {
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
+  const response = await backoffice.request("http://umbrel.local:8023/plan", {
+    method: "POST",
+    headers: { Origin: "https://umbrel.local:8023" },
+    body: new URLSearchParams({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" }),
+  });
+  assert.equal(response.status, 303);
+  assert.deepEqual(planned(), { recipeId: "fixture-ginger-pork-bowl", multiplier: 2 });
+});
+
 test("the backoffice app answers 404 for /terminal", async () => {
   assert.equal((await backoffice.request("/terminal", { method: "POST" })).status, 404);
   assert.equal((await backoffice.request("/terminal")).status, 404);

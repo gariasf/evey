@@ -3,11 +3,10 @@ set -euo pipefail
 
 store_url=https://github.com/gariasf/umbrel-community-app-store
 terminal_port=8021
-backoffice_port=8022
-launch_port=8023
+backoffice_port=8023
 wifi_file="$HOME/.config/evey/wifi"
 repository_root=$(cd "$(dirname "$0")/.." && pwd)
-total_stages=9
+total_stages=8
 stage_index=0
 
 if [[ -t 1 ]]; then
@@ -41,11 +40,8 @@ confirm() {
 http_status() {
   curl --silent --output /dev/null --max-time 3 --write-out '%{http_code}' "$@" || true
 }
-launch_location() {
-  curl --silent --output /dev/null --max-time 3 --write-out '%{redirect_url}' "http://$umbrel_name:$launch_port/" || true
-}
 evey_running() {
-  [[ "$(launch_location)" == *":$backoffice_port/" ]]
+  [[ "$(http_status "http://$umbrel_name:$backoffice_port/")" == 200 ]]
 }
 
 printf '\n%s%sMove the evey server to the Umbrel%s\n' "$bold" "$blue" "$reset"
@@ -62,11 +58,6 @@ esptool_python="$(brew --prefix esptool 2>/dev/null)/libexec/bin/python"
 [[ -f data/live.sqlite ]] || stop "no data/live.sqlite in $repository_root"
 [[ -f "$wifi_file" ]] || stop "no Wi-Fi file at $wifi_file (docs/terminal-over-usb.md)"
 passed "evey checkout, live store, esptool and Wi-Fi file found"
-
-stage "Tailscale on the Umbrel"
-say "In the Umbrel's App Store, install Tailscale, open it and sign in with the account the phone uses."
-confirm "Is the Umbrel on the tailnet?" || stop "put the Umbrel on the tailnet first"
-passed "Tailscale on the Umbrel"
 
 stage "The Umbrel on the Wi-Fi"
 printf '  The Umbrel'"'"'s .local name %s[umbrel.local]%s: ' "$dim" "$reset"
@@ -117,9 +108,7 @@ if [[ "$copy_store" == yes ]]; then
   rm -r "$outgoing_directory"
 fi
 evey_running || stop "evey is not running: Settings › Troubleshoot shows its logs"
-backoffice_url=$(launch_location)
-[[ "$backoffice_url" =~ ^http://100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\. ]] ||
-  stop "the backoffice listens at $backoffice_url, not on the tailnet: is Tailscale signed in on the Umbrel?"
+backoffice_url="http://$umbrel_name:$backoffice_port/"
 passed "evey runs, its backoffice is at $backoffice_url"
 
 stage "The terminal's token"
@@ -141,11 +130,6 @@ terminal_reply=$(curl --silent --max-time 10 --request POST --output /dev/null \
   stop "POST http://$umbrel_name:$terminal_port/terminal answers '$terminal_reply'"
 passed "POST http://$umbrel_name:$terminal_port/terminal answers 200 image/png"
 
-stage "The backoffice is off the Wi-Fi"
-backoffice_lan_status=$(http_status "http://$lan_address:$backoffice_port/")
-[[ "$backoffice_lan_status" == 000 ]] || stop "the backoffice answers on the Wi-Fi with $backoffice_lan_status"
-passed "http://$lan_address:$backoffice_port/ does not answer"
-
 stage "Backup deploy key"
 say "Nothing to do yet: the nightly backup fills this stage."
 passed "skipped"
@@ -164,8 +148,8 @@ grep -q 'board: shown ' <<<"$setup_log" || stop "the terminal showed no frame"
 passed "${address_line#  board: }"
 
 stage "The phone"
-say "With Tailscale on, tap evey on the Umbrel's home screen, or open $backoffice_url on the phone."
+say "On the phone, on the home Wi-Fi, tap evey on the Umbrel's home screen or open $backoffice_url."
 confirm "Does the backoffice answer?" || stop "the phone does not reach the backoffice"
-passed "the backoffice answers over Tailscale"
+passed "the backoffice answers on the home Wi-Fi"
 
 printf '\n%s%s✓ The server runs on the Umbrel.%s\n\n' "$bold" "$green" "$reset"

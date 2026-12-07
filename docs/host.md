@@ -10,21 +10,20 @@ On the Mac, in the evey checkout:
 bash host/wizard.sh
 ```
 
-The steps on the Umbrel itself happen in its web UI, and the wizard says which. It checks from the Mac what it can reach: the terminal app on the Umbrel's `.local` name, the backoffice not answering on the Wi-Fi, and the terminal's boot finding the Umbrel over mDNS.
+The steps on the Umbrel itself happen in its web UI, and the wizard says which. It checks from the Mac what it can reach: the backoffice and the terminal app on the Umbrel's `.local` name, and the terminal's boot finding the Umbrel over mDNS.
 
 ## What it leaves behind
 
 | Where | Result |
 |---|---|
-| Umbrel apps | Tailscale, signed in with the phone's account; `guillem-evey` from the owner's community store, which needs Tailscale |
+| Umbrel apps | `guillem-evey` from the owner's community store; Tailscale, optional, to reach the backoffice away from home |
 | The router | the Umbrel's LAN address reserved, since the terminal app binds to it |
 | evey's app data | `data/live.sqlite`, copied from the Mac's `data/live.sqlite` |
 | The terminal | its server name set to the Umbrel's `.local` name, with a token minted in the evey app's terminal |
 
 ## How the app runs
 
-- **Host network.** The terminal app listens on port 8021 at the address of the interface holding the default route (`EVEY_TERMINAL_ADDRESS=default-route`), and the backoffice on 8022 at `tailscale0`'s address (`EVEY_BACKOFFICE_ADDRESS=tailscale0`). Either can also be a literal address or another interface's name.
-- **Starting before Tailscale.** After a reboot the server can start before `tailscale0` has an address. It then exits, and the app's restart policy starts it again.
-- **The launch port.** Umbrel opens an app on its manifest port, 8023, and forwards it to `127.0.0.1:8023` on every interface. The server answers there (`EVEY_LAUNCH_PORT`) with a redirect to the backoffice on the tailnet, so tapping evey on the Umbrel's home screen opens the backoffice from a phone with Tailscale on.
+- **Host network.** The terminal app listens on port 8021 at the address of the interface holding the lowest-metric default route (`EVEY_TERMINAL_ADDRESS=default-route`). An address setting can also be a literal address or an interface's name.
+- **The backoffice is the app's page.** umbrelOS opens an app on its manifest port, 8023, forwards that port on every interface to `127.0.0.1:8023`, and adds HTTPS in front. The backoffice listens there (`EVEY_BACKOFFICE_ADDRESS=127.0.0.1`, `EVEY_BACKOFFICE_PORT=8023`). It answers on the home Wi-Fi and, with the Umbrel's Tailscale app signed in, over Tailscale. It has no login, so anyone on the Wi-Fi can reach it.
 - **A new release** is a new `version` and image digest in the store's `docker-compose.yml`. The Umbrel shows it as an update, installed with Update.
-- **Ports 8021 and 8022** are also the manifest ports of two other App Store apps. Installing either beside evey would clash.
+- **Port 8021** is also the manifest port of another App Store app. Installing it beside evey would clash.
