@@ -15,6 +15,7 @@
     "token": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/token.ts",
     "plan": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/plan.ts",
     "usage": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/usage.ts",
+    "grid-sizes": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/grid-sizes.ts",
     "import:jbk": "npm run --silent image && import_jbk() { docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --mount type=bind,source=\"$(cd \"$1\" && pwd)\",target=/jbk,readonly --env EVEY_LIVE_STORE_PATH evey node server/import-jbk.ts /jbk; }; import_jbk"
   },
   "dependencies": {

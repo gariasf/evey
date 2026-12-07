@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { gridSizesReport } from "./grid-sizes.ts";
+import { createRenderer } from "./renderer.ts";
+import { openLiveOrFixtureStore } from "./store.ts";
+
+const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-grid-sizes-"));
+const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
+const renderer = createRenderer();
+after(async () => {
+  await renderer.close();
+  store.close();
+  rmSync(temporaryDirectory, { recursive: true });
+});
+
+test("the grid sizes report prints each recipe's id and session start grid size, then how many fit at 3.1 mm or larger", async () => {
+  const [count, ...rows] = (await gridSizesReport(store, renderer)).split("\n").reverse();
+  const sizePxById = Object.fromEntries(
+    rows.map((row) => {
+      const [, id, sizePx] = row.match(/^(\S+) +(\d+) px +\d\.\d mm$/) ?? [];
+      assert.ok(id, `"${row}" is a recipe id and a size`);
+      return [id, Number(sizePx)];
+    }),
+  );
+  assert.deepEqual(Object.keys(sizePxById).sort(), [
+    "fixture-chicken-cabbage-pancake",
+    "fixture-chicken-vegetable-curry",
+    "fixture-ginger-pork-bowl",
+    "fixture-plain-rice",
+  ]);
+  assert.ok(sizePxById["fixture-chicken-vegetable-curry"] < 15, "the curry opens on its list");
+  assert.ok(sizePxById["fixture-plain-rice"] >= 15, "the rice opens on its grid");
+  assert.equal(count, "3 of 4 fit at 3.1 mm (15 px) or larger");
+});

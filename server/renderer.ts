@@ -3,7 +3,7 @@ import puppeteer, { type Page } from "puppeteer-core";
 
 export type Bitmap = { width: number; height: number; bits: Uint8Array };
 export type Rectangle = { x: number; y: number; width: number; height: number };
-export type Frame = Bitmap & { stops: Rectangle[] };
+export type Frame = Bitmap & { stops: Rectangle[]; dataset: Record<string, string | undefined> };
 export type Renderer = { render(screen: string): Promise<Frame>; close(): Promise<void> };
 
 const frameWidthPixels = 800;
@@ -45,8 +45,8 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
       page ??= await launch();
       try {
         await page.setContent(screen, { timeout: frameTimeoutMs });
-        const { unfitMessage, stops } = await page.evaluate(() => ({
-          unfitMessage: document.documentElement.dataset.unfit,
+        const { dataset, stops } = await page.evaluate(() => ({
+          dataset: { ...document.documentElement.dataset },
           stops: [...document.querySelectorAll("[data-stop]")].map((element) => {
             const { left, top, right, bottom } = element.getBoundingClientRect();
             const x = Math.round(left);
@@ -56,7 +56,7 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
         }));
         const image = await page.screenshot();
         framesRendered++;
-        return { image, unfitMessage, stops };
+        return { image, dataset, stops };
       } catch (error) {
         if (attempt === 2) throw error;
         await discard();
@@ -67,9 +67,9 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
   return {
     render(screen) {
       const frame = queue.then(async () => {
-        const { image, unfitMessage, stops } = await screenshot(screen);
-        if (unfitMessage !== undefined) throw new Error(unfitMessage);
-        return { ...toBitmap(image), stops };
+        const { image, dataset, stops } = await screenshot(screen);
+        if (dataset.unfit !== undefined) throw new Error(dataset.unfit);
+        return { ...toBitmap(image), stops, dataset };
       });
       queue = frame.catch(() => {});
       return frame;
