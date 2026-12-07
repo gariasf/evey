@@ -1,13 +1,14 @@
 # Talking to the terminal over USB
 
-How a Mac reaches the reTerminal E1001 through its USB-C port: find the port, read the chip, back up and restore the flash, flash a sketch, and read its serial log. Use it for bring-up and whenever firmware is flashed by hand.
+How a Mac or a Windows PC reaches the reTerminal E1001 through its USB-C port: find the port, read the chip, back up and restore the flash, flash a sketch, and read its serial log. Use it for bring-up and whenever firmware is flashed by hand.
 
-Every command here was run against the real board on 2026-12-02, and the firmware setup on 2026-12-04, except where marked untested. evey's own firmware, in `firmware/`, is built with the same arduino-cli and core (ADR 0010).
+Every command here was run against the real board on 2026-12-02, the firmware setup on 2026-12-04, and the Windows commands on Windows 11 on 2026-12-07, except where marked untested. Each section gives the Mac's commands; a Windows note follows where they differ. Running the npm scripts on Windows is in `docs/windows.md`. evey's own firmware, in `firmware/`, is built with the same arduino-cli and core (ADR 0010).
 
 ## What is on the other end
 
 - **A USB-to-serial bridge, not native USB.** The USB-C port goes to a WCH CH340 (USB ID `1a86:7523`) wired to the ESP32-S3's UART0. esptool resets the chip into its bootloader through the bridge's RTS and DTR lines.
-- **No driver to install.** macOS 27 binds its own CH340 driver (`com.apple.DriverKit-AppleUSBCHCOM`) and serves the board as `/dev/cu.usbserial-<n>`. Seeed's [getting started](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) page asks for WCH's driver; it is not needed.
+- **No driver to install on the Mac.** macOS 27 binds its own CH340 driver (`com.apple.DriverKit-AppleUSBCHCOM`) and serves the board as `/dev/cu.usbserial-<n>`. Seeed's [getting started](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) page asks for WCH's driver; it is not needed.
+- **Windows needs WCH's driver.** Windows 11 found none for the CH340 by itself: Device Manager shows the board under Other devices as `USB Serial`, with an error. Install `CH341SER.EXE` from [WCH's download page](https://www.wch-ic.com/downloads/CH341SER_EXE.html) and replug; the board then shows under Ports as `USB-SERIAL CH340 (COM<n>)`. Driver 4.0.2026.2 was tested.
 - **The chip.** ESP32-S3 revision v0.2, 8 MB embedded PSRAM, 32 MB flash.
 - **The factory flash.** Seeed's partition table fills it up to `0x1E90000`:
 
@@ -23,7 +24,7 @@ Every command here was run against the real board on 2026-12-02, and the firmwar
 ## Before plugging in
 
 1. Slide the power switch on the back to ON.
-2. Use a USB-C data cable, straight into the Mac, not through a hub. A charge-only cable shows no device at all.
+2. Use a USB-C data cable, straight into the computer, not through a hub. A charge-only cable shows no device at all.
 3. Press the green key (right) to wake the board. Seeed: "It is not possible to flash the firmware properly when the device is in the shutdown or sleep state" ([getting started](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/)).
 
 ## Tools, once
@@ -44,6 +45,18 @@ git -C "$library_directory" checkout b8436b2
 - **Core 3.3.13, not 4.0.0:** Seeed_GFX2 at `b8436b2` does not compile on 4.0.0 (`invalid conversion from 'int8_t' {aka 'signed char'} to 'gpio_num_t'` in `Bus_ESP32RGB.cpp`).
 - Tested with esptool 5.7.0 and arduino-cli 1.6.0.
 
+On Windows, install the two tools with winget and pip, then run the `arduino-cli` and `git` lines above in Git Bash:
+
+```sh
+winget install --id ArduinoSA.CLI --version 1.6.0 --exact
+python -m venv ~/esptool
+~/esptool/Scripts/python -m pip install esptool==5.7.0
+```
+
+- winget puts `arduino-cli` in `C:\Program Files\Arduino CLI`, on the PATH of shells opened afterwards.
+- **esptool gets its own virtual environment**, as Homebrew gives it one on the Mac. It brings pyserial, which `firmware/drive.py` uses. `python -I`, which the scripts below use, ignores packages installed with `pip install --user`, so an esptool installed that way leaves `drive.py` with `No module named 'serial'`.
+- **Add `-X utf8`** wherever the commands below run Python on Windows. Python 3.14 and earlier otherwise write piped or redirected output in cp1252, and the replacement character that the boot's garbage decodes to stops the script with `UnicodeEncodeError`.
+
 ## Find the port
 
 ```sh
@@ -52,6 +65,8 @@ ls /dev/cu.usbserial-*
 
 The commands below use `/dev/cu.usbserial-10`; the number depends on the Mac's USB port.
 
+On Windows, the port is `COM<n>`; `~/esptool/Scripts/python -m serial.tools.list_ports -v` names it `USB-SERIAL CH340 (COM<n>)`, with `VID:PID=1A86:7523`. The Windows commands below use `COM3`.
+
 ## Read the chip
 
 ```sh
@@ -59,6 +74,8 @@ esptool --port /dev/cu.usbserial-10 flash-id
 ```
 
 Expect `ESP32-S3`, `Embedded PSRAM 8MB` and `Detected flash size: 32MB`.
+
+On Windows: `~/esptool/Scripts/esptool --port COM3 flash-id`.
 
 ## Back up the flash
 
@@ -88,7 +105,7 @@ if [ "$(ls "$chunk_directory" | wc -l)" -eq 32 ]; then
 fi
 ```
 
-It prints a line per chunk, and the image and its hash only once all 32 chunks are read. A run that stops part way resumes where it left off. At 460800 a chunk takes about 27 s; at 115200, 94 s.
+It prints a line per chunk, and the image and its hash only once all 32 chunks are read. On Windows, untested: run it in Git Bash with `esptool` as `~/esptool/Scripts/esptool` and `shasum -a 256` as `sha256sum`. A run that stops part way resumes where it left off. At 460800 a chunk takes about 27 s; at 115200, 94 s.
 
 ## Restore the flash
 
@@ -110,6 +127,7 @@ arduino-cli compile --upload -p /dev/cu.usbserial-10 \
 - **The board is XIAO_ESP32S3 with OPI PSRAM**, as Seeed's [Arduino page](https://wiki.seeedstudio.com/reterminal_e10xx_with_arduino/) says. Its only flash size is 8 MB, so a sketch sees 8 of the 32 MB.
 - **`CDCOnBoot=cdc` sends `Serial` to the USB-C port.** The option's ids read backwards: `cdc` is labelled Disabled, which puts `Serial` on UART0, where the CH340 is. The default, Enabled, puts it on the chip's native USB, which nothing is wired to, and the log stays silent.
 - **esptool checks what it wrote:** each region ends with `Hash of data verified.`
+- **On Windows**, untested: the same command with `-p COM3` and `UploadSpeed=512000`; the core offers 460800 only on Linux and macOS (see the next section).
 - **The bring-up sketch** (keys, buzzer, partial refresh timings) is `prototype/bringup` on branch `prototype/21-key-press-to-frame`.
 
 ## Flash and set up evey's firmware
@@ -129,7 +147,19 @@ npm run firmware -- --upload -p /dev/cu.usbserial-10
 - **Other commands:** `drive.py <port> reset` resets the board and prints its boot; `drive.py <port> status` prints the board's state without secrets; any other line is sent to the board as typed.
 - **Latency:** `drive.py <port> latency <presses> [pause_s]` sends `press next` that many times, `pause_s` apart (1 s by default), prints each press's timing line, then `latency … median_visible_ms=…`. `press next` acts exactly like the green key, Next. A timing line's times are ms from the key edge; `visible_ms` is when the new frame shows. A Next sent while one is unanswered logs `press_ignored`.
 - **Wi-Fi loss:** the board retries 1 s after Wi-Fi drops, for any reason, and doubles the wait after each failed attempt up to 30 s. An attempt that hasn't connected after 15 s counts as failed (`ATTEMPT_TIMEOUT`). Each retry logs `wifi_retry in_ms=… reason=…`. A request fails after 1 s without a connection or 3 s without a reply, and keys keep working meanwhile.
-- **Reconnect:** `drive.py <port> reconnect` times a router power-cycle. While it runs, the board's server name is `evey.local`, and the driver answers mDNS for that name with the Mac's current address, for a Mac that sets `NoMulticastAdvertisements`. It shows one frame, then says "Unplug now" aloud and in its output. After the router stops answering it presses Next every 2 s, and says "Plug it back in now" 20 s later. It ends at the first frame after a failed press or after the router answers again, and prints `reconnect last_reply_to_frame_s=… router_back_to_frame_s=… presses=… failed=… retries_ms=… host_address_before=… after=… changed=yes|no`. `changed=no` means the Mac kept its address, so the run didn't show a lookup of a new one. On the way out it sets the server name back to the Mac's address.
+- **Reconnect:** `drive.py <port> reconnect` times a router power-cycle. It runs on the Mac only: it asks `ipconfig getifaddr` and `route` for addresses and speaks with `say`. While it runs, the board's server name is `evey.local`, and the driver answers mDNS for that name with the Mac's current address, for a Mac that sets `NoMulticastAdvertisements`. It shows one frame, then says "Unplug now" aloud and in its output. After the router stops answering it presses Next every 2 s, and says "Plug it back in now" 20 s later. It ends at the first frame after a failed press or after the router answers again, and prints `reconnect last_reply_to_frame_s=… router_back_to_frame_s=… presses=… failed=… retries_ms=… host_address_before=… after=… changed=yes|no`. `changed=no` means the Mac kept its address, so the run didn't show a lookup of a new one. On the way out it sets the server name back to the Mac's address.
+
+On Windows, in Git Bash. Untested on Windows: the upload, at 512000 baud, `setup`, `latency` and sending other lines. Tested: the compile, `status` and `reset`.
+
+```sh
+arduino-cli compile --upload -p COM3 \
+  --fqbn esp32:esp32:XIAO_ESP32S3:PSRAM=opi,CDCOnBoot=cdc,UploadSpeed=512000 firmware
+~/esptool/Scripts/python -I -X utf8 firmware/drive.py COM3 setup ~/.config/evey/wifi <server-address> "$(npm run --silent token)"
+```
+
+- **Not `npm run firmware`.** Its board names `UploadSpeed=460800`, which the ESP32 core offers only on Linux and macOS, so on Windows it stops with `invalid value '460800' for option 'UploadSpeed'`. Windows offers 115200, 230400, 256000, 512000 and 921600. Verify compiles the firmware in Linux, so this touches only an upload from Windows. The first compile on Windows took 6.5 minutes.
+- **Pass the token** as the fifth argument. `drive.py` mints one by running `npm` without a shell, and Windows finds no `npm` that way.
+- **The server's address** for a server on the PC is in `docs/windows.md`.
 
 ## Read the serial log
 
@@ -140,6 +170,7 @@ arduino-cli monitor -p /dev/cu.usbserial-10 --config baudrate=115200,dtr=off,rts
 - **DTR and RTS off.** The monitor holds both on by default, and that keeps the chip in reset: one line of garbage, then nothing.
 - The log starts with whatever the sketch prints next. The bring-up sketch prints a line per key press: `key=3 count=1 partial_ms=1306 key_to_frame_ms=1455 ok=1`.
 - Quit with Ctrl-C.
+- **On Windows**, the same command with `-p COM3` holds the port while it runs; a line printing there is untested. Windows lets one program at a time open a COM port, so quit the monitor before running esptool or `drive.py`.
 
 ## Read the boot log
 
@@ -165,11 +196,16 @@ EOF
 
 It prints the ROM's boot lines (`ESP-ROM:esp32s3-20210327`, `rst:0x1 (POWERON)`) and then the sketch's first output.
 
+On Windows, run it with `~/esptool/Scripts/python -I -X utf8 - COM3`.
+
 ## When it goes wrong
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | No `/dev/cu.usbserial-*` | Charge-only cable, a hub, or the switch off | Data cable straight into the Mac; switch ON |
+| Windows: no COM port, and no `USB Serial` under Other devices | Charge-only cable, a hub, or the switch off | Data cable straight into the PC; switch ON |
+| Windows: `USB Serial` with an error under Other devices | No CH340 driver | Install WCH's `CH341SER.EXE` and replug |
+| Windows: `could not open port 'COM3': PermissionError(13, 'Access is denied.'` | Another program holds the port | Quit the monitor or other serial program |
 | `Invalid head of packet` | Serial errors at high baud | Lower `--baud`; read in chunks as above |
 | esptool cannot connect | Board asleep | Press the green key and retry |
 | Monitor shows garbage, then nothing | DTR and RTS on hold the chip in reset | `--config baudrate=115200,dtr=off,rts=off` |
