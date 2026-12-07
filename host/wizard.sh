@@ -50,7 +50,7 @@ say "and stops on the first failure."
 
 stage "This Mac"
 cd "$repository_root"
-for tool in curl sqlite3 dscacheutil brew; do
+for tool in curl git sqlite3 dscacheutil brew; do
   command -v "$tool" >/dev/null || stop "the wizard needs $tool"
 done
 esptool_python="$(brew --prefix esptool 2>/dev/null)/libexec/bin/python"
@@ -131,8 +131,25 @@ terminal_reply=$(curl --silent --max-time 10 --request POST --output /dev/null \
 passed "POST http://$umbrel_name:$terminal_port/terminal answers 200 image/png"
 
 stage "Backup deploy key"
-say "Nothing to do yet: the nightly backup fills this stage."
-passed "skipped"
+printf '  The private backup repo, as owner/name: '
+read -r backup_repository
+[[ "$backup_repository" == */* ]] || stop "give the repo as owner/name"
+backup_url="git@github.com:$backup_repository.git"
+if [[ -n "$(git ls-remote "$backup_url" main 2>/dev/null)" ]]; then
+  passed "$backup_repository already holds a dump"
+else
+  say "Create $backup_repository on GitHub as an empty private repo, with no README."
+  say "In the evey app's terminal on the Umbrel, run:"
+  command_line "node server/backup.ts setup $backup_url"
+  say "It prints a public key. Add it to $backup_repository under Settings › Deploy keys,"
+  say "with Allow write access ticked. Then push the first dump from the same terminal:"
+  command_line "node server/backup.ts"
+  say "It prints 'backup pushed'. From then on the server pushes each night."
+  pause
+  [[ -n "$(git ls-remote "$backup_url" main 2>/dev/null)" ]] ||
+    stop "$backup_repository has no main branch yet: the server's terminal shows why"
+  passed "$backup_repository holds the first dump"
+fi
 
 stage "Set up the terminal against the Umbrel"
 say "Plug the terminal into the Mac."

@@ -19,6 +19,7 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 | Umbrel apps | `guillem-evey` from the owner's community store; Tailscale, optional, to reach the backoffice away from home |
 | The router | the Umbrel's LAN address reserved, since the terminal app binds to it |
 | evey's app data | `data/live.sqlite`, copied from the Mac's `data/live.sqlite` |
+| The owner's private backup repo | a deploy key with write access, whose private half is evey's `data/backup-key`; the server pushes the store's dump to it each night at 03:00 in the container's time zone, and the backoffice warns once the last push is 3 days old |
 | The terminal | its server name set to the Umbrel's `.local` name, with a token minted in the evey app's terminal |
 
 ## How the app runs
