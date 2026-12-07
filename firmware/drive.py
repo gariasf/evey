@@ -82,9 +82,9 @@ def reset():
     return lines
 
 
-def setup(wifi_path, server_name):
+def setup(wifi_path, server_name, token=None):
     ssid, password = Path(wifi_path).expanduser().read_text().splitlines()[:2]
-    token = subprocess.run(
+    token = token or subprocess.run(
         ["npm", "run", "--silent", "token"], cwd=repository_root, capture_output=True, text=True, check=True
     ).stdout.split()[-1]
     ask(f"wifi {ssid}\t{password}", "wifi_up", "wifi_up")
@@ -254,7 +254,7 @@ def time_outage(gateway, address_before):
 wait_out_reset()
 command = sys.argv[2]
 if command == "setup":
-    setup(sys.argv[3], sys.argv[4])
+    setup(*sys.argv[3:6])
 elif command == "reset":
     reset()
 elif command == "latency":

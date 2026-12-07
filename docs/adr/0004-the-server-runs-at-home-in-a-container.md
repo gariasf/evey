@@ -1,6 +1,6 @@
 # The server runs at home, in a container
 
-evey's server runs on an always-on machine the owner already has at home, as one Linux container with a persistent data volume. The phone reaches the backoffice away from home only over Tailscale, and the server is never exposed to the public internet. The owner decided this on 2026-11-20 in [Where the server runs](https://github.com/gariasf/evey/issues/14). The machine is not named here ([ADR 0001](0001-the-repo-is-public-recipe-content-stays-out.md)).
+evey's server runs on an always-on machine the owner already has at home, as one Linux container with a persistent data volume. The phone reaches the backoffice away from home only over Tailscale, and the server is never exposed to the public internet. The owner decided this on 2026-11-20 in [Where the server runs](https://github.com/gariasf/evey/issues/14). The machine is the owner's Umbrel, running umbrelOS, named here since the owner chose how the server runs on it on 2026-12-07 ([#94](https://github.com/gariasf/evey/issues/94)); its model and the home network stay out ([ADR 0001](0001-the-repo-is-public-recipe-content-stays-out.md)).
 
 A home server keeps the terminal working when the internet is down, because the terminal and the server share the home network. It has no monthly fee, and the corpus and the owner's data stay off third-party disks. Latency does not separate the options: the panel's partial refresh (435 ms on the reTerminal E1001, [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md)) outweighs a home network or a nearby cloud host.
 
@@ -15,7 +15,7 @@ A home server keeps the terminal working when the internet is down, because the 
 ## Decisions
 
 - **The host contract is one Linux container**, arm64 or x86-64, with a persistent data volume. The server stack is free to choose anything that builds into such a container. Moving to another machine means copying the volume.
-- **The host has at least 2 GB of RAM** and runs the container all the time. It restarts the container by itself after a reboot or a power cut, and takes unattended OS security updates.
+- **The host has at least 2 GB of RAM** and runs the container all the time. It restarts the container by itself after a reboot or a power cut, and gets OS security fixes. umbrelOS has no unattended updates: its fixes come as signed OS releases the owner installs from the Umbrel's settings ([umbrelOS host](../research/umbrelos-host.md), 2026-12-07).
 - **Away from home, the backoffice is reached over Tailscale only.** Tailscale is set up once on the host and the phone and stays on in the background, so there is nothing to toggle.
 - **On the home network, the terminal talks to the server directly**, not over Tailscale.
 - **The backoffice listens on the tailnet only, and the terminal's endpoint on the home network only.** The phone keeps Tailscale on at home too, so the backoffice needs no login, and a guest on the Wi-Fi reaches neither plans nor leftovers ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06).
