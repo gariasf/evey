@@ -133,11 +133,13 @@ export function createApp(
     .use("/plan", sameHostOnly)
     .use("/leftovers/*", sameHostOnly)
     .use("/defaults", sameHostOnly)
+    .use("/session/end", sameHostOnly)
     .get("/", (context) =>
       context.html(
         recipeList(
           store.recipes(),
           store.plan(),
+          store.session(clock()) !== undefined,
           context.req.query("filter") ?? "",
           lastBackup(),
           clock(),
@@ -201,6 +203,10 @@ export function createApp(
       }
       store.setDefaults(defaults, clock());
       return context.redirect("/leftovers", 303);
+    })
+    .post("/session/end", (context) => {
+      store.endSessionFromPhone(clock());
+      return context.redirect("/", 303);
     });
   return { terminal, backoffice };
 }

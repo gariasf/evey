@@ -4,6 +4,8 @@ import { roundCount } from "./scaling.ts";
 import { home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
 import type { Opened, Shown, Store } from "./store.ts";
 
+const minuteMs = 60 * 1000;
+
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
   const { steps, displayOrder } = recipe.source;
   return displayOrder.flatMap((id) =>
@@ -27,13 +29,14 @@ export function pressNext(
     if (press && shown.leftoverId !== undefined) store.pressLeftover(shown.leftoverId, press, at);
     return;
   }
-  const session = store.session();
+  const session = store.session(at);
   const planned = store.plan()?.recipe;
   const startsPlan =
     session === undefined && planned !== undefined && planned.id === shown.recipeId;
   if (shown.home) return startsPlan ? { screen: "session start" } : undefined;
   if (shown.stepId === undefined) {
-    if (startsPlan) store.saveSession({ recipeId: planned.id, stepsDone: [], roundsDone: 0 });
+    if (startsPlan)
+      store.saveSession({ recipeId: planned.id, stepsDone: [], roundsDone: 0, idleFrom: at });
     return;
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
@@ -42,8 +45,10 @@ export function pressNext(
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
     const multiplier = store.plan()?.multiplier ?? 1;
+    const timerMs = current.timer?.attention === "walk-away" ? current.timer.minutes * minuteMs : 0;
+    const idleFrom = new Date(Math.max(session.idleFrom.getTime(), at.getTime() + timerMs));
     if (session.roundsDone + 1 < roundCount(current, multiplier)) {
-      store.saveSession({ ...session, roundsDone: session.roundsDone + 1 });
+      store.saveSession({ ...session, roundsDone: session.roundsDone + 1, idleFrom });
       return;
     }
     if (later.length > 0) {
@@ -51,6 +56,7 @@ export function pressNext(
         ...session,
         stepsDone: [...session.stepsDone, current.id],
         roundsDone: 0,
+        idleFrom,
       });
       return;
     }
@@ -64,7 +70,7 @@ export async function currentScreen(
   now: Date,
   opened: Opened,
 ): Promise<{ screen: string; refreshKind: string; shown: Shown }> {
-  const session = store.session();
+  const session = store.session(now);
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
     const ahead = stepsAhead(recipe, session.stepsDone);

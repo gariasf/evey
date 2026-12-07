@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -76,16 +77,14 @@ async function openSessionStart(token: Record<string, string>) {
 }
 
 function freshTerminal(clock: Clock = fixedClock) {
-  const freshStore = openLiveOrFixtureStore(
-    undefined,
-    join(temporaryDirectory, `fresh-${freshStores.length}.sqlite`),
-  );
+  const storePath = join(temporaryDirectory, `fresh-${freshStores.length}.sqlite`);
+  const freshStore = openLiveOrFixtureStore(undefined, storePath);
   freshStores.push(freshStore);
   const apps = createApp(renderer, freshStore, clock);
   const token = withToken(freshStore.mintToken());
   const post = (body?: string, headers: Record<string, string> = {}) =>
     apps.terminal.request("/terminal", { method: "POST", headers: { ...token, ...headers }, body });
-  return { store: freshStore, post, backoffice: apps.backoffice };
+  return { store: freshStore, storePath, post, backoffice: apps.backoffice };
 }
 
 function difference(expected: Buffer, actual: Buffer): Bitmap {
@@ -180,6 +179,149 @@ test("put away gives way to home, which lists the leftover until the day after i
   assert.equal(terminal.store.endedLeftovers()[0]?.ended?.reason, "aged out");
 });
 
+const hourMs = 60 * 60 * 1000;
+
+test("a session with no press for 12 h ages out: the next frame is home, listing its leftover as cooked on the day of the last press", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  now = new Date(fixedNow.getTime() + 12 * hourMs - 60_000);
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-1",
+    await frameOf(await terminal.post()),
+  );
+  now = new Date(fixedNow.getTime() + 12 * hourMs);
+  assertMatchesGolden("home-leftover", await frameOf(await terminal.post()));
+});
+
+test("a running walk-away timer keeps the session open past 12 h; it ages out 12 h after the timer ends", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const rice = terminal.store.recipe("fixture-plain-rice");
+  assert.ok(rice);
+  const overnight = {
+    ...rice,
+    id: "fixture-overnight-rice",
+    source: {
+      ...rice.source,
+      steps: rice.source.steps.map((step) =>
+        step.id === "cook"
+          ? { ...step, timer: { minutes: 13 * 60, attention: "walk-away" as const } }
+          : step,
+      ),
+    },
+  };
+  assert.deepEqual(terminal.store.importRecipe(overnight), []);
+  assert.equal(terminal.store.setPlan(overnight.id, fixedNow), true);
+  let response = await terminal.post();
+  for (let pressCount = 0; pressCount < 4; pressCount++) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  const cookStepShown = terminal.store.shownByFrame(
+    response.headers.get(terminalHeaders.frameId) ?? "",
+  );
+  assert.equal(cookStepShown?.stepId, "cook");
+  await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  const refreshKindAfter = async (elapsedMs: number) => {
+    now = new Date(fixedNow.getTime() + elapsedMs);
+    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+  };
+  assert.equal(await refreshKindAfter(12 * hourMs + 60_000), "partial", "timer still running");
+  assert.equal(await refreshKindAfter(25 * hourMs - 60_000), "partial", "timer ended 11 h 59 ago");
+  assert.equal(await refreshKindAfter(25 * hourMs), "full");
+  assert.deepEqual(
+    terminal.store.leftovers("2026-12-07").map(({ recipeId, cookedOn }) => [recipeId, cookedOn]),
+    [[overnight.id, "2026-12-07"]],
+  );
+});
+
+async function openFirstStep(terminal: ReturnType<typeof freshTerminal>, recipeId: string) {
+  assert.equal(terminal.store.setPlan(recipeId, fixedNow), true);
+  const sessionStart = await terminal.post(
+    nextPress((await terminal.post()).headers.get(terminalHeaders.frameId)),
+  );
+  return terminal.post(nextPress(sessionStart.headers.get(terminalHeaders.frameId)));
+}
+
+test("End session on the plan page makes the leftover and logs it; the terminal's next frame is home", async () => {
+  const terminal = freshTerminal();
+  const planPage = async () => (await terminal.backoffice.request("/")).text();
+  const endSession = (origin: string) =>
+    terminal.backoffice.request("/session/end", { method: "POST", headers: { Origin: origin } });
+  assert.equal(terminal.store.setPlan("fixture-chicken-vegetable-curry", fixedNow), true);
+  assert.ok(!(await planPage()).includes("End session"), "no button before the session starts");
+  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  assert.ok((await planPage()).includes("End session"));
+  assert.equal((await endSession("https://elsewhere.example")).status, 403);
+  const response = await endSession("http://localhost");
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/");
+  assert.ok(!(await planPage()).includes("End session"));
+  assertMatchesGolden("home-leftover", await frameOf(await terminal.post()));
+  await endSession("http://localhost");
+  assert.equal(terminal.store.leftovers("2026-12-06").length, 1);
+  assert.deepEqual(
+    terminal.store.inputsSince(new Date(0)).map(({ kind }) => kind),
+    ["plan set", "plan set", "session ended from the phone"],
+  );
+});
+
+test("a new plan posted mid-session ends the session and makes no leftover", async () => {
+  const terminal = freshTerminal();
+  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  const response = await terminal.backoffice.request("/plan", {
+    method: "POST",
+    headers: { Origin: "http://localhost" },
+    body: new URLSearchParams({ recipe: "fixture-plain-rice", multiplier: "1" }),
+  });
+  assert.equal(response.status, 303);
+  assertMatchesGolden("home-fixture-plain-rice", await frameOf(await terminal.post()));
+  assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
+});
+
+test("a session saved before sessions carried an idle time ages out 12 h after it is first read", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  execFileSync("sqlite3", [terminal.storePath, "UPDATE session SET idle_from = NULL"]);
+  const refreshKindAfter = async (elapsedMs: number) => {
+    now = new Date(fixedNow.getTime() + elapsedMs);
+    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+  };
+  assert.equal(await refreshKindAfter(13 * hourMs), "partial", "first read");
+  assert.equal(await refreshKindAfter(25 * hourMs - 60_000), "partial");
+  assert.equal(await refreshKindAfter(25 * hourMs), "full");
+  assert.deepEqual(
+    terminal.store.leftovers("2026-12-07").map(({ cookedOn }) => cookedOn),
+    ["2026-12-07"],
+  );
+});
+
+test("a new plan or End session arriving 12 h after the last press finds the session aged out, its leftover dated to that press", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const postFromPhone = (path: string, fields: Record<string, string> = {}) =>
+    terminal.backoffice.request(path, {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams(fields),
+    });
+  const leftoversOn = (today: string) =>
+    terminal.store.leftovers(today).map(({ recipeId, cookedOn }) => [recipeId, cookedOn]);
+  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  now = new Date(fixedNow.getTime() + 12 * hourMs);
+  await postFromPhone("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
+  assert.deepEqual(leftoversOn("2026-12-07"), [["fixture-chicken-vegetable-curry", "2026-12-06"]]);
+  assert.equal(terminal.store.plan()?.recipe.id, "fixture-plain-rice");
+  await openFirstStep(terminal, "fixture-plain-rice");
+  now = new Date(fixedNow.getTime() + 36 * hourMs);
+  await postFromPhone("/session/end");
+  assert.deepEqual(leftoversOn("2026-12-08"), [
+    ["fixture-plain-rice", "2026-12-07"],
+    ["fixture-chicken-vegetable-curry", "2026-12-06"],
+  ]);
+});
+
 test("a replayed Next on home or on the last step gets session start or put away back", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
@@ -204,7 +346,12 @@ test("a wake keeps session start on screen, and put away gives way to home", asy
   const home = await terminal.post();
   await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(await terminal.post()));
-  terminal.store.saveSession({ recipeId: "fixture-plain-rice", stepsDone: [], roundsDone: 0 });
+  terminal.store.saveSession({
+    recipeId: "fixture-plain-rice",
+    stepsDone: [],
+    roundsDone: 0,
+    idleFrom: fixedNow,
+  });
   terminal.store.saveOpened({
     screen: "put away",
     leftover: terminal.store.endSession(fixedNow) ?? assert.fail("no leftover"),
@@ -218,7 +365,7 @@ test("home lists the leftovers soonest eat-by first under the plan, and +N more 
   for (let count = 0; count < 12; count++) {
     const recipeId = recipeIds[count % recipeIds.length];
     assert.equal(terminal.store.setPlan(recipeId, fixedNow), true);
-    terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0 });
+    terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
     terminal.store.endSession(fixedNow);
   }
   assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow, 2), true);
@@ -445,7 +592,7 @@ test("a step that overflows at the smallest type fails the frame with its recipe
 
 function cookedOnSunday(terminal: ReturnType<typeof freshTerminal>, recipeId: string) {
   assert.equal(terminal.store.setPlan(recipeId, fixedNow), true);
-  terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0 });
+  terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
   return terminal.store.endSession(fixedNow) ?? assert.fail("no leftover");
 }
 
