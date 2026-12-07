@@ -16,9 +16,9 @@ A home server keeps the terminal working when the internet is down, because the 
 
 - **The host contract is one Linux container**, arm64 or x86-64, with a persistent data volume. The server stack is free to choose anything that builds into such a container. Moving to another machine means copying the volume.
 - **The host has at least 2 GB of RAM** and runs the container all the time. It restarts the container by itself after a reboot or a power cut, and gets OS security fixes. umbrelOS has no unattended updates: its fixes come as signed OS releases the owner installs from the Umbrel's settings ([umbrelOS host](../research/umbrelos-host.md), 2026-12-07).
-- **Away from home, the backoffice is reached over Tailscale only.** Tailscale is set up once on the host and the phone and stays on in the background, so there is nothing to toggle.
+- **Away from home, the backoffice is reached over Tailscale only**, until the owner decides how it is reached from the internet ([#128](https://github.com/gariasf/evey/issues/128), 2026-12-07).
 - **On the home network, the terminal talks to the server directly**, not over Tailscale.
-- **The backoffice listens on the tailnet only, and the terminal's endpoint on the home network only.** The phone keeps Tailscale on at home too, so the backoffice needs no login, and a guest on the Wi-Fi reaches neither plans nor leftovers ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06).
+- **The backoffice answers on the home network, and the terminal's endpoint on the home network only.** Amended 2026-12-07 ([#128](https://github.com/gariasf/evey/issues/128)): the owner won't keep Tailscale on, or require it on every device that opens the backoffice. Until public access brings a login, anyone on the Wi-Fi can reach the backoffice. This replaces the M1 charting rule that kept the backoffice to the tailnet so that a guest on the Wi-Fi reached neither plans nor leftovers ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06).
 - **No hardware is bought for the server.** A machine that meets the contract already exists.
 
 ## Consequences

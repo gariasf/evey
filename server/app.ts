@@ -103,7 +103,12 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
       });
     });
   const backoffice = new Hono()
-    .use("/plan", csrf())
+    .use(
+      "/plan",
+      csrf({
+        origin: (origin, context) => URL.parse(origin)?.host === new URL(context.req.url).host,
+      }),
+    )
     .get("/", (context) =>
       context.html(recipeList(store.recipes(), store.plan(), context.req.query("filter") ?? "")),
     )
