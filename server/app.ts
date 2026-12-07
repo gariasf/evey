@@ -51,7 +51,12 @@ function sequenceOf(press: Record<string, string>) {
 
 type TerminalEnv = { Variables: { token: string } };
 
-export function createApp(renderer: Renderer, store: Store, clock: Clock) {
+export function createApp(
+  renderer: Renderer,
+  store: Store,
+  clock: Clock,
+  lastBackup: () => Date | undefined = () => undefined,
+) {
   const terminal = new Hono<TerminalEnv>()
     .use(
       "/terminal",
@@ -124,7 +129,15 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
       }),
     )
     .get("/", (context) =>
-      context.html(recipeList(store.recipes(), store.plan(), context.req.query("filter") ?? "")),
+      context.html(
+        recipeList(
+          store.recipes(),
+          store.plan(),
+          context.req.query("filter") ?? "",
+          lastBackup(),
+          clock(),
+        ),
+      ),
     )
     .post("/plan", async (context) => {
       const { recipe, multiplier } = await context.req.parseBody();

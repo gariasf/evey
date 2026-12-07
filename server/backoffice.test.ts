@@ -11,7 +11,14 @@ const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-backoffice-"));
 const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
 const renderer = createRenderer();
 const fixedNow = new Date("2026-12-06T18:30:00Z");
-const { backoffice } = createApp(renderer, store, () => fixedNow);
+const dayMs = 24 * 60 * 60 * 1000;
+let lastBackup: Date | undefined;
+const { backoffice } = createApp(
+  renderer,
+  store,
+  () => fixedNow,
+  () => lastBackup,
+);
 after(async () => {
   await renderer.close();
   store.close();
@@ -111,4 +118,14 @@ test("a plan posted from the same host over the Umbrel's HTTPS is saved", async 
 test("the backoffice app answers 404 for /terminal", async () => {
   assert.equal((await backoffice.request("/terminal", { method: "POST" })).status, 404);
   assert.equal((await backoffice.request("/terminal")).status, 404);
+});
+
+test("GET / warns once the last backup is 3 days old", async () => {
+  const warned = async (ageMs: number | undefined) => {
+    lastBackup = ageMs === undefined ? undefined : new Date(fixedNow.getTime() - ageMs);
+    return (await (await backoffice.request("/")).text()).includes('role="alert"');
+  };
+  assert.equal(await warned(2 * dayMs), false);
+  assert.equal(await warned(3 * dayMs), true);
+  assert.equal(await warned(undefined), true);
 });

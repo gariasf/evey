@@ -28,7 +28,23 @@ ${body}
 `;
 }
 
-export function recipeList(recipes: RecipeDocument[], plan: Plan | undefined, filter: string) {
+const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
+
+function backupLine(lastBackup: Date | undefined, now: Date) {
+  if (lastBackup === undefined) return html`<p role="alert"><b>No backup yet.</b></p>`;
+  const day = lastBackup.toISOString().slice(0, 10);
+  return now.getTime() - lastBackup.getTime() >= backupStaleMs
+    ? html`<p role="alert"><b>Backup stale:</b> last pushed ${day}.</p>`
+    : html`<p class="meta">Last backup ${day}</p>`;
+}
+
+export function recipeList(
+  recipes: RecipeDocument[],
+  plan: Plan | undefined,
+  filter: string,
+  lastBackup: Date | undefined,
+  now: Date,
+) {
   const shown = recipes
     .filter(({ source: { name } }) =>
       `${name.english} ${name.romaji}`.toLowerCase().includes(filter.toLowerCase()),
@@ -46,7 +62,8 @@ export function recipeList(recipes: RecipeDocument[], plan: Plan | undefined, fi
   return page(html`<h1>evey</h1>
 <p>${plan ? html`Planned: <b>${plan.recipe.source.name.english}</b> ×${plan.multiplier}` : "Nothing planned"}</p>
 <form role="search"><input type="search" name="filter" value="${filter}" aria-label="Filter recipes" placeholder="Filter recipes"><button>Filter</button></form>
-<ul>${items}</ul>`);
+<ul>${items}</ul>
+${backupLine(lastBackup, now)}`);
 }
 
 export function planRefused() {

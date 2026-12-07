@@ -1,12 +1,18 @@
+import { dirname } from "node:path";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
+import { lastBackup, startNightlyBackup } from "./backup.ts";
 import { systemClock } from "./clock.ts";
 import { listenAddress } from "./listen-address.ts";
 import { createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
 
-const store = openLiveOrFixtureStore(process.env.EVEY_LIVE_STORE_PATH);
-const { terminal, backoffice } = createApp(createRenderer(), store, systemClock);
+const liveStorePath = process.env.EVEY_LIVE_STORE_PATH;
+const store = openLiveOrFixtureStore(liveStorePath);
+const { terminal, backoffice } = createApp(createRenderer(), store, systemClock, () =>
+  liveStorePath ? lastBackup(dirname(liveStorePath)) : undefined,
+);
+if (liveStorePath) startNightlyBackup(liveStorePath, systemClock);
 const listeners = [
   {
     name: "terminal",
