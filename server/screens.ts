@@ -171,15 +171,107 @@ function ingredientLabel(
   return html`<b>${quantityLabel(line, ingredient, multiplier)}</b> ${displayedName}`;
 }
 
+const equipmentName = (kind: string) => kind.replaceAll("-", " ");
+
+function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
+  const stepById = new Map(steps.map((step) => [step.id, step]));
+  return displayOrder.flatMap((id) => stepById.get(id) ?? []);
+}
+
+function processGrid(
+  { source }: RecipeDocument,
+  ingredientByKey: (key: string) => Ingredient | undefined,
+) {
+  const { ingredients, steps, displayOrder } = source;
+  const stepById = new Map(steps.map((step) => [step.id, step]));
+  const lineById = new Map(ingredients.map((line) => [line.id, line]));
+  const consumerOf = new Map(
+    steps.flatMap((step) => step.inputs.map((input) => [input, step] as const)),
+  );
+  const columnOf = new Map<string, number>();
+  for (const step of stepsInDisplayOrder(source)) {
+    const inputColumns = step.inputs.map((input) => columnOf.get(input) ?? 0);
+    columnOf.set(step.id, 1 + Math.max(0, ...inputColumns));
+  }
+  const rows: (IngredientLine | Step)[] = [];
+  const rowSpanOf = new Map<string, { first: number; count: number }>();
+  const walk = (step: Step) => {
+    const first = rows.length;
+    if (step.inputs.length === 0) rows.push(step);
+    for (const input of step.inputs) {
+      const line = lineById.get(input);
+      const inputStep = stepById.get(input);
+      if (line) rows.push(line);
+      else if (inputStep) walk(inputStep);
+    }
+    rowSpanOf.set(step.id, { first, count: rows.length - first });
+  };
+  const root = steps.find((step) => !consumerOf.has(step.id));
+  if (root) walk(root);
+
+  const cellsByRow = rows.map((row) => {
+    if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
+    const reach = columnOf.get(consumerOf.get(row.id)?.id ?? "") ?? 1;
+    const label = ingredientLabel(row, ingredientByKey, 1, { showShelfName: true });
+    return [{ column: 0, cell: html`<td class="ingredient" colspan="${reach}">${label}</td>` }];
+  });
+  for (const step of steps) {
+    const rowSpan = rowSpanOf.get(step.id);
+    const column = columnOf.get(step.id);
+    if (rowSpan === undefined || column === undefined) continue;
+    const consumer = consumerOf.get(step.id);
+    const colspan = consumer ? (columnOf.get(consumer.id) ?? column + 1) - column : 1;
+    cellsByRow[rowSpan.first].push({
+      column,
+      cell: html`<td class="step${consumer ? "" : " root"}" colspan="${colspan}" rowspan="${rowSpan.count}"><span class="number">${displayOrder.indexOf(step.id) + 1}</span>${step.text}</td>`,
+    });
+  }
+  const tableRows = cellsByRow.map(
+    (rowCells) =>
+      html`<tr>${rowCells.sort((left, right) => left.column - right.column).map(({ cell }) => cell)}</tr>`,
+  );
+  return html`<table>${tableRows}</table>`;
+}
+
+function getOutLine({ source, additions }: RecipeDocument) {
+  const equipment = stepsInDisplayOrder(source).flatMap((step) => step.equipment ?? []);
+  const items = [...new Set(equipment)].map(equipmentName).concat(additions.utensils ?? []);
+  return items.length > 0 && html`Get out: <i>${items.join(" · ")}</i>`;
+}
+
+export const gridFloorPx = 15;
+const largestGridPx = 22;
+export const smallestMeasuredGridPx = 8;
+
+function showGridWhereItFits() {
+  return raw(`<script>
+{
+  const wrap = document.querySelector(".grid-wrap");
+  const table = wrap.querySelector("table");
+  let gridPx = 0;
+  for (let sizePx = ${largestGridPx}; sizePx >= ${smallestMeasuredGridPx} && gridPx === 0; sizePx--) {
+    wrap.style.fontSize = sizePx + "px";
+    if (table.offsetHeight <= wrap.clientHeight + 1 && table.offsetWidth <= wrap.clientWidth + 1) gridPx = sizePx;
+  }
+  document.documentElement.dataset.gridPx = gridPx;
+  document.body.classList.add(gridPx >= ${gridFloorPx} ? "shows-grid" : "shows-list");
+}
+</script>`);
+}
+
 export async function sessionStart(
   { recipe, multiplier }: Plan,
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
-  const { adaptation, utensils = [] } = recipe.additions;
+  const { adaptation } = recipe.additions;
   const listItems = ingredients.map(
     (line) => html`<li>${ingredientLabel(line, ingredientByKey)}</li>`,
   );
+  const multiplierBadge = multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
+  const credit = html`${reference.author} · ${reference.series}, day ${reference.day}`;
+  const adapted = adaptation && html`<div class="adapted"><b>Adapted</b>${adaptation}</div>`;
+  const foot = html`<div class="foot"><span>${getOutLine(recipe)}</span><b>Next: start</b></div>`;
   return String(
     await html`<!doctype html>
 <html>
@@ -187,29 +279,53 @@ export async function sessionStart(
 <meta charset="utf-8">
 <style>
 ${raw(frameStyle)}
-body { display: flex; flex-direction: column; }
+.start { height: 100%; display: flex; flex-direction: column; }
+.shows-grid .list-start, .shows-list .grid-start { display: none; }
+.multiplier { background: #000; color: #fff; padding: 0 8px; }
+.adapted b { background: #000; color: #fff; padding: 0 6px; margin-right: 4px; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
+.foot b { white-space: nowrap; }
+.head { min-height: 40px; flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 16px; padding: 6px 12px; border-bottom: 2px solid #000; font-size: 20px; }
+.head .credit { font-size: 16px; }
+.grid-start .adapted { padding: 4px 12px; font-size: 16px; border-bottom: 1px solid #000; }
+.grid-wrap { flex: 1; min-height: 0; overflow: hidden; margin: 4px; }
+table { border-collapse: collapse; width: 100%; height: 100%; line-height: 1.1; }
+td { border: 1px solid #000; padding: 0.1em 0.3em; vertical-align: middle; }
+td.blank { border: none; }
+td.ingredient { white-space: nowrap; width: 1%; }
+td.ingredient b { font-family: "DejaVu Sans Mono"; }
+td.step { font-weight: bold; width: 1px; }
+td.root { border-width: 3px; }
+.number { font-family: "DejaVu Sans Mono"; font-size: 0.8em; border: 1px solid currentColor; padding: 0 0.2em; margin-right: 0.3em; }
+.grid-start .foot { min-height: 40px; padding: 4px 12px; }
 .dish { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
 h1 { font-size: 39px; line-height: 1.15; }
-.multiplier { background: #000; color: #fff; padding: 0 8px; }
 .english { font-size: 24px; line-height: 1.3; }
-.credit, .adapted { font-size: 18px; line-height: 1.3; margin-top: 8px; }
-.adapted b { background: #000; color: #fff; padding: 0 6px; margin-right: 4px; }
+.dish .credit, .dish .adapted { font-size: 18px; line-height: 1.3; margin-top: 8px; }
 .ingredients { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 3; column-gap: 24px; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
-.foot { min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
-.foot b { white-space: nowrap; }
+.list-start .foot { min-height: 48px; padding: 10px 24px; }
 </style>
 </head>
 <body>
+<div class="start grid-start">
+<div class="head"><span><b>${name.romaji}</b>${multiplierBadge} · ${name.english}</span><span class="credit">${credit}</span></div>
+${adapted}
+<div class="grid-wrap">${processGrid(recipe, ingredientByKey)}</div>
+${foot}
+</div>
+<div class="start list-start">
 <div class="dish">
-<h1>${name.romaji}${multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`}</h1>
+<h1>${name.romaji}${multiplierBadge}</h1>
 <div class="english">${name.english}</div>
-<div class="credit">${reference.author} · ${reference.series}, day ${reference.day}</div>
-${adaptation && html`<div class="adapted"><b>Adapted</b>${adaptation}</div>`}
+<div class="credit">${credit}</div>
+${adapted}
 </div>
 <div class="ingredients"><ul>${listItems}</ul></div>
-<div class="foot"><span>${utensils.length > 0 && `Get out: ${utensils.join(" · ")}`}</span><b>Next: start</b></div>
+${foot}
+</div>
+${showGridWhereItFits()}
 ${shrinkToFit(".ingredients", ".ingredients")}
 </body>
 </html>
@@ -232,7 +348,7 @@ export async function stepScreen(
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
     return html`<li>${ingredientLabel(line, ingredientByKey, multiplier, { showShelfName: true })}${line.note && `, ${line.note}`}</li>`;
   });
-  const equipment = (current.equipment ?? []).map((kind) => kind.replaceAll("-", " "));
+  const equipment = (current.equipment ?? []).map(equipmentName);
   return String(
     await html`<!doctype html>
 <html>
