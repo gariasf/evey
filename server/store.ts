@@ -14,8 +14,8 @@ const defaultFixtureStorePath = fileURLToPath(
 const lockWaitMs = 5_000;
 
 export type Store = ReturnType<typeof openStore>;
-export type Session = { recipeId: string; stepsDone: string[] };
-export type Shown = { home?: boolean; recipeId?: string; stepId?: string };
+export type Session = { recipeId: string; stepsDone: string[]; roundsDone: number };
+export type Shown = { home?: boolean; recipeId?: string; stepId?: string; roundsDone?: number };
 export const inputKinds = ["plan set"] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -49,6 +49,7 @@ export function openStore(path: string) {
   }
   addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
+  addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
@@ -65,9 +66,9 @@ export function openStore(path: string) {
     "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
   const replaceSession = database.prepare(
-    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done) VALUES (1, ?, ?)",
+    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done) VALUES (1, ?, ?, ?)",
   );
-  const selectSession = database.prepare("SELECT recipe_id, steps_done FROM session");
+  const selectSession = database.prepare("SELECT recipe_id, steps_done, rounds_done FROM session");
   const deleteSession = database.prepare("DELETE FROM session");
   const deletePlan = database.prepare("DELETE FROM plan");
   const replaceOpened = database.prepare(
@@ -173,11 +174,12 @@ export function openStore(path: string) {
         row && {
           recipeId: row.recipe_id as string,
           stepsDone: JSON.parse(row.steps_done as string),
+          roundsDone: Number(row.rounds_done),
         }
       );
     },
-    saveSession({ recipeId, stepsDone }: Session) {
-      replaceSession.run(recipeId, JSON.stringify(stepsDone));
+    saveSession({ recipeId, stepsDone, roundsDone }: Session) {
+      replaceSession.run(recipeId, JSON.stringify(stepsDone), roundsDone);
     },
     fallbackKeepDays,
     endSession(at: Date): Leftover | undefined {
