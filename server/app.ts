@@ -6,7 +6,7 @@ import { planRefused, recipeList } from "./backoffice.ts";
 import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
-import { currentScreen, pressNext } from "./session.ts";
+import { currentScreen, type Opened, pressNext } from "./session.ts";
 import type { Store } from "./store.ts";
 
 export const terminalHeaders = {
@@ -73,19 +73,22 @@ export function createApp(renderer: Renderer, store: Store, clock: Clock) {
           ),
         )
         .sort((first, second) => sequenceOf(first) - sequenceOf(second));
+      let opened: Opened;
       for (const press of presses) {
         let outcome = "ignored";
         if (sequenceOf(press) > 0) {
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
-            if (press[pressFields.key] === "next")
-              pressNext(store, press[pressFields.frameId] ?? "");
+            opened =
+              press[pressFields.key] === "next"
+                ? pressNext(store, press[pressFields.frameId] ?? "", clock())
+                : undefined;
           });
           outcome = applied ? "applied" : "replayed";
         }
         const fields = loggedPressFields.map((name) => `${name}=${press[name] ?? ""}`);
         console.log(`press ${outcome} ${fields.join(" ")}`);
       }
-      const { screen, refreshKind, shown } = await currentScreen(store);
+      const { screen, refreshKind, shown } = await currentScreen(store, clock(), opened);
       const frame = encodePng(await renderer.render(screen));
       const frameId = createHash("sha256").update(frame).digest("hex").slice(0, 16);
       store.recordFrame(frameId, shown);
