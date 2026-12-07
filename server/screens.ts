@@ -55,11 +55,11 @@ function ingredientLabel(
   const ingredient = ingredientByKey(line.ingredientKey);
   const name = ingredient?.name ?? line.ingredientKey;
   const shelfName = ingredient?.owner?.shelfName;
-  const shown =
+  const displayedName =
     showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
       ? html`<i>${shelfName}</i>`
       : name;
-  return html`<b>${quantityLabel(line, ingredient)}</b> ${shown}`;
+  return html`<b>${quantityLabel(line, ingredient)}</b> ${displayedName}`;
 }
 
 export async function sessionStart(

@@ -43,10 +43,10 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
       page ??= await launch();
       try {
         await page.setContent(screen, { timeout: frameTimeoutMs });
-        const unfit = await page.evaluate(() => document.documentElement.dataset.unfit);
+        const unfitMessage = await page.evaluate(() => document.documentElement.dataset.unfit);
         const image = await page.screenshot();
         framesRendered++;
-        return { image, unfit };
+        return { image, unfitMessage };
       } catch (error) {
         if (attempt === 2) throw error;
         await discard();
@@ -57,8 +57,8 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
   return {
     render(screen) {
       const frame = queue.then(async () => {
-        const { image, unfit } = await screenshot(screen);
-        if (unfit !== undefined) throw new Error(unfit);
+        const { image, unfitMessage } = await screenshot(screen);
+        if (unfitMessage !== undefined) throw new Error(unfitMessage);
         return toBitmap(image);
       });
       queue = frame.catch(() => {});
