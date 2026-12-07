@@ -19,9 +19,15 @@ const defaultFixtureStorePath = fileURLToPath(
 );
 
 const lockWaitMs = 5_000;
+const sessionIdleMs = 12 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
-export type Session = { recipeId: string; stepsDone: string[]; roundsDone: number };
+export type Session = {
+  recipeId: string;
+  stepsDone: string[];
+  roundsDone: number;
+  idleFrom: Date;
+};
 export type Shown = {
   home?: boolean;
   recipeId?: string;
@@ -38,6 +44,7 @@ export const inputKinds = [
   "thawed",
   "leftover added",
   "default changed",
+  "session ended from the phone",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -81,6 +88,7 @@ export function openStore(path: string) {
   addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("leftovers", "frozen_on", "TEXT");
   addColumnIfMissing("leftovers", "dish", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
@@ -100,9 +108,11 @@ export function openStore(path: string) {
     "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
   const replaceSession = database.prepare(
-    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done) VALUES (1, ?, ?, ?)",
+    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from) VALUES (1, ?, ?, ?, ?)",
   );
-  const selectSession = database.prepare("SELECT recipe_id, steps_done, rounds_done FROM session");
+  const selectSession = database.prepare(
+    "SELECT recipe_id, steps_done, rounds_done, idle_from FROM session",
+  );
   const deleteSession = database.prepare("DELETE FROM session");
   const deletePlan = database.prepare("DELETE FROM plan");
   const replaceOpened = database.prepare(
@@ -202,6 +212,19 @@ export function openStore(path: string) {
     }
   }
 
+  function endSession(at: Date): Leftover | undefined {
+    return inTransaction(() => {
+      const row = selectSession.get();
+      const recipe = row && selectRecipe.get(row.recipe_id as string);
+      deleteSession.run();
+      if (row === undefined || recipe === undefined) return undefined;
+      deletePlan.run();
+      const document: RecipeDocument = JSON.parse(recipe.document as string);
+      const cookedOn = dayOf(at);
+      return addLeftover({ recipeId: document.id }, cookedOn, addDays(cookedOn, keepDays(document)));
+    });
+  }
+
   return {
     putIngredient(ingredient: Ingredient) {
       insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
@@ -240,34 +263,29 @@ export function openStore(path: string) {
         row && { recipe: JSON.parse(row.document as string), multiplier: Number(row.multiplier) }
       );
     },
-    session(): Session | undefined {
+    session(now: Date): Session | undefined {
       const row = selectSession.get();
-      return (
-        row && {
-          recipeId: row.recipe_id as string,
-          stepsDone: JSON.parse(row.steps_done as string),
-          roundsDone: Number(row.rounds_done),
-        }
-      );
+      if (row === undefined) return undefined;
+      const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
+      if (now.getTime() - idleFrom.getTime() >= sessionIdleMs) {
+        endSession(idleFrom);
+        return undefined;
+      }
+      return {
+        recipeId: row.recipe_id as string,
+        stepsDone: JSON.parse(row.steps_done as string),
+        roundsDone: Number(row.rounds_done),
+        idleFrom,
+      };
     },
-    saveSession({ recipeId, stepsDone, roundsDone }: Session) {
-      replaceSession.run(recipeId, JSON.stringify(stepsDone), roundsDone);
+    saveSession({ recipeId, stepsDone, roundsDone, idleFrom }: Session) {
+      replaceSession.run(recipeId, JSON.stringify(stepsDone), roundsDone, idleFrom.toISOString());
     },
     fallbackKeepDays,
-    endSession(at: Date): Leftover | undefined {
-      return inTransaction(() => {
-        const row = selectSession.get();
-        const recipe = row && selectRecipe.get(row.recipe_id as string);
-        deleteSession.run();
-        if (row === undefined || recipe === undefined) return undefined;
-        deletePlan.run();
-        const document: RecipeDocument = JSON.parse(recipe.document as string);
-        const cookedOn = dayOf(at);
-        return addLeftover(
-          { recipeId: document.id },
-          cookedOn,
-          addDays(cookedOn, keepDays(document)),
-        );
+    endSession,
+    endSessionFromPhone(at: Date) {
+      inTransaction(() => {
+        if (endSession(at)) insertInput.run("session ended from the phone", at.toISOString());
       });
     },
     addLeftoverByHand(addition: { recipeId: string } | { dish: string }, at: Date) {

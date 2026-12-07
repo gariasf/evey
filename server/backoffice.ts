@@ -54,6 +54,7 @@ const nav = html`<nav><a href="/">Recipes</a><a href="/leftovers">Leftovers</a><
 export function recipeList(
   recipes: RecipeDocument[],
   plan: Plan | undefined,
+  sessionRunning: boolean,
   filter: string,
   lastBackup: Date | undefined,
   now: Date,
@@ -76,6 +77,7 @@ export function recipeList(
   return page(html`${nav}<h1>evey</h1>
 ${batteryLow && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
 <p>${plan ? html`Planned: <b>${plan.recipe.source.name.english}</b> ×${plan.multiplier}` : "Nothing planned"}</p>
+${sessionRunning && html`<form method="post" action="/session/end">Cooking now. <button>End session</button></form>`}
 <form role="search"><input type="search" name="filter" value="${filter}" aria-label="Filter recipes" placeholder="Filter recipes"><button>Filter</button></form>
 <ul>${items}</ul>
 ${backupLine(lastBackup, now)}`);
