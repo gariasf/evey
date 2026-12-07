@@ -19,7 +19,7 @@ const defaultFixtureStorePath = fileURLToPath(
 );
 
 const lockWaitMs = 5_000;
-const sessionIdleMs = 12 * 60 * 60 * 1000;
+const sessionAgeOutMs = 12 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
 export type Session = {
@@ -221,8 +221,31 @@ export function openStore(path: string) {
       deletePlan.run();
       const document: RecipeDocument = JSON.parse(recipe.document as string);
       const cookedOn = dayOf(at);
-      return addLeftover({ recipeId: document.id }, cookedOn, addDays(cookedOn, keepDays(document)));
+      return addLeftover(
+        { recipeId: document.id },
+        cookedOn,
+        addDays(cookedOn, keepDays(document)),
+      );
     });
+  }
+
+  function session(now: Date): Session | undefined {
+    const row = selectSession.get();
+    if (row === undefined) return undefined;
+    if (row.idle_from === null) {
+      replaceSession.run(row.recipe_id, row.steps_done, row.rounds_done, now.toISOString());
+    }
+    const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
+    if (now.getTime() - idleFrom.getTime() >= sessionAgeOutMs) {
+      endSession(idleFrom);
+      return undefined;
+    }
+    return {
+      recipeId: row.recipe_id as string,
+      stepsDone: JSON.parse(row.steps_done as string),
+      roundsDone: Number(row.rounds_done),
+      idleFrom,
+    };
   }
 
   return {
@@ -250,6 +273,7 @@ export function openStore(path: string) {
         return false;
       }
       inTransaction(() => {
+        session(at);
         replacePlan.run(recipeId, multiplier);
         deleteSession.run();
         deleteOpened.run();
@@ -263,21 +287,7 @@ export function openStore(path: string) {
         row && { recipe: JSON.parse(row.document as string), multiplier: Number(row.multiplier) }
       );
     },
-    session(now: Date): Session | undefined {
-      const row = selectSession.get();
-      if (row === undefined) return undefined;
-      const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
-      if (now.getTime() - idleFrom.getTime() >= sessionIdleMs) {
-        endSession(idleFrom);
-        return undefined;
-      }
-      return {
-        recipeId: row.recipe_id as string,
-        stepsDone: JSON.parse(row.steps_done as string),
-        roundsDone: Number(row.rounds_done),
-        idleFrom,
-      };
-    },
+    session,
     saveSession({ recipeId, stepsDone, roundsDone, idleFrom }: Session) {
       replaceSession.run(recipeId, JSON.stringify(stepsDone), roundsDone, idleFrom.toISOString());
     },
@@ -285,7 +295,8 @@ export function openStore(path: string) {
     endSession,
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
-        if (endSession(at)) insertInput.run("session ended from the phone", at.toISOString());
+        if (session(at) && endSession(at))
+          insertInput.run("session ended from the phone", at.toISOString());
       });
     },
     addLeftoverByHand(addition: { recipeId: string } | { dish: string }, at: Date) {

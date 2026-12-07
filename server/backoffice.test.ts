@@ -150,7 +150,7 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
 
 function cookedOn(freshStore: Store, recipeId: string, at: Date) {
   assert.equal(freshStore.setPlan(recipeId, at), true);
-  freshStore.saveSession({ recipeId, stepsDone: [], roundsDone: 0 });
+  freshStore.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
   return freshStore.endSession(at) ?? assert.fail("no leftover");
 }
 
