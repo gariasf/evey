@@ -281,9 +281,9 @@ test("a changed default changes the next eat-by date it governs", async () => {
   );
 });
 
-test("a default that isn't a whole number from 1 is refused and leaves every default as it was", async () => {
+test("a default that isn't a whole number from 1 to 365 is refused and leaves every default as it was", async () => {
   const backofficeApp = freshBackoffice();
-  for (const value of ["0", "1.5", "two", ""]) {
+  for (const value of ["0", "1.5", "two", "", "366"]) {
     const response = await backofficeApp.post("/defaults", {
       "fallback keep days": "4",
       "thawed keep days": value,

@@ -8,7 +8,7 @@ import { dayOf, leftoverPresses } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
 import { currentScreen, pressNext } from "./session.ts";
-import { type Defaults, defaultNames, type Store } from "./store.ts";
+import { type Defaults, defaultNames, largestDefault, type Store } from "./store.ts";
 
 export const terminalHeaders = {
   token: "Authorization",
@@ -174,11 +174,11 @@ export function createApp(
     })
     .post("/leftovers/:id", async (context) => {
       const { press } = await context.req.parseBody();
-      const known = leftoverPresses.find((leftoverPress) => leftoverPress === press);
-      if (known === undefined) {
+      const offeredPress = leftoverPresses.find((leftoverPress) => leftoverPress === press);
+      if (offeredPress === undefined) {
         return context.html(leftoversRefused("That isn't a press a leftover offers."), 400);
       }
-      store.pressLeftover(Number(context.req.param("id")), known, clock());
+      store.pressLeftover(Number(context.req.param("id")), offeredPress, clock());
       return context.redirect("/leftovers", 303);
     })
     .post("/defaults", async (context) => {
@@ -187,9 +187,17 @@ export function createApp(
         defaultNames.map((name) => [name, Number(fields[name] || NaN)]),
       ) as Defaults;
       if (
-        !defaultNames.every((name) => Number.isSafeInteger(defaults[name]) && defaults[name] >= 1)
+        !defaultNames.every(
+          (name) =>
+            Number.isSafeInteger(defaults[name]) &&
+            defaults[name] >= 1 &&
+            defaults[name] <= largestDefault,
+        )
       ) {
-        return context.html(leftoversRefused("Each default is a whole number from 1."), 400);
+        return context.html(
+          leftoversRefused(`Each default is a whole number from 1 to ${largestDefault}.`),
+          400,
+        );
       }
       store.setDefaults(defaults, clock());
       return context.redirect("/leftovers", 303);

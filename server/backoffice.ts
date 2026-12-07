@@ -1,7 +1,14 @@
 import { html } from "hono/html";
 import { type Leftover, phoneDate, pressesOffered } from "./leftovers.ts";
 import type { RecipeDocument } from "./recipe.ts";
-import { type DefaultName, type Defaults, defaultNames, multipliers, type Plan } from "./store.ts";
+import {
+  type DefaultName,
+  type Defaults,
+  defaultNames,
+  largestDefault,
+  multipliers,
+  type Plan,
+} from "./store.ts";
 
 function page(body: unknown) {
   return html`<!doctype html>
@@ -108,11 +115,13 @@ export function leftoversPage(
   const fridge = leftovers.filter((leftover) => leftover.frozenOn === undefined);
   const freezer = leftovers.filter((leftover) => leftover.frozenOn !== undefined);
   const recipeOptions = recipes
-    .sort((first, second) => first.source.name.english.localeCompare(second.source.name.english))
+    .toSorted((first, second) =>
+      first.source.name.english.localeCompare(second.source.name.english),
+    )
     .map(({ id, source: { name } }) => html`<option value="${id}">${name.english}</option>`);
   const defaultFields = defaultNames.map(
     (name) =>
-      html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" step="1" required></label>`,
+      html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" max="${largestDefault}" step="1" required></label>`,
   );
   return page(html`${nav}<h1>Leftovers</h1>
 <h2>Fridge</h2>

@@ -54,7 +54,8 @@ export const defaultNames = [
 ] as const;
 export type DefaultName = (typeof defaultNames)[number];
 export type Defaults = Record<DefaultName, number>;
-export const lowBatteryMillivolts = 3490;
+export const largestDefault = 365;
+const lowBatteryMillivolts = 3490;
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
@@ -271,26 +272,20 @@ export function openStore(path: string) {
     },
     addLeftoverByHand(addition: { recipeId: string } | { dish: string }, at: Date) {
       return inTransaction(() => {
-        const cookedOn = dayOf(at);
-        let leftover: Leftover;
+        let days = fallbackKeepDays();
         if ("recipeId" in addition) {
           const recipe = selectRecipe.get(addition.recipeId);
           if (recipe === undefined) return undefined;
-          const document: RecipeDocument = JSON.parse(recipe.document as string);
-          leftover = addLeftover(addition, cookedOn, addDays(cookedOn, keepDays(document)));
-        } else {
-          leftover = addLeftover(addition, cookedOn, addDays(cookedOn, fallbackKeepDays()));
+          days = keepDays(JSON.parse(recipe.document as string));
         }
+        const cookedOn = dayOf(at);
+        const leftover = addLeftover(addition, cookedOn, addDays(cookedOn, days));
         insertInput.run("leftover added", at.toISOString());
         return leftover;
       });
     },
     defaults(): Defaults {
-      return {
-        "fallback keep days": defaultValue("fallback keep days"),
-        "freezer keep months": defaultValue("freezer keep months"),
-        "thawed keep days": defaultValue("thawed keep days"),
-      };
+      return Object.fromEntries(defaultNames.map((name) => [name, defaultValue(name)])) as Defaults;
     },
     setDefaults(defaults: Defaults, at: Date) {
       inTransaction(() => {
