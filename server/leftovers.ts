@@ -1,6 +1,6 @@
 export type Leftover = {
   id: number;
-  recipeId: string;
+  recipeId?: string;
   dish: string;
   cookedOn: string;
   eatBy: string;
@@ -38,6 +38,14 @@ export function addMonths(day: string, months: number): string {
 
 export function weekday(day: string): string {
   return noonOn(day).toLocaleDateString("en-GB", { weekday: "short" });
+}
+
+export function phoneDate(day: string): string {
+  return noonOn(day).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
 }
 
 export function homeLine({ cookedOn, eatBy, frozenOn }: Leftover, today: string): string {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { createApp } from "./app.ts";
 import { createRenderer } from "./renderer.ts";
-import { openLiveOrFixtureStore } from "./store.ts";
+import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-backoffice-"));
 const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
@@ -128,4 +128,202 @@ test("GET / warns once the last backup is 3 days old", async () => {
   assert.equal(await warned(2 * dayMs), false);
   assert.equal(await warned(3 * dayMs), true);
   assert.equal(await warned(undefined), true);
+});
+
+let freshStoreCount = 0;
+function freshBackoffice(clock: () => Date = () => fixedNow) {
+  freshStoreCount++;
+  const freshStore = openLiveOrFixtureStore(
+    undefined,
+    join(temporaryDirectory, `fresh-${freshStoreCount}.sqlite`),
+  );
+  const app = createApp(renderer, freshStore, clock).backoffice;
+  const post = (path: string, fields: Record<string, string>) =>
+    app.request(path, {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams(fields),
+    });
+  const page = async (path: string) => (await app.request(path)).text();
+  return { store: freshStore, post, page };
+}
+
+function cookedOn(freshStore: Store, recipeId: string, at: Date) {
+  assert.equal(freshStore.setPlan(recipeId, at), true);
+  freshStore.saveSession({ recipeId, stepsDone: [], roundsDone: 0 });
+  return freshStore.endSession(at) ?? assert.fail("no leftover");
+}
+
+function inputKindsLogged(freshStore: Store) {
+  return freshStore.inputsSince(new Date(0)).map((input) => input.kind);
+}
+
+test("GET /leftovers lists fridge and freezer leftovers with their dates; its presses change them as on the terminal", async () => {
+  let now = fixedNow;
+  const backofficeApp = freshBackoffice(() => now);
+  const curry = cookedOn(backofficeApp.store, "fixture-chicken-vegetable-curry", fixedNow);
+  let page = await backofficeApp.page("/leftovers");
+  assert.match(page, /Fridge[\s\S]*Chikin yasai karē[\s\S]*eat by Thu 10 Dec/);
+  assert.equal(
+    (await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze it" })).status,
+    303,
+  );
+  page = await backofficeApp.page("/leftovers");
+  assert.match(page, /Freezer[\s\S]*Chikin yasai karē[\s\S]*frozen Sun 6 Dec/);
+  const freezer = backofficeApp.store.leftovers("2026-12-06")[1] ?? assert.fail("no freezer");
+  now = new Date("2026-12-14T18:30:00Z");
+  await backofficeApp.post(`/leftovers/${freezer.id}`, { press: "thawed" });
+  const [thawed] = backofficeApp.store.leftovers("2026-12-14");
+  assert.equal(thawed?.eatBy, "2026-12-16");
+  await backofficeApp.post(`/leftovers/${thawed?.id}`, { press: "finished" });
+  assert.deepEqual(backofficeApp.store.leftovers("2026-12-14"), []);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), [
+    "plan set",
+    "froze it",
+    "thawed",
+    "finished",
+  ]);
+});
+
+test("a press the leftover doesn't offer changes nothing, and an unknown press is refused", async () => {
+  const backofficeApp = freshBackoffice();
+  const rice = cookedOn(backofficeApp.store, "fixture-plain-rice", fixedNow);
+  assert.equal(
+    (await backofficeApp.post(`/leftovers/${rice.id}`, { press: "eat one" })).status,
+    400,
+  );
+  await backofficeApp.post(`/leftovers/${rice.id}`, { press: "thawed" });
+  assert.deepEqual(backofficeApp.store.leftovers("2026-12-06"), [rice]);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["plan set"]);
+});
+
+test("a leftover added by hand from a recipe takes its keep time, and as free text the fallback", async () => {
+  const backofficeApp = freshBackoffice();
+  assert.equal(
+    (
+      await backofficeApp.post("/leftovers", {
+        recipe: "fixture-chicken-vegetable-curry",
+        dish: "",
+      })
+    ).status,
+    303,
+  );
+  await backofficeApp.post("/leftovers", { recipe: "", dish: "  Extra tare " });
+  assert.deepEqual(
+    backofficeApp.store
+      .leftovers("2026-12-06")
+      .map(({ dish, cookedOn, eatBy }) => ({ dish, cookedOn, eatBy })),
+    [
+      { dish: "Extra tare", cookedOn: "2026-12-06", eatBy: "2026-12-09" },
+      { dish: "Chikin yasai karē", cookedOn: "2026-12-06", eatBy: "2026-12-10" },
+    ],
+  );
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["leftover added", "leftover added"]);
+});
+
+test("a free-text leftover keeps its name when frozen and thawed", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/leftovers", { dish: "Extra tare" });
+  const [tare] = backofficeApp.store.leftovers("2026-12-06");
+  await backofficeApp.post(`/leftovers/${tare?.id}`, { press: "froze it" });
+  const freezer = backofficeApp.store.leftovers("2026-12-06")[1];
+  await backofficeApp.post(`/leftovers/${freezer?.id}`, { press: "thawed" });
+  assert.deepEqual(
+    backofficeApp.store.leftovers("2026-12-06").map(({ dish }) => dish),
+    ["Extra tare", "Extra tare"],
+  );
+});
+
+test("adding a leftover with no dish or an unknown recipe is refused and adds nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  const refused: Record<string, string>[] = [
+    { recipe: "", dish: "  " },
+    {},
+    { recipe: "no-such-recipe" },
+  ];
+  for (const fields of refused) {
+    assert.equal(
+      (await backofficeApp.post("/leftovers", fields)).status,
+      400,
+      JSON.stringify(fields),
+    );
+  }
+  assert.deepEqual(backofficeApp.store.leftovers("2026-12-06"), []);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+});
+
+test("a changed default changes the next eat-by date it governs", async () => {
+  const backofficeApp = freshBackoffice();
+  const changed = await backofficeApp.post("/defaults", {
+    "fallback keep days": "5",
+    "freezer keep months": "1",
+    "thawed keep days": "1",
+  });
+  assert.equal(changed.status, 303);
+  assert.equal(
+    cookedOn(backofficeApp.store, "fixture-chicken-cabbage-pancake", fixedNow).eatBy,
+    "2026-12-11",
+  );
+  const rice = cookedOn(backofficeApp.store, "fixture-plain-rice", fixedNow);
+  backofficeApp.store.pressLeftover(rice.id, "froze it", fixedNow);
+  const freezer = backofficeApp.store.leftovers("2026-12-06").find((leftover) => leftover.frozenOn);
+  assert.equal(freezer?.eatBy, "2027-01-06");
+  backofficeApp.store.pressLeftover(freezer?.id ?? 0, "thawed", fixedNow);
+  assert.ok(
+    backofficeApp.store
+      .leftovers("2026-12-06")
+      .some((leftover) => leftover.cookedOn === "2026-12-06" && leftover.eatBy === "2026-12-07"),
+  );
+  assert.match(await backofficeApp.page("/leftovers"), /name="fallback keep days"[^>]*value="5"/);
+  assert.deepEqual(
+    inputKindsLogged(backofficeApp.store).filter((kind) => kind === "default changed"),
+    ["default changed", "default changed", "default changed"],
+  );
+});
+
+test("a default that isn't a whole number from 1 to 365 is refused and leaves every default as it was", async () => {
+  const backofficeApp = freshBackoffice();
+  for (const value of ["0", "1.5", "two", "", "366"]) {
+    const response = await backofficeApp.post("/defaults", {
+      "fallback keep days": "4",
+      "thawed keep days": value,
+    });
+    assert.equal(response.status, 400, value);
+  }
+  assert.equal(backofficeApp.store.fallbackKeepDays(), 3);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+});
+
+test("posting the defaults unchanged logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/defaults", {
+    "fallback keep days": "3",
+    "freezer keep months": "3",
+    "thawed keep days": "2",
+  });
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+});
+
+test("a leftover press, an addition or a default posted from another site is refused", async () => {
+  const backofficeApp = freshBackoffice();
+  const rice = cookedOn(backofficeApp.store, "fixture-plain-rice", fixedNow);
+  const app = createApp(renderer, backofficeApp.store, () => fixedNow).backoffice;
+  const posts: [string, Record<string, string>][] = [
+    [`/leftovers/${rice.id}`, { press: "finished" }],
+    ["/leftovers", { dish: "Extra tare" }],
+    [
+      "/defaults",
+      { "fallback keep days": "5", "freezer keep months": "3", "thawed keep days": "2" },
+    ],
+  ];
+  for (const [path, fields] of posts) {
+    const response = await app.request(path, {
+      method: "POST",
+      headers: { Origin: "https://elsewhere.example" },
+      body: new URLSearchParams(fields),
+    });
+    assert.equal(response.status, 403, path);
+  }
+  assert.deepEqual(backofficeApp.store.leftovers("2026-12-06"), [rice]);
+  assert.equal(backofficeApp.store.fallbackKeepDays(), 3);
 });
