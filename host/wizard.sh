@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-store_url=https://github.com/gariasf/evey-umbrel-store
+store_url=https://github.com/gariasf/umbrel-community-app-store
 terminal_port=8021
 backoffice_port=8022
 launch_port=8023
@@ -83,7 +83,8 @@ stage "Install evey"
 if evey_running; then
   passed "evey is installed and running"
 else
-  say "In the Umbrel's App Store, open ⋯ › Community App Stores, add this URL, then install evey from it:"
+  say "In the Umbrel's App Store, open ⋯ › Community App Stores and install evey from Guillem's Apps."
+  say "If that store isn't listed, add it with this URL first:"
   command_line "$store_url"
   say "evey stops right after it starts until it has a live store: the next stage copies it."
   confirm "Is evey installed?" || stop "install evey first"

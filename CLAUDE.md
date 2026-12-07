@@ -32,7 +32,7 @@ The owner coordinates what is worked on. Agents implement, commit, open PRs and 
 - `GLOSSARY.md`: the vocabulary of code, tickets and reviews. `/domain-modeling` adds to it as terms are resolved.
 - `docs/adr/`: decisions that are hard to reverse. A change that contradicts one says so.
 - `docs/research/`: cited research notes, linked from tickets so each is read once.
-- `docs/host.md`: moving the server and its live store to the Umbrel, where it runs as an app from `gariasf/evey-umbrel-store`.
+- `docs/host.md`: moving the server and its live store to the Umbrel, where it runs as the app `guillem-evey` from `gariasf/umbrel-community-app-store`.
 - `docs/terminal-over-usb.md`: reaching the terminal from a Mac over USB: port, flash backup, flashing, serial log.
 
 If any of these conflicts with the current code, **the code is the source of truth**. Flag the drift to the owner explicitly; do not silently follow stale guidance.

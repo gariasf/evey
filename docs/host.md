@@ -1,6 +1,6 @@
 # Moving the server to the Umbrel
 
-`host/wizard.sh` moves the evey server and its live store from the Mac to the owner's Umbrel, where evey runs as an app from the community app store [`gariasf/evey-umbrel-store`](https://github.com/gariasf/evey-umbrel-store). Run it once from the evey checkout on the Mac, and again whenever a stage fails, since finished stages pass on their own. How this way in was chosen is in [`research/umbrelos-host.md`](research/umbrelos-host.md).
+`host/wizard.sh` moves the evey server and its live store from the Mac to the owner's Umbrel, where evey runs as the app `guillem-evey` from the owner's community app store, [`gariasf/umbrel-community-app-store`](https://github.com/gariasf/umbrel-community-app-store). Run it once from the evey checkout on the Mac, and again whenever a stage fails, since finished stages pass on their own. How this way in was chosen is in [`research/umbrelos-host.md`](research/umbrelos-host.md).
 
 ## Run it
 
@@ -16,7 +16,7 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 
 | Where | Result |
 |---|---|
-| Umbrel apps | Tailscale, signed in with the phone's account; evey from the community store, which needs Tailscale |
+| Umbrel apps | Tailscale, signed in with the phone's account; `guillem-evey` from the owner's community store, which needs Tailscale |
 | The router | the Umbrel's LAN address reserved, since the terminal app binds to it |
 | evey's app data | `data/live.sqlite`, copied from the Mac's `data/live.sqlite` |
 | The terminal | its server name set to the Umbrel's `.local` name, with a token minted in the evey app's terminal |
