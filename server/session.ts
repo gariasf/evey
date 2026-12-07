@@ -102,7 +102,7 @@ export async function currentScreen(
   }
   const leftovers = store.leftovers(today);
   return {
-    screen: await home(plan, leftovers, today),
+    screen: await home(plan, leftovers, today, store.batteryLow()),
     refreshKind: "full",
     shown: {
       home: true,

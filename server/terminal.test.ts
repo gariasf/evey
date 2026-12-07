@@ -81,11 +81,11 @@ function freshTerminal(clock: Clock = fixedClock) {
     join(temporaryDirectory, `fresh-${freshStores.length}.sqlite`),
   );
   freshStores.push(freshStore);
-  const app = createApp(renderer, freshStore, clock).terminal;
+  const apps = createApp(renderer, freshStore, clock);
   const token = withToken(freshStore.mintToken());
-  const post = (body?: string) =>
-    app.request("/terminal", { method: "POST", headers: token, body });
-  return { store: freshStore, post };
+  const post = (body?: string, headers: Record<string, string> = {}) =>
+    apps.terminal.request("/terminal", { method: "POST", headers: { ...token, ...headers }, body });
+  return { store: freshStore, post, backoffice: apps.backoffice };
 }
 
 function difference(expected: Buffer, actual: Buffer): Bitmap {
@@ -533,4 +533,37 @@ test("a stop past the frame's last, or a leftover ended meanwhile, changes nothi
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["plan set", "finished"],
   );
+});
+
+test("leftovers added by hand on the phone, from a recipe and as free text, show on home", async () => {
+  const terminal = freshTerminal();
+  const additions: Record<string, string>[] = [
+    { recipe: "fixture-ginger-pork-bowl" },
+    { dish: "Extra tare" },
+  ];
+  for (const fields of additions) {
+    const response = await terminal.backoffice.request("/leftovers", {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams(fields),
+    });
+    assert.equal(response.status, 303);
+  }
+  assertMatchesGolden("home-added-by-hand", await frameOf(await terminal.post()));
+});
+
+test("a battery below 3490 mV shows low battery on home and in the backoffice until it reads above", async () => {
+  const terminal = freshTerminal();
+  const backofficeWarns = async () =>
+    (await (await terminal.backoffice.request("/")).text()).includes("Low battery");
+  const battery = (millivolts: string) => ({ [terminalHeaders.batteryMillivolts]: millivolts });
+  assertMatchesGolden("home-empty", await frameOf(await terminal.post(undefined, battery("3490"))));
+  assert.equal(await backofficeWarns(), false);
+  const low = await terminal.post(undefined, battery("3489"));
+  assertMatchesGolden("home-low-battery", await frameOf(low));
+  assert.equal(await backofficeWarns(), true);
+  await terminal.post(undefined, battery(""));
+  assert.equal(await backofficeWarns(), true, "a missing reading keeps the last one");
+  assertMatchesGolden("home-empty", await frameOf(await terminal.post(undefined, battery("4012"))));
+  assert.equal(await backofficeWarns(), false);
 });

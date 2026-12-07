@@ -48,6 +48,7 @@ export async function home(
   plan: Plan | undefined,
   leftovers: Leftover[],
   today: string,
+  batteryLow: boolean,
 ): Promise<string> {
   const rows = leftovers.map(
     (leftover) =>
@@ -69,7 +70,8 @@ h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; 
 .leftovers { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; }
 ul { list-style: none; font-size: 24px; line-height: 1.4; }
 li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.foot { min-height: 48px; display: flex; align-items: center; justify-content: flex-end; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
+.foot { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
+.battery { background: #000; color: #fff; padding: 0 8px; }
 </style>
 </head>
 <body>
@@ -85,7 +87,7 @@ ${
 <div class="leftovers">
 ${rows.length > 0 && html`<div class="label">Leftovers</div><ul>${rows}<li class="more" hidden></li></ul>`}
 </div>
-${plan && html`<div class="foot"><b>Next: start</b></div>`}
+${(plan || batteryLow) && html`<div class="foot"><span>${batteryLow && html`<b class="battery">Low battery: charge me</b>`}</span>${plan && html`<b>Next: start</b>`}</div>`}
 ${rows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
 </body>
 </html>

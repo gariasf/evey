@@ -1,6 +1,7 @@
 import { html } from "hono/html";
+import { type Leftover, phoneDate, pressesOffered } from "./leftovers.ts";
 import type { RecipeDocument } from "./recipe.ts";
-import { multipliers, type Plan } from "./store.ts";
+import { type DefaultName, type Defaults, defaultNames, multipliers, type Plan } from "./store.ts";
 
 function page(body: unknown) {
   return html`<!doctype html>
@@ -19,6 +20,9 @@ li { border-bottom: 1px solid #ccc; padding: 0.6rem 0; }
 summary { cursor: pointer; }
 .meta { color: #555; font-size: 0.95rem; }
 details form { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
+nav { display: flex; gap: 1rem; }
+.presses { display: flex; gap: 0.5rem; margin-top: 0.4rem; }
+form.stacked { display: grid; gap: 0.5rem; }
 </style>
 </head>
 <body>
@@ -38,12 +42,15 @@ function backupLine(lastBackup: Date | undefined, now: Date) {
     : html`<p class="meta">Last backup ${day}</p>`;
 }
 
+const nav = html`<nav><a href="/">Recipes</a><a href="/leftovers">Leftovers</a></nav>`;
+
 export function recipeList(
   recipes: RecipeDocument[],
   plan: Plan | undefined,
   filter: string,
   lastBackup: Date | undefined,
   now: Date,
+  batteryLow: boolean,
 ) {
   const shown = recipes
     .filter(({ source: { name } }) =>
@@ -59,7 +66,8 @@ export function recipeList(
 <button>Plan</button></form>
 </details></li>`,
   );
-  return page(html`<h1>evey</h1>
+  return page(html`${nav}<h1>evey</h1>
+${batteryLow && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
 <p>${plan ? html`Planned: <b>${plan.recipe.source.name.english}</b> ×${plan.multiplier}` : "Nothing planned"}</p>
 <form role="search"><input type="search" name="filter" value="${filter}" aria-label="Filter recipes" placeholder="Filter recipes"><button>Filter</button></form>
 <ul>${items}</ul>
@@ -70,4 +78,62 @@ export function planRefused() {
   return page(html`<h1>Not planned</h1>
 <p>That recipe or multiplier isn't one evey knows. The plan is as it was.</p>
 <p><a href="/">Back to the recipes</a></p>`);
+}
+
+const defaultLabels: Record<DefaultName, string> = {
+  "fallback keep days": "Days a leftover keeps when its recipe gives no keep time",
+  "freezer keep months": "Months a freezer leftover keeps",
+  "thawed keep days": "Days a thawed leftover keeps",
+};
+
+function leftoverItem(leftover: Leftover) {
+  const dates =
+    leftover.frozenOn === undefined
+      ? `cooked ${phoneDate(leftover.cookedOn)} · eat by ${phoneDate(leftover.eatBy)}`
+      : `frozen ${phoneDate(leftover.frozenOn)}`;
+  const presses = pressesOffered(leftover).map(
+    (press) =>
+      html`<button name="press" value="${press}">${press[0].toUpperCase()}${press.slice(1)}</button>`,
+  );
+  return html`<li><b>${leftover.dish}</b>
+<div class="meta">${dates}</div>
+<form method="post" action="/leftovers/${leftover.id}" class="presses">${presses}</form></li>`;
+}
+
+export function leftoversPage(
+  leftovers: Leftover[],
+  recipes: RecipeDocument[],
+  defaults: Defaults,
+) {
+  const fridge = leftovers.filter((leftover) => leftover.frozenOn === undefined);
+  const freezer = leftovers.filter((leftover) => leftover.frozenOn !== undefined);
+  const recipeOptions = recipes
+    .sort((first, second) => first.source.name.english.localeCompare(second.source.name.english))
+    .map(({ id, source: { name } }) => html`<option value="${id}">${name.english}</option>`);
+  const defaultFields = defaultNames.map(
+    (name) =>
+      html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" step="1" required></label>`,
+  );
+  return page(html`${nav}<h1>Leftovers</h1>
+<h2>Fridge</h2>
+${fridge.length > 0 ? html`<ul>${fridge.map(leftoverItem)}</ul>` : html`<p class="meta">Nothing in the fridge.</p>`}
+<h2>Freezer</h2>
+${freezer.length > 0 ? html`<ul>${freezer.map(leftoverItem)}</ul>` : html`<p class="meta">Nothing in the freezer.</p>`}
+<h2>Add a leftover</h2>
+<form method="post" action="/leftovers" class="stacked">
+<select name="recipe" aria-label="From a recipe"><option value="">From a recipe…</option>${recipeOptions}</select>
+<input name="dish" aria-label="Or as free text" placeholder="Or as free text">
+<button>Add</button>
+</form>
+<h2>Defaults</h2>
+<form method="post" action="/defaults" class="stacked">
+${defaultFields}
+<button>Save</button>
+</form>`);
+}
+
+export function leftoversRefused(message: string) {
+  return page(html`<h1>Not changed</h1>
+<p>${message}</p>
+<p><a href="/leftovers">Back to the leftovers</a></p>`);
 }

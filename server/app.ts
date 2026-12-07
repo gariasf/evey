@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { csrf } from "hono/csrf";
-import { planRefused, recipeList } from "./backoffice.ts";
+import { leftoversPage, leftoversRefused, planRefused, recipeList } from "./backoffice.ts";
 import type { Clock } from "./clock.ts";
+import { dayOf, leftoverPresses } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Renderer } from "./renderer.ts";
 import { currentScreen, pressNext } from "./session.ts";
-import type { Store } from "./store.ts";
+import { type Defaults, defaultNames, type Store } from "./store.ts";
 
 export const terminalHeaders = {
   token: "Authorization",
@@ -72,6 +73,10 @@ export function createApp(
     .post("/terminal", async (context) => {
       const telemetry = loggedHeaders.map((name) => `${name}=${context.req.header(name) ?? ""}`);
       console.log(`terminal ${telemetry.join(" ")}`);
+      const batteryMillivolts = Number(
+        context.req.header(terminalHeaders.batteryMillivolts) || NaN,
+      );
+      if (Number.isFinite(batteryMillivolts)) store.recordBatteryMillivolts(batteryMillivolts);
       const presses = (await context.req.text())
         .split("\n")
         .filter((line) => line.trim() !== "")
@@ -121,13 +126,13 @@ export function createApp(
         Date: clock().toUTCString(),
       });
     });
+  const sameHostOnly = csrf({
+    origin: (origin, context) => URL.parse(origin)?.host === new URL(context.req.url).host,
+  });
   const backoffice = new Hono()
-    .use(
-      "/plan",
-      csrf({
-        origin: (origin, context) => URL.parse(origin)?.host === new URL(context.req.url).host,
-      }),
-    )
+    .use("/plan", sameHostOnly)
+    .use("/leftovers/*", sameHostOnly)
+    .use("/defaults", sameHostOnly)
     .get("/", (context) =>
       context.html(
         recipeList(
@@ -136,6 +141,7 @@ export function createApp(
           context.req.query("filter") ?? "",
           lastBackup(),
           clock(),
+          store.batteryLow(),
         ),
       ),
     )
@@ -145,6 +151,48 @@ export function createApp(
         return context.html(planRefused(), 400);
       }
       return context.redirect("/", 303);
+    })
+    .get("/leftovers", (context) =>
+      context.html(
+        leftoversPage(store.leftovers(dayOf(clock())), store.recipes(), store.defaults()),
+      ),
+    )
+    .post("/leftovers", async (context) => {
+      const { recipe, dish } = await context.req.parseBody();
+      const recipeId = String(recipe ?? "");
+      const dishText = String(dish ?? "").trim();
+      const added =
+        recipeId !== ""
+          ? store.addLeftoverByHand({ recipeId }, clock())
+          : dishText !== ""
+            ? store.addLeftoverByHand({ dish: dishText }, clock())
+            : undefined;
+      if (added === undefined) {
+        return context.html(leftoversRefused("Pick a recipe evey knows, or name the dish."), 400);
+      }
+      return context.redirect("/leftovers", 303);
+    })
+    .post("/leftovers/:id", async (context) => {
+      const { press } = await context.req.parseBody();
+      const known = leftoverPresses.find((leftoverPress) => leftoverPress === press);
+      if (known === undefined) {
+        return context.html(leftoversRefused("That isn't a press a leftover offers."), 400);
+      }
+      store.pressLeftover(Number(context.req.param("id")), known, clock());
+      return context.redirect("/leftovers", 303);
+    })
+    .post("/defaults", async (context) => {
+      const fields = await context.req.parseBody();
+      const defaults = Object.fromEntries(
+        defaultNames.map((name) => [name, Number(fields[name] || NaN)]),
+      ) as Defaults;
+      if (
+        !defaultNames.every((name) => Number.isSafeInteger(defaults[name]) && defaults[name] >= 1)
+      ) {
+        return context.html(leftoversRefused("Each default is a whole number from 1."), 400);
+      }
+      store.setDefaults(defaults, clock());
+      return context.redirect("/leftovers", 303);
     });
   return { terminal, backoffice };
 }
