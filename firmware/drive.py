@@ -302,6 +302,17 @@ def timer(timeout_s, frames_directory=None):
     def log(line):
         print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
 
+    def log_until(prefix, wait_s):
+        deadline_s = time.monotonic() + wait_s
+        while time.monotonic() < deadline_s:
+            line = read_line()
+            if line is None:
+                continue
+            log(line)
+            if line.startswith(prefix):
+                return True
+        return False
+
     for _ in range(timer_press_limit):
         send("press next")
         lines = wait_for(("press ", "press_failed"), timeout_s=30)
@@ -313,27 +324,12 @@ def timer(timeout_s, frames_directory=None):
         sys.exit("timer stopped: no press started a timer")
     if frames_directory:
         save_frame(Path(frames_directory) / "timer-started.png")
-    deadline_s = time.monotonic() + timeout_s
-    while time.monotonic() < deadline_s:
-        line = read_line()
-        if line is None:
-            continue
-        log(line)
-        if line.startswith("ring_done"):
-            if frames_directory:
-                save_frame(Path(frames_directory) / "ring-done.png")
-            break
-    else:
+    if not log_until("ring_done", timeout_s):
         sys.exit("timer stopped: the ring did not end before the timeout")
-    deadline_s = time.monotonic() + ring_to_sleep_timeout_s
-    while time.monotonic() < deadline_s:
-        line = read_line()
-        if line is None:
-            continue
-        log(line)
-        if line.startswith("deep_sleep"):
-            return
-    sys.exit("timer stopped: the board did not sleep after the ring")
+    if frames_directory:
+        save_frame(Path(frames_directory) / "ring-done.png")
+    if not log_until("deep_sleep", ring_to_sleep_timeout_s):
+        sys.exit("timer stopped: the board did not sleep after the ring")
 
 
 def undo():

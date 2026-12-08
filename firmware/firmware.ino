@@ -206,7 +206,7 @@ uint32_t pressRetryAtMs = 0;
 bool ringing = false;
 bool beepSounding = false;
 uint32_t ringStartMs = 0;
-bool ringEnded = false;
+bool ringDone = false;
 uint32_t ringDoneMs = 0;
 uint32_t ringDuty = 0;
 GlyphStrip glyphStrip;
@@ -403,7 +403,7 @@ void startRing(uint8_t dutyPercent) {
 void stopRing() {
   if (!ringing) return;
   ringing = beepSounding = false;
-  ringEnded = true;
+  ringDone = true;
   ringDoneMs = millis();
   ledcWrite(buzzerPin, 0);
   Serial.println("ring_done");
@@ -1279,7 +1279,7 @@ bool endsWithinWakeLead(const Timer& timer, time_t now) {
 
 bool sleepDue(time_t now) {
   if (!frame || ringing || panelPowered || pressQueued || moveQueued) return false;
-  if (ringEnded && millis() - ringDoneMs < afterRingAwakeMs) return false;
+  if (ringDone && millis() - ringDoneMs < afterRingAwakeMs) return false;
   const uint32_t idleMs = millis() - lastActivityMs;
   if (frameUnanswered && idleMs < unansweredAwakeMs) return false;
   if (!wokeOnSchedule && idleMs < stayAwakeSeconds * 1000) return false;
@@ -1371,9 +1371,9 @@ void setup() {
   wokeOnSchedule = wakeCause == ESP_SLEEP_WAKEUP_TIMER;
   Serial.printf("wake cause=%s unix=%ld\n", wokeOnSchedule ? "schedule" : "key",
                 (long)time(nullptr));
-  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+  for (uint8_t timerIndex = 0; wokeOnSchedule && timerIndex < timerCount; timerIndex++) {
     const Timer& timer = timers[timerIndex];
-    if (wokeOnSchedule && endsWithinWakeLead(timer, time(nullptr))) {
+    if (endsWithinWakeLead(timer, time(nullptr))) {
       awaitedTimerEndsAtUnixSeconds = timer.endsAtUnixSeconds;
     }
   }
