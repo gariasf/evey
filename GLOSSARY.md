@@ -108,7 +108,7 @@ The terminal's screen during a session: the current step in large type with its 
 _Avoid_: cook screen, card
 
 **Timer strip**:
-Every running walk-away step and its time left, visible throughout a session.
+Every running walk-away step and its time left, visible throughout a session. While the terminal sleeps, each shows its end time instead.
 _Avoid_: timer bar, timer list
 
 **Timer done**:

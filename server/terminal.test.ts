@@ -958,10 +958,85 @@ test("Next on a walk-away step answers the next step with the timer's slots, end
   );
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-5", await frameOf(season));
   assert.equal(season.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
-  assert.equal(season.headers.get(terminalHeaders.timerSlots), "711,45,28,24,1796582910");
+  assert.equal(season.headers.get(terminalHeaders.timerSlots), "711,45,73,24,1796582910");
   const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-6", await frameOf(finish));
   assert.equal(finish.headers.get(terminalHeaders.timerSlots), null, "its result was used early");
+});
+
+const colonGlyph = 10;
+const unitGlyph = 19;
+
+function withReading(
+  frame: Buffer,
+  slot: string,
+  strip: Buffer,
+  glyphs: string,
+  reading: number[],
+) {
+  const panel = PNG.sync.read(frame);
+  const stripImage = PNG.sync.read(strip);
+  const [slotX, slotY, slotWidth, slotHeight] = slot.split(",").map(Number);
+  const glyphRectangles = glyphs.split(" ").map((rectangle) => rectangle.split(",").map(Number));
+  const paint = (x: number, y: number, black: boolean) => {
+    const pixel = (y * panel.width + x) * 4;
+    panel.data.fill(black ? 0 : 255, pixel, pixel + 3);
+  };
+  for (let y = slotY; y < slotY + slotHeight; y++) {
+    for (let x = slotX; x < slotX + slotWidth; x++) paint(x, y, false);
+  }
+  let left = slotX + slotWidth;
+  for (const glyphIndex of reading.toReversed()) {
+    const [glyphX, glyphY, glyphWidth, glyphHeight] = glyphRectangles[glyphIndex];
+    left -= glyphWidth;
+    for (let row = 0; row < glyphHeight; row++) {
+      for (let column = 0; column < glyphWidth; column++) {
+        const stripPixel = ((glyphY + row) * stripImage.width + glyphX + column) * 4;
+        paint(left + column, slotY + row, stripImage.data[stripPixel] === 0);
+      }
+    }
+  }
+  assert.ok(left >= slotX, `the reading is ${slotX - left} px wider than its slot`);
+  const bits = new Uint8Array((panel.width * panel.height) / 8);
+  for (let pixel = 0; pixel < panel.width * panel.height; pixel++) {
+    if (panel.data[pixel * 4] === 255) bits[pixel >> 3] |= 0x80 >> (pixel & 7);
+  }
+  return encodePng({ width: panel.width, height: panel.height, bits });
+}
+
+test("a timer's slot holds both of the terminal's readings: minutes and their unit awake, the end time in the server's time zone asleep", async () => {
+  const terminal = freshTerminal();
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  const season = await terminal.post(
+    nextPress(
+      simmer.headers.get(terminalHeaders.frameId),
+      "",
+      new Date((fixedUnixSeconds - 90) * 1000),
+    ),
+  );
+  const frame = await frameOf(season);
+  const slot = season.headers.get(terminalHeaders.timerSlots) ?? "";
+  const endsAtUnixSeconds = Number(slot.split(",")[4]);
+  const strip = await fetch(
+    `http://localhost:${port}/terminal/glyph-strip/${season.headers.get(terminalHeaders.glyphStrip)}`,
+    { headers: withToken(store.mintToken()) },
+  );
+  const stripFrame = await frameOf(strip);
+  const glyphs = strip.headers.get(terminalHeaders.glyphs) ?? "";
+  const glyphOf = (character: string) => (character === ":" ? colonGlyph : Number(character));
+  const minutesLeft = String(Math.ceil((endsAtUnixSeconds - fixedUnixSeconds) / 60));
+  assert.equal(minutesLeft, "19");
+  const awake = [...minutesLeft].map(glyphOf).concat(unitGlyph);
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-5-awake",
+    withReading(frame, slot, stripFrame, glyphs, awake),
+  );
+  const offsetSeconds = Number(season.headers.get(terminalHeaders.utcOffsetMinutes)) * 60;
+  const endTime = new Date((endsAtUnixSeconds + offsetSeconds) * 1000).toISOString().slice(11, 16);
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-5-asleep",
+    withReading(frame, slot, stripFrame, glyphs, [...endTime].map(glyphOf)),
+  );
 });
 
 test("the glyph strip answers GET by the name each reply carries, as a 1-bit PNG with a rectangle per glyph", async () => {
@@ -976,7 +1051,7 @@ test("the glyph strip answers GET by the name each reply carries, as a 1-bit PNG
   assert.equal(response.headers.get("content-type"), "image/png");
   assert.equal(
     response.headers.get(terminalHeaders.glyphs),
-    "0,0,14,24 14,0,14,24 28,0,14,24 42,0,14,24 56,0,14,24 70,0,14,24 84,0,14,24 98,0,14,24 112,0,14,24 126,0,14,24 140,0,8,24 148,0,56,24 204,0,48,24 252,0,40,24 292,0,49,24 341,0,42,24 383,0,30,24 413,0,38,24 451,0,42,24",
+    "0,0,14,24 14,0,14,24 28,0,14,24 42,0,14,24 56,0,14,24 70,0,14,24 84,0,14,24 98,0,14,24 112,0,14,24 126,0,14,24 140,0,8,24 148,0,56,24 204,0,48,24 252,0,40,24 292,0,49,24 341,0,42,24 383,0,30,24 413,0,38,24 451,0,42,24 493,0,45,24",
   );
   const strip = await frameOf(response);
   assert.deepEqual(

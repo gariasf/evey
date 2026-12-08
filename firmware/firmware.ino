@@ -46,10 +46,11 @@ constexpr size_t frameBytes = rowBytes * panelHeight;
 constexpr size_t bodyCapacityBytes = 64 * 1024;
 constexpr uint16_t glyphStripHeight = 24;
 constexpr size_t glyphStripBytes = rowBytes * glyphStripHeight;
-constexpr uint8_t glyphCount = 19;
+constexpr uint8_t glyphCount = 20;
 constexpr uint8_t colonGlyph = 10;
 constexpr uint8_t asOfGlyph = 11;
 constexpr uint8_t mondayGlyph = 12;
+constexpr uint8_t unitGlyph = 19;
 constexpr uint8_t timerCapacity = 8;
 constexpr uint8_t moveStopCapacity = 16;
 constexpr uint16_t stampPaddingPixels = 4;
@@ -382,16 +383,31 @@ void drawGlyph(uint8_t glyphIndex, uint16_t left, uint16_t top, bool inverted) {
   }
 }
 
-void drawMinutes(const Timer& timer, int32_t minutes) {
+struct tm serverLocalTime(time_t unixSeconds) {
+  const time_t localSeconds = unixSeconds + shownUtcOffsetMinutes * 60;
+  struct tm calendar;
+  gmtime_r(&localSeconds, &calendar);
+  return calendar;
+}
+
+void drawReading(const Timer& timer, const uint8_t* reading, size_t glyphTotal) {
   fillRectangle(timer.slot, timer.hasRung);
+  uint16_t left = timer.slot.x + timer.slot.width;
+  for (size_t readingIndex = glyphTotal; readingIndex-- > 0;) {
+    left -= glyphStrip.glyphs[reading[readingIndex]].width;
+    drawGlyph(reading[readingIndex], left, timer.slot.y, timer.hasRung);
+  }
+}
+
+void drawMinutes(const Timer& timer, int32_t minutes) {
   char digits[12];
   const int digitCount = snprintf(digits, sizeof digits, "%ld", (long)minutes);
-  uint16_t left = timer.slot.x + timer.slot.width;
-  for (int digitIndex = digitCount - 1; digitIndex >= 0; digitIndex--) {
-    const uint8_t glyphIndex = digits[digitIndex] - '0';
-    left -= glyphStrip.glyphs[glyphIndex].width;
-    drawGlyph(glyphIndex, left, timer.slot.y, timer.hasRung);
+  uint8_t reading[sizeof digits + 1];
+  for (int digitIndex = 0; digitIndex < digitCount; digitIndex++) {
+    reading[digitIndex] = digits[digitIndex] - '0';
   }
+  reading[digitCount] = unitGlyph;
+  drawReading(timer, reading, digitCount + 1);
 }
 
 void startRing(uint8_t dutyPercent) {
@@ -438,11 +454,29 @@ bool drawTimers(time_t now) {
   return drawn;
 }
 
+bool drawEndTimes() {
+  if (!glyphStrip.name[0]) return false;
+  bool drawn = false;
+  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+    Timer& timer = timers[timerIndex];
+    if (timer.slot.width == 0 || timer.hasRung) continue;
+    const struct tm calendar = serverLocalTime(timer.endsAtUnixSeconds);
+    const uint8_t reading[] = {static_cast<uint8_t>(calendar.tm_hour / 10),
+                               static_cast<uint8_t>(calendar.tm_hour % 10), colonGlyph,
+                               static_cast<uint8_t>(calendar.tm_min / 10),
+                               static_cast<uint8_t>(calendar.tm_min % 10)};
+    drawReading(timer, reading, std::size(reading));
+    timer.shownMinutes = -1;
+    drawn = true;
+    Serial.printf("timer_shown ends_at=%02d:%02d ends_unix_s=%ld\n", calendar.tm_hour,
+                  calendar.tm_min, (long)timer.endsAtUnixSeconds);
+  }
+  return drawn;
+}
+
 void showStamp() {
   if (stampShown || shownFrameUnixSeconds == 0 || !glyphStrip.name[0]) return;
-  const time_t localSeconds = shownFrameUnixSeconds + shownUtcOffsetMinutes * 60;
-  struct tm calendar;
-  gmtime_r(&localSeconds, &calendar);
+  const struct tm calendar = serverLocalTime(shownFrameUnixSeconds);
   const uint8_t stampGlyphs[] = {asOfGlyph,
                                  static_cast<uint8_t>(mondayGlyph + (calendar.tm_wday + 6) % 7),
                                  static_cast<uint8_t>(calendar.tm_hour / 10),
@@ -1162,11 +1196,24 @@ void handleLine(char* line, bool pressesOnly) {
     if (dutyPercent > 0) startRing(dutyPercent);
     Serial.printf("ring duty_percent=%u\n", dutyPercent);
   } else if (strcmp(command, "frame") == 0) {
+    const bool saved = strcmp(argument, "saved") == 0;
+    const esp_partition_t* partition = framePartition();
+    if (saved && (!frameSaved || !partition)) {
+      Serial.println("frame_failed reason=unsaved");
+      return;
+    }
     Serial.printf("frame rows=%u row_bytes=%u\n", panelHeight, (unsigned)rowBytes);
     char rowText[rowBytes * 2 + 2];
+    uint8_t rowBits[rowBytes];
     for (uint16_t row = 0; row < panelHeight; row++) {
+      if (!saved) {
+        memcpy(rowBits, shownFrame + row * rowBytes, rowBytes);
+      } else if (esp_partition_read(partition, row * rowBytes, rowBits, rowBytes) != ESP_OK) {
+        Serial.printf("frame_failed reason=read row=%u\n", row);
+        return;
+      }
       for (size_t column = 0; column < rowBytes; column++) {
-        snprintf(rowText + column * 2, 3, "%02x", shownFrame[row * rowBytes + column]);
+        snprintf(rowText + column * 2, 3, "%02x", rowBits[column]);
       }
       rowText[rowBytes * 2] = '\n';
       Serial.write(rowText, rowBytes * 2 + 1);
@@ -1295,6 +1342,7 @@ bool sleepDue(time_t now) {
 
 void sleepDeeply(time_t now) {
   if (frameUnanswered) showStamp();
+  if (drawEndTimes()) refreshPartially();
   if (!sleepDue(now)) return;
   pressAwaitsRetry = frameUnanswered && pendingRequest.sequence != 0;
   uint32_t sleepSeconds = longestSleepSeconds;

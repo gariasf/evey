@@ -384,17 +384,31 @@ ${shrinkToFit(".ingredients", ".ingredients")}
 const sessionHeadStyle = `.head { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
 .head b { overflow: hidden; text-overflow: ellipsis; }`;
 
-const glyphStyle =
-  ".glyph { display: inline-block; font-size: 20px; line-height: 24px; font-weight: bold; white-space: pre; }";
+const glyphStyle = `.glyph { display: inline-block; font-size: 20px; line-height: 24px; font-weight: bold; white-space: pre; }
+.unit { font-weight: normal; }`;
 
 const timerStripStyle = `${glyphStyle}
 .timers { height: 36px; flex: none; display: flex; align-items: center; gap: 32px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; line-height: 24px; white-space: nowrap; }
 .timer { min-width: 0; display: flex; gap: 8px; }
 .timer > * { flex: none; }
 .timer > .timed-step { flex: initial; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-[data-timer-slot] { visibility: hidden; }`;
+[data-timer-slot] { visibility: hidden; display: inline-grid; }
+[data-timer-slot] > * { grid-area: 1 / 1; }`;
 
-const glyphs = [..."0123456789:", "as of", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const minutesUnit = " min";
+const widestEndTime = "00:00";
+const glyphs = [
+  ..."0123456789:",
+  "as of",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+  minutesUnit,
+];
 
 export async function glyphStrip(): Promise<string> {
   return String(
@@ -408,7 +422,7 @@ ${raw(glyphStyle)}
 body { display: flex; align-items: flex-start; }
 </style>
 </head>
-<body>${glyphs.map((glyph) => html`<b class="glyph" data-stop>${glyph}</b>`)}</body>
+<body>${glyphs.map((glyph) => html`<b class="glyph${glyph === minutesUnit ? " unit" : ""}" data-stop>${glyph}</b>`)}</body>
 </html>
 `,
   );
@@ -422,7 +436,7 @@ function timerStrip({ source }: RecipeDocument, runningTimers: SessionTimer[], c
   const timerItems = runningTimers.map((timer) => {
     const timedStep = source.steps.find((step) => step.id === timer.stepId);
     const widestMinutes = "0".repeat(String(Math.ceil(timedStep?.timer?.minutes ?? 0)).length);
-    return html`<span class="timer"><b>${current.inputs.includes(timer.stepId) && "after "}step ${stepNumber(source, timer.stepId)}</b><span class="timed-step">${timedStep?.text}</span><span><b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}">${widestMinutes}</b> min</span></span>`;
+    return html`<span class="timer"><b>${current.inputs.includes(timer.stepId) && "after "}step ${stepNumber(source, timer.stepId)}</b><span class="timed-step">${timedStep?.text}</span><b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}"><span>${widestMinutes}<span class="unit">${minutesUnit}</span></span><span>${widestEndTime}</span></b></span>`;
   });
   return timerItems.length > 0 && html`<div class="timers">${timerItems}</div>`;
 }
