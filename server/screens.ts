@@ -10,6 +10,7 @@ import {
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
 import { roundCount, scaledQuantity } from "./scaling.ts";
 import type { Plan, Session } from "./store.ts";
+import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
 
 const smallestFontPx = 18;
 
@@ -155,20 +156,47 @@ function quantityLabel(
   return unit && unit !== "pc" ? `${quantity} ${unit}` : quantity;
 }
 
+function shownIngredient(
+  line: IngredientLine,
+  ingredientByKey: (key: string) => Ingredient | undefined,
+  multiplier: number,
+  showShelfName: boolean,
+) {
+  const ingredient = ingredientByKey(line.ingredientKey);
+  const name = ingredient?.name ?? line.ingredientKey;
+  const shelfName = ingredient?.owner?.shelfName;
+  const quantityText = quantityLabel(line, ingredient, multiplier);
+  return showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
+    ? { quantityText, name: shelfName, nameIsOurs: true }
+    : { quantityText, name, nameIsOurs: false };
+}
+
 function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
   multiplier = 1,
   { showShelfName = false } = {},
 ) {
-  const ingredient = ingredientByKey(line.ingredientKey);
-  const name = ingredient?.name ?? line.ingredientKey;
-  const shelfName = ingredient?.owner?.shelfName;
-  const displayedName =
-    showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
-      ? html`<i>${shelfName}</i>`
-      : name;
-  return html`<b>${quantityLabel(line, ingredient, multiplier)}</b> ${displayedName}`;
+  const { quantityText, name, nameIsOurs } = shownIngredient(
+    line,
+    ingredientByKey,
+    multiplier,
+    showShelfName,
+  );
+  return html`<b>${quantityText}</b> ${nameIsOurs ? html`<i>${name}</i>` : name}`;
+}
+
+function withLocalWords(text: string, glosses: Gloss[], textIndex: number, startsAt: number) {
+  const pieces = [];
+  let pieceStart = 0;
+  for (const gloss of glosses) {
+    if (!("localWord" in gloss) || gloss.textIndex !== textIndex) continue;
+    const cut = gloss.end - startsAt;
+    if (cut <= pieceStart || cut > text.length) continue;
+    pieces.push(html`${text.slice(pieceStart, cut)} (<i>${gloss.localWord}</i>)`);
+    pieceStart = cut;
+  }
+  return [...pieces, text.slice(pieceStart)];
 }
 
 const equipmentName = (kind: string) => kind.replaceAll("-", " ");
@@ -374,14 +402,36 @@ export async function stepScreen(
   multiplier: number,
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
+  vocabulary: HeldEntry[],
 ): Promise<string> {
   const { stepsDone } = session;
   const { ingredients, steps } = recipe.source;
   const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
+  const shownLines = current.inputs.flatMap((input) =>
+    ingredients
+      .filter((line) => line.id === input)
+      .map((line) => {
+        const shown = shownIngredient(line, ingredientByKey, multiplier, true);
+        const noteText = line.note ? `, ${line.note}` : "";
+        const text = `${shown.quantityText} ${shown.name}${noteText}`;
+        return { ...line, ...shown, noteText, text };
+      }),
+  );
+  const stepGlosses = glosses(vocabulary, [current.text], shownLines);
+  const glossed = (text: string, textIndex: number, startsAt = 0) =>
+    withLocalWords(text, stepGlosses, textIndex, startsAt);
+  const howTos = stepGlosses.flatMap((gloss) =>
+    "howTo" in gloss
+      ? html`<p class="how-to"><i><b>${gloss.label}:</b> ${gloss.howTo}</i></p>`
+      : [],
+  );
   const listItems = current.inputs.map((input) => {
-    const line = ingredients.find((ingredientLine) => ingredientLine.id === input);
-    if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    return html`<li>${ingredientLabel(line, ingredientByKey, multiplier, { showShelfName: true })}${line.note && `, ${line.note}`}</li>`;
+    const lineIndex = shownLines.findIndex((line) => line.id === input);
+    if (lineIndex < 0) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
+    const { quantityText, name, nameIsOurs, noteText } = shownLines[lineIndex];
+    const nameStart = quantityText.length + 1;
+    const glossedName = glossed(name, lineIndex + 1, nameStart);
+    return html`<li><b>${glossed(quantityText, lineIndex + 1)}</b> ${nameIsOurs ? html`<i>${glossedName}</i>` : glossedName}${glossed(noteText, lineIndex + 1, nameStart + name.length)}</li>`;
   });
   const equipment = (current.equipment ?? []).map(equipmentName);
   return String(
@@ -395,7 +445,7 @@ body { display: flex; flex-direction: column; }
 ${raw(sessionHeadStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .text { font-size: 39px; font-weight: bold; line-height: 1.15; }
-.equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
+.how-to, .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
@@ -406,7 +456,8 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 <body>
 ${sessionHead(recipe, session, current, multiplier)}
 <div class="now">
-<div class="text">${current.text}</div>
+<div class="text">${glossed(current.text, 0)}</div>
+${howTos}
 ${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
 <ul>${listItems}</ul>
 ${next && html`<p class="next"><b>Next:</b> ${next.text}</p>`}

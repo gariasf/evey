@@ -102,7 +102,14 @@ export async function currentScreen(
       };
     }
     return {
-      screen: await stepScreen(recipe, session, multiplier, ahead, store.ingredient),
+      screen: await stepScreen(
+        recipe,
+        session,
+        multiplier,
+        ahead,
+        store.ingredient,
+        store.vocabulary(),
+      ),
       refreshKind: "partial",
       shown,
     };

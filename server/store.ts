@@ -12,6 +12,7 @@ import {
   pressesOffered,
 } from "./leftovers.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
+import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
 const defaultFixtureStorePath = fileURLToPath(
@@ -79,6 +80,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS leftovers (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_on TEXT NOT NULL, eat_by TEXT NOT NULL, ended_on TEXT, end_reason TEXT);
     CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL, leftover_id INTEGER);
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
@@ -162,6 +164,14 @@ export function openStore(path: string) {
     "UPDATE terminal SET last_sequence = ? WHERE token_hash = ?",
   );
   const insertInput = database.prepare("INSERT INTO inputs (kind, at) VALUES (?, ?)");
+  const insertVocabularyEntry = database.prepare(
+    "INSERT INTO vocabulary (key, entry) VALUES (?, ?)",
+  );
+  const updateVocabularyEntry = database.prepare(
+    "UPDATE vocabulary SET key = ?, entry = ? WHERE key = ?",
+  );
+  const updateKnown = database.prepare("UPDATE vocabulary SET known = 1 WHERE key = ?");
+  const selectVocabulary = database.prepare("SELECT entry, known FROM vocabulary ORDER BY rowid");
   const selectInputsSince = database.prepare(
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
   );
@@ -412,6 +422,35 @@ export function openStore(path: string) {
         at: new Date(row.at as string),
       }));
     },
+    vocabulary(): HeldEntry[] {
+      return selectVocabulary.all().map((row) => ({
+        ...JSON.parse(row.entry as string),
+        known: row.known === 1,
+      }));
+    },
+    loadVocabulary(entries: VocabularyEntry[]) {
+      inTransaction(() => {
+        if (selectVocabulary.get() !== undefined) {
+          throw new Error("The store already holds a vocabulary");
+        }
+        for (const entry of entries) {
+          insertVocabularyEntry.run(vocabularyKey(entry), JSON.stringify(entry));
+        }
+      });
+    },
+    correctVocabularyEntry(entry: VocabularyEntry, heldWord?: string): boolean {
+      const heldKey =
+        heldWord === undefined ? vocabularyKey(entry) : vocabularyKey({ word: heldWord });
+      const { changes } = updateVocabularyEntry.run(
+        vocabularyKey(entry),
+        JSON.stringify(entry),
+        heldKey,
+      );
+      return changes > 0;
+    },
+    markKnown(entry: VocabularyEntry) {
+      updateKnown.run(vocabularyKey(entry));
+    },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
       replaceTerminal.run(tokenHash(token));
@@ -454,6 +493,10 @@ function leftoverFrom(row: Record<string, unknown> | undefined): Leftover {
   return leftover;
 }
 
+function vocabularyKey(entry: VocabularyEntry) {
+  return "word" in entry ? entry.word.toLowerCase() : `no amount: ${entry.noAmountIngredientKey}`;
+}
+
 function tokenHash(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -477,5 +520,6 @@ export function openLiveOrFixtureStore(
     const broken = store.importRecipe(readFixture(`recipes/${file}`));
     if (broken.length > 0) throw new Error(`${file} breaks ${broken.join(", ")}`);
   }
+  if (store.vocabulary().length === 0) store.loadVocabulary(readFixture("vocabulary.json"));
   return store;
 }

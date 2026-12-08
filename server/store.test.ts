@@ -15,6 +15,10 @@ const fixtureIngredients = JSON.parse(
   readFileSync(new URL("ingredients.json", fixtureDirectory), "utf8"),
 );
 
+const fixtureVocabulary = JSON.parse(
+  readFileSync(new URL("vocabulary.json", fixtureDirectory), "utf8"),
+);
+
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-store-"));
 after(() => rmSync(temporaryDirectory, { recursive: true }));
 
@@ -24,6 +28,10 @@ test("without the live store's path, the fixture store holds every fixture as wr
   for (const ingredient of fixtureIngredients) {
     assert.deepEqual(store.ingredient(ingredient.key), ingredient);
   }
+  assert.deepEqual(
+    store.vocabulary(),
+    fixtureVocabulary.map((entry: object) => ({ ...entry, known: false })),
+  );
   store.close();
 });
 
@@ -233,5 +241,55 @@ test("setting a plan logs one plan set, and a plan for an unknown recipe logs no
   assert.equal(store.setPlan("fixture-toast", at), true);
   assert.equal(store.setPlan("no-such-recipe", at), false);
   assert.deepEqual(store.inputsSince(new Date(0)), [{ kind: "plan set", at }]);
+  store.close();
+});
+
+test("the first load fills the vocabulary, and a second load is refused and changes nothing", () => {
+  const store = openStore(join(temporaryDirectory, "first-load.sqlite"));
+  const entries = [
+    { word: "zigzag", howTo: "Thin lines, side to side." },
+    { word: "brush", localWord: "local word" },
+    { word: "whisk" },
+    { noAmountIngredientKey: "mayonnaise", howTo: "About a spoonful." },
+  ];
+  store.loadVocabulary(entries);
+  assert.deepEqual(
+    store.vocabulary(),
+    entries.map((entry) => ({ ...entry, known: false })),
+  );
+  assert.throws(() => store.loadVocabulary([{ word: "fold" }]), /already holds a vocabulary/);
+  assert.equal(store.vocabulary().length, entries.length);
+  store.close();
+});
+
+test("a load holding the same word twice loads nothing", () => {
+  const store = openStore(join(temporaryDirectory, "twice.sqlite"));
+  assert.throws(() => store.loadVocabulary([{ word: "fold" }, { word: "Fold", howTo: "Gently." }]));
+  assert.deepEqual(store.vocabulary(), []);
+  store.close();
+});
+
+test("a correction replaces one entry, even its word, and keeps its known mark", () => {
+  const store = openStore(join(temporaryDirectory, "correction.sqlite"));
+  store.loadVocabulary([
+    { word: "zigzag", howTo: "Thin lines, side to side." },
+    { word: "reduce", howTo: "Boil until thick." },
+    { noAmountIngredientKey: "mayonnaise", howTo: "About a spoonful." },
+  ]);
+  store.markKnown({ word: "zigzag" });
+  store.markKnown({ noAmountIngredientKey: "mayonnaise" });
+
+  assert.equal(store.correctVocabularyEntry({ word: "zigzag", howTo: "Corrected." }), true);
+  assert.equal(
+    store.correctVocabularyEntry({ word: "reduce the sauce", localWord: "x" }, "reduce"),
+    true,
+  );
+  assert.equal(store.correctVocabularyEntry({ noAmountIngredientKey: "mayonnaise" }), true);
+  assert.equal(store.correctVocabularyEntry({ word: "fold", howTo: "Never held." }), false);
+  assert.deepEqual(store.vocabulary(), [
+    { word: "zigzag", howTo: "Corrected.", known: true },
+    { word: "reduce the sauce", localWord: "x", known: false },
+    { noAmountIngredientKey: "mayonnaise", known: true },
+  ]);
   store.close();
 });
