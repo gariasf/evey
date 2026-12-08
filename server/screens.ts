@@ -511,6 +511,7 @@ ${raw(timerStripStyle)}
 .how-to, .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
+i[data-stop] { white-space: nowrap; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
 .next, .done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
