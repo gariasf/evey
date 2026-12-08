@@ -28,3 +28,22 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 - **The backoffice is the app's page.** umbrelOS opens an app on its manifest port, 8023, forwards that port on every interface to `127.0.0.1:8023`, and adds HTTPS in front. The backoffice listens there (`EVEY_BACKOFFICE_ADDRESS=127.0.0.1`, `EVEY_BACKOFFICE_PORT=8023`). It answers on the home Wi-Fi and, with the Umbrel's Tailscale app signed in, over Tailscale. It has no login, so anyone on the Wi-Fi can reach it.
 - **A new release** is a new `version` in the store's `umbrel-app.yml` and a new image digest in its `docker-compose.yml`. CI's `publish` job commits both when a merge to `main` changes the runtime image's sources, with the subjects of the commits that changed them as the release notes. It pushes with the store's write deploy key `evey publish job`, held as the Actions secret `STORE_DEPLOY_KEY`. The Umbrel shows the release as an update within 5 minutes, installed with Update.
 - **Port 8021** is also the manifest port of another App Store app. Installing it beside evey would clash.
+
+## Restore drill
+
+Untested until #97's drill runs on the Umbrel. It restores the last dump the server pushed, `data/backup/store.sql`, into a fresh container beside the app, and compares the two stores. The app must run a release with `restore` and `counts` (#97), installed with Update. In the Umbrel's Settings › Advanced settings › Terminal › umbrelOS, where `sudo` asks for the Umbrel's password:
+
+```sh
+live=$(sudo docker ps --quiet --filter label=com.docker.compose.project=guillem-evey)
+image=$(sudo docker inspect --format '{{.Config.Image}}' "$live")
+drill=$(mktemp -d)
+sudo cp ~/umbrel/app-data/guillem-evey/data/backup/store.sql "$drill/"
+run_drill() { sudo docker run --rm --mount type=bind,source="$drill",target=/app/data --env EVEY_LIVE_STORE_PATH=/app/data/live.sqlite "$@"; }
+run_drill "$image" node server/backup.ts restore /app/data/store.sql
+sudo docker exec "$live" node server/backup.ts counts
+```
+
+- **The two lines match:** `restored recipes=… leftovers=… vocabulary=…` from the fresh store, `store …` from the live one. A recipe, leftover or word added since 03:00 accounts for a difference.
+- **`restore` refuses a path that already holds a store,** and a dump that fails to load, or doesn't end in `COMMIT;`, leaves no store behind.
+- **The restored backoffice:** `run_drill --detach --name evey-drill --network host --env EVEY_TERMINAL_ADDRESS=127.0.0.1 --env EVEY_BACKOFFICE_ADDRESS=0.0.0.0 --env EVEY_BACKOFFICE_PORT=8024 "$image"`, then open port 8024 on the Umbrel's `.local` name beside the app's page and compare the recipe list and the leftovers.
+- **Afterwards:** `sudo docker stop evey-drill; rm -rf "$drill"`.
