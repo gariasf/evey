@@ -6,7 +6,8 @@ import { leftoversPage, leftoversRefused, planRefused, recipeList } from "./back
 import type { Clock } from "./clock.ts";
 import { dayOf, leftoverPresses } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
-import type { Renderer } from "./renderer.ts";
+import type { Rectangle, Renderer } from "./renderer.ts";
+import { glyphStrip } from "./screens.ts";
 import { currentScreen, pressGrid, pressNext } from "./session.ts";
 import { type Defaults, defaultNames, largestDefault, type Store } from "./store.ts";
 
@@ -19,6 +20,10 @@ export const terminalHeaders = {
   frameId: "Frame-Id",
   refreshKind: "Refresh-Kind",
   moveStops: "Move-Stops",
+  timerSlots: "Timer-Slots",
+  nextStartsTimerSeconds: "Next-Starts-Timer-Seconds",
+  glyphStrip: "Glyph-Strip",
+  glyphs: "Glyphs",
 } as const;
 
 export const tokenScheme = "Bearer";
@@ -50,6 +55,18 @@ function sequenceOf(press: Record<string, string>) {
   return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : 0;
 }
 
+const oldestPressAgeMs = 12 * 60 * 60 * 1000;
+
+function pressedAt(press: Record<string, string>, arrivedAt: Date) {
+  const sentMs = Number(press[pressFields.unixSeconds] || NaN) * 1000;
+  const arrivedMs = arrivedAt.getTime();
+  return sentMs > arrivedMs - oldestPressAgeMs && sentMs < arrivedMs ? new Date(sentMs) : arrivedAt;
+}
+
+function rectangleText({ x, y, width, height }: Rectangle) {
+  return `${x},${y},${width},${height}`;
+}
+
 type TerminalEnv = { Variables: { token: string } };
 
 export function createApp(
@@ -58,9 +75,25 @@ export function createApp(
   clock: Clock,
   lastBackup: () => Date | undefined = () => undefined,
 ) {
+  let renderedGlyphStrip: ReturnType<typeof renderGlyphStrip> | undefined;
+  function loadGlyphStrip() {
+    renderedGlyphStrip ??= renderGlyphStrip().catch((error) => {
+      renderedGlyphStrip = undefined;
+      throw error;
+    });
+    return renderedGlyphStrip;
+  }
+  async function renderGlyphStrip() {
+    const { width, bits, stops } = await renderer.render(await glyphStrip());
+    const height = Math.max(...stops.map((glyph) => glyph.y + glyph.height));
+    const strip = encodePng({ width, height, bits: bits.subarray(0, (width / 8) * height) });
+    const glyphs = stops.map(rectangleText).join(" ");
+    const name = createHash("sha256").update(strip).update(glyphs).digest("hex").slice(0, 16);
+    return { name, strip, glyphs };
+  }
   const terminal = new Hono<TerminalEnv>()
     .use(
-      "/terminal",
+      "/terminal/*",
       bearerAuth<TerminalEnv>({
         headerName: terminalHeaders.token,
         prefix: tokenScheme,
@@ -96,10 +129,11 @@ export function createApp(
           pressSent = true;
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
             const frameId = press[pressFields.frameId] ?? "";
-            if (press[pressFields.key] === "grid") pressGrid(store, frameId, clock());
+            const pressTime = pressedAt(press, clock());
+            if (press[pressFields.key] === "grid") pressGrid(store, frameId, pressTime);
             store.saveOpened(
               press[pressFields.key] === "next"
-                ? pressNext(store, frameId, stopOf(press), clock())
+                ? pressNext(store, frameId, stopOf(press), pressTime)
                 : undefined,
             );
           });
@@ -110,7 +144,11 @@ export function createApp(
       }
       const opened = store.opened();
       if (!pressSent && opened !== undefined && "leftover" in opened) store.saveOpened(undefined);
-      const { screen, refreshKind, shown } = await currentScreen(store, clock(), store.opened());
+      const { screen, refreshKind, shown, nextStartsTimerSeconds } = await currentScreen(
+        store,
+        clock(),
+        store.opened(),
+      );
       const rendered = await renderer.render(screen);
       const frame = encodePng(rendered);
       const frameId = createHash("sha256")
@@ -119,13 +157,29 @@ export function createApp(
         .digest("hex")
         .slice(0, 16);
       store.recordFrame(frameId, shown);
-      const stops = rendered.stops.map(({ x, y, width, height }) => `${x},${y},${width},${height}`);
+      const stops = rendered.stops.map(rectangleText);
+      const timerSlots = rendered.timerSlots.map(
+        (slot) => `${rectangleText(slot)},${slot.endsAtUnixSeconds}`,
+      );
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
         [terminalHeaders.refreshKind]: refreshKind,
         ...(stops.length > 0 && { [terminalHeaders.moveStops]: stops.join(" ") }),
+        ...(timerSlots.length > 0 && { [terminalHeaders.timerSlots]: timerSlots.join(" ") }),
+        ...(nextStartsTimerSeconds && {
+          [terminalHeaders.nextStartsTimerSeconds]: String(nextStartsTimerSeconds),
+        }),
+        [terminalHeaders.glyphStrip]: (await loadGlyphStrip()).name,
         Date: clock().toUTCString(),
+      });
+    })
+    .get("/terminal/glyph-strip/:name", async (context) => {
+      const { name, strip, glyphs } = await loadGlyphStrip();
+      if (context.req.param("name") !== name) return context.notFound();
+      return context.body(strip, 200, {
+        "Content-Type": "image/png",
+        [terminalHeaders.glyphs]: glyphs,
       });
     });
   const sameHostOnly = csrf({

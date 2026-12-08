@@ -2,15 +2,32 @@ import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
-import type { Opened, Shown, Store } from "./store.ts";
+import type { Opened, Session, Shown, Store } from "./store.ts";
 
-const minuteMs = 60 * 1000;
+function walkAwaySeconds(step: Step): number {
+  return step.timer?.attention === "walk-away" ? Math.round(step.timer.minutes * 60) : 0;
+}
 
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
   const { steps, displayOrder } = recipe.source;
   return displayOrder.flatMap((id) =>
     stepsDone.includes(id) ? [] : steps.filter((step) => step.id === id),
   );
+}
+
+function afterPress(session: Session, shown: Shown, at: Date): Session {
+  return {
+    ...session,
+    idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
+    timers: session.timers?.filter(
+      (timer) => !shown.timersDoneEndUnixSeconds?.includes(timer.endsAtUnixSeconds),
+    ),
+  };
+}
+
+function nextMarksDone([current, ...later]: Step[], roundsDone: number, multiplier: number) {
+  if (roundsDone + 1 < roundCount(current, multiplier)) return "round";
+  return later.length > 0 ? "step" : "session";
 }
 
 export function pressNext(
@@ -32,10 +49,7 @@ export function pressNext(
     store.markWordKnown(glossedEntry, at);
     const session = store.session(at);
     if (session !== undefined && session.recipeId === shown.recipeId) {
-      store.saveSession({
-        ...session,
-        idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
-      });
+      store.saveSession(afterPress(session, shown, at));
     }
     return;
   }
@@ -51,28 +65,25 @@ export function pressNext(
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
-  const [current, ...later] = recipe ? stepsAhead(recipe, session.stepsDone) : [];
+  const ahead = recipe ? stepsAhead(recipe, session.stepsDone) : [];
+  const [current] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
-    const multiplier = store.plan()?.multiplier ?? 1;
-    const timerMs = current.timer?.attention === "walk-away" ? current.timer.minutes * minuteMs : 0;
-    const idleFrom = new Date(Math.max(session.idleFrom.getTime(), at.getTime() + timerMs));
-    if (session.roundsDone + 1 < roundCount(current, multiplier)) {
+    const marksDone = nextMarksDone(ahead, session.roundsDone, store.plan()?.multiplier ?? 1);
+    if (marksDone !== "session") {
+      const timerSeconds = walkAwaySeconds(current);
+      const endsAtUnixSeconds = Math.floor(at.getTime() / 1000) + timerSeconds;
+      const pressedSession = afterPress(session, shown, at);
+      const timers = (pressedSession.timers ?? []).filter(
+        (timer) => !current.inputs.includes(timer.stepId),
+      );
       store.saveSession({
-        ...session,
-        roundsDone: session.roundsDone + 1,
-        idleFrom,
+        ...pressedSession,
+        stepsDone: marksDone === "round" ? session.stepsDone : [...session.stepsDone, current.id],
+        roundsDone: marksDone === "round" ? session.roundsDone + 1 : 0,
+        idleFrom: new Date(Math.max(pressedSession.idleFrom.getTime(), endsAtUnixSeconds * 1000)),
         gridShowing: false,
-      });
-      return;
-    }
-    if (later.length > 0) {
-      store.saveSession({
-        ...session,
-        stepsDone: [...session.stepsDone, current.id],
-        roundsDone: 0,
-        idleFrom,
-        gridShowing: false,
+        timers: timerSeconds > 0 ? [...timers, { stepId: current.id, endsAtUnixSeconds }] : timers,
       });
       return;
     }
@@ -86,29 +97,45 @@ export function pressGrid(store: Store, frameId: string, at: Date) {
   const session = store.session(at);
   if (session === undefined || shown?.stepId === undefined) return;
   if (shown.recipeId !== session.recipeId) return;
-  store.saveSession({
-    ...session,
-    idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
-    gridShowing: !shown.grid,
-  });
+  store.saveSession({ ...afterPress(session, shown, at), gridShowing: !shown.grid });
 }
 
 export async function currentScreen(
   store: Store,
   now: Date,
   opened: Opened,
-): Promise<{ screen: string; refreshKind: string; shown: Shown }> {
+): Promise<{
+  screen: string;
+  refreshKind: string;
+  shown: Shown;
+  nextStartsTimerSeconds?: number;
+}> {
   const session = store.session(now);
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
     const ahead = stepsAhead(recipe, session.stepsDone);
     const multiplier = store.plan()?.multiplier ?? 1;
-    const shown = { recipeId: recipe.id, stepId: ahead[0]?.id, roundsDone: session.roundsDone };
-    if (session.gridShowing) {
+    const timersDone = (session.timers ?? []).filter(
+      (timer) => timer.endsAtUnixSeconds * 1000 <= now.getTime(),
+    );
+    const shown = {
+      recipeId: recipe.id,
+      stepId: ahead[0]?.id,
+      roundsDone: session.roundsDone,
+      ...(timersDone.length > 0 && {
+        timersDoneEndUnixSeconds: timersDone.map((timer) => timer.endsAtUnixSeconds),
+      }),
+    };
+    const nextStartsTimerSeconds =
+      nextMarksDone(ahead, session.roundsDone, multiplier) === "session"
+        ? 0
+        : walkAwaySeconds(ahead[0]);
+    if (session.gridShowing && timersDone.length === 0) {
       return {
         screen: await gridScreen(recipe, session, multiplier, ahead[0], store.ingredient),
         refreshKind: "partial",
         shown: { ...shown, grid: true },
+        nextStartsTimerSeconds,
       };
     }
     const { screen, glossedEntries } = await stepScreen(
@@ -118,11 +145,13 @@ export async function currentScreen(
       ahead,
       store.ingredient,
       store.vocabulary(),
+      timersDone,
     );
     return {
       screen,
       refreshKind: "partial",
       shown: glossedEntries.length > 0 ? { ...shown, glossedEntries } : shown,
+      nextStartsTimerSeconds,
     };
   }
   const plan = store.plan();

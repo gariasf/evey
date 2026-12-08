@@ -40,26 +40,32 @@ function postTerminal(headers: Record<string, string> = {}, body?: string) {
   return fetch(`http://localhost:${port}/terminal`, { method: "POST", headers, body });
 }
 
-function press(sequence: number, frameId: string | null, stop = "", key = "next") {
+function press(
+  sequence: number,
+  frameId: string | null,
+  stop = "",
+  key = "next",
+  pressedAt = fixedNow,
+) {
   return [
     `${pressFields.sequence}=${sequence}`,
     `${pressFields.frameId}=${frameId}`,
     `${pressFields.key}=${key}`,
     `${pressFields.moveStop}=${stop}`,
-    `${pressFields.unixSeconds}=${Math.floor(fixedNow.getTime() / 1000)}`,
+    `${pressFields.unixSeconds}=${Math.floor(pressedAt.getTime() / 1000)}`,
   ].join(" ");
 }
 
 let lastSequence = 0;
 
-function nextPress(frameId: string | null, stop = "") {
+function nextPress(frameId: string | null, stop = "", pressedAt = fixedNow) {
   lastSequence++;
-  return press(lastSequence, frameId, stop);
+  return press(lastSequence, frameId, stop, "next", pressedAt);
 }
 
-function gridPress(frameId: string | null) {
+function gridPress(frameId: string | null, pressedAt = fixedNow) {
   lastSequence++;
-  return press(lastSequence, frameId, "", "grid");
+  return press(lastSequence, frameId, "", "grid", pressedAt);
 }
 
 function pressLog(log: { mock: { calls: { arguments: unknown[] }[] } }) {
@@ -240,12 +246,16 @@ test("a running walk-away timer keeps the session open past 12 h; it ages out 12
   );
 });
 
-async function openFirstStep(terminal: ReturnType<typeof freshTerminal>, recipeId: string) {
+async function openFirstStep(
+  terminal: ReturnType<typeof freshTerminal>,
+  recipeId: string,
+  pressedAt = fixedNow,
+) {
   assert.equal(terminal.store.setPlan(recipeId, fixedNow), true);
   const sessionStart = await terminal.post(
-    nextPress((await terminal.post()).headers.get(terminalHeaders.frameId)),
+    nextPress((await terminal.post()).headers.get(terminalHeaders.frameId), "", pressedAt),
   );
-  return terminal.post(nextPress(sessionStart.headers.get(terminalHeaders.frameId)));
+  return terminal.post(nextPress(sessionStart.headers.get(terminalHeaders.frameId), "", pressedAt));
 }
 
 test("End session on the plan page makes the leftover and logs it; the terminal's next frame is home", async () => {
@@ -318,7 +328,7 @@ test("a new plan or End session arriving 12 h after the last press finds the ses
   await postFromPhone("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
   assert.deepEqual(leftoversOn("2026-12-07"), [["fixture-chicken-vegetable-curry", "2026-12-06"]]);
   assert.equal(terminal.store.plan()?.recipe.id, "fixture-plain-rice");
-  await openFirstStep(terminal, "fixture-plain-rice");
+  await openFirstStep(terminal, "fixture-plain-rice", now);
   now = new Date(fixedNow.getTime() + 36 * hourMs);
   await postFromPhone("/session/end");
   assert.deepEqual(leftoversOn("2026-12-08"), [
@@ -601,8 +611,15 @@ function cookedOnSunday(terminal: ReturnType<typeof freshTerminal>, recipeId: st
   return terminal.store.endSession(fixedNow) ?? assert.fail("no leftover");
 }
 
-function pressStop(terminal: ReturnType<typeof freshTerminal>, response: Response, stop: number) {
-  return terminal.post(nextPress(response.headers.get(terminalHeaders.frameId), String(stop)));
+function pressStop(
+  terminal: ReturnType<typeof freshTerminal>,
+  response: Response,
+  stop: number,
+  pressedAt = fixedNow,
+) {
+  return terminal.post(
+    nextPress(response.headers.get(terminalHeaders.frameId), String(stop), pressedAt),
+  );
 }
 
 test("home lists each leftover row as a Move stop rectangle; a step frame with no gloss sends no stops", async () => {
@@ -631,11 +648,11 @@ test("a picked leftover opens its detail; froze it, thawed and finished change h
   response = await pressStop(terminal, response, 1);
   assertMatchesGolden("home-frozen", await frameOf(response));
   now = new Date("2026-12-14T18:30:00Z");
-  response = await pressStop(terminal, await terminal.post(), 0);
+  response = await pressStop(terminal, await terminal.post(), 0, now);
   assertMatchesGolden("leftover-detail-freezer", await frameOf(response));
-  response = await pressStop(terminal, response, 0);
+  response = await pressStop(terminal, response, 0, now);
   assertMatchesGolden("home-thawed", await frameOf(response));
-  response = await pressStop(terminal, await pressStop(terminal, response, 0), 0);
+  response = await pressStop(terminal, await pressStop(terminal, response, 0, now), 0, now);
   assertMatchesGolden("home-empty", await frameOf(response));
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
@@ -768,7 +785,7 @@ test("a Grid press counts as a press: the session ages out 12 h after it, not af
   const terminal = freshTerminal(() => now);
   const step = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   now = new Date(fixedNow.getTime() + 11 * hourMs);
-  await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId), now));
   const refreshKindAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
     return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
@@ -832,11 +849,148 @@ test("marking a word known counts as a press: the session ages out 12 h after it
   const terminal = freshTerminal(() => now);
   const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
   now = new Date(fixedNow.getTime() + 11 * hourMs);
-  await pressStop(terminal, step, 0);
+  await pressStop(terminal, step, 0, now);
   const refreshKindAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
     return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
   };
   assert.equal(await refreshKindAfter(23 * hourMs - 60_000), "partial");
   assert.equal(await refreshKindAfter(23 * hourMs), "full");
+});
+
+const fixedUnixSeconds = 1796581800;
+
+test("Next on a walk-away step answers the next step with the timer's slots, ending 20 min after the press's own time", async () => {
+  const terminal = freshTerminal();
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  assert.equal(simmer.headers.get(terminalHeaders.nextStartsTimerSeconds), "1200");
+  assert.equal(simmer.headers.get(terminalHeaders.timerSlots), null);
+  const pressedAt = new Date((fixedUnixSeconds - 90) * 1000);
+  const season = await terminal.post(
+    nextPress(simmer.headers.get(terminalHeaders.frameId), "", pressedAt),
+  );
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-5", await frameOf(season));
+  assert.equal(season.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
+  assert.equal(season.headers.get(terminalHeaders.timerSlots), "711,45,28,24,1796582910");
+  const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-6", await frameOf(finish));
+  assert.equal(finish.headers.get(terminalHeaders.timerSlots), null, "its result was used early");
+});
+
+test("the glyph strip answers GET by the name each reply carries, as a 1-bit PNG with a rectangle per glyph", async () => {
+  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
+  const token = withToken(store.mintToken());
+  const name = (await postTerminal(token)).headers.get(terminalHeaders.glyphStrip);
+  assert.match(name ?? "", /^[0-9a-f]{16}$/);
+  const getGlyphStrip = (stripName: string | null, headers: Record<string, string>) =>
+    fetch(`http://localhost:${port}/terminal/glyph-strip/${stripName}`, { headers });
+  const response = await getGlyphStrip(name, token);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/png");
+  assert.equal(
+    response.headers.get(terminalHeaders.glyphs),
+    "0,0,14,24 14,0,14,24 28,0,14,24 42,0,14,24 56,0,14,24 70,0,14,24 84,0,14,24 98,0,14,24 112,0,14,24 126,0,14,24 140,0,8,24 148,0,56,24 204,0,48,24 252,0,40,24 292,0,49,24 341,0,42,24 383,0,30,24 413,0,38,24 451,0,42,24",
+  );
+  const strip = await frameOf(response);
+  assert.deepEqual(
+    { width: strip.readUInt32BE(16), bitDepth: strip[24], colourType: strip[25] },
+    { width: 800, bitDepth: 1, colourType: 0 },
+  );
+  assertMatchesGolden("glyph-strip", strip);
+  assert.equal((await getGlyphStrip("0000000000000000", token)).status, 404);
+  assert.equal((await getGlyphStrip(name, {})).status, 401);
+});
+
+test("the first frame after a timer's end shows timer done with the done-cue; a press on a frame drawn before it leaves the banner, and the next press on it clears it", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  const season = await terminal.post(nextPress(simmer.headers.get(terminalHeaders.frameId)));
+  const seasonFrame = await frameOf(season);
+  now = new Date((fixedUnixSeconds + 1199) * 1000);
+  assert.deepEqual(await frameOf(await terminal.post()), seasonFrame, "still running");
+  now = new Date((fixedUnixSeconds + 1200) * 1000);
+  const timerDone = await terminal.post();
+  const timerDoneFrame = await frameOf(timerDone);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-5-timer-done", timerDoneFrame);
+  assert.equal(stopCount(timerDone), 1, "the done-cue's local word");
+  assert.equal(timerDone.headers.get(terminalHeaders.timerSlots), null);
+  const afterStalePress = await terminal.post(
+    gridPress(season.headers.get(terminalHeaders.frameId), now),
+  );
+  assert.deepEqual(await frameOf(afterStalePress), timerDoneFrame);
+  const finish = await terminal.post(
+    nextPress(afterStalePress.headers.get(terminalHeaders.frameId), "", now),
+  );
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-6", await frameOf(finish));
+});
+
+test("timer done for a step with no done-cue shows the step's own text", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const cook = await openStep(terminal, "fixture-plain-rice", 3);
+  await terminal.post(nextPress(cook.headers.get(terminalHeaders.frameId)));
+  now = new Date((fixedUnixSeconds + 2400) * 1000);
+  assertMatchesGolden("step-fixture-plain-rice-4-timer-done", await frameOf(await terminal.post()));
+});
+
+test("the grid names the timer Next starts and shows the timer strip with its slot", async () => {
+  const terminal = freshTerminal();
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  const simmerGrid = await terminal.post(gridPress(simmer.headers.get(terminalHeaders.frameId)));
+  assert.equal(simmerGrid.headers.get(terminalHeaders.nextStartsTimerSeconds), "1200");
+  const season = await terminal.post(nextPress(simmerGrid.headers.get(terminalHeaders.frameId)));
+  const seasonGrid = await terminal.post(gridPress(season.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("grid-fixture-chicken-vegetable-curry-5-timer", await frameOf(seasonGrid));
+  assert.match(
+    seasonGrid.headers.get(terminalHeaders.timerSlots) ?? "",
+    /^\d+,\d+,\d+,\d+,1796583000$/,
+  );
+});
+
+test("each round of a walk-away step starts its full timer, a press time ahead of the server's clock counts from arrival, and the last step names no timer", async () => {
+  const terminal = freshTerminal();
+  const rice = terminal.store.recipe("fixture-plain-rice");
+  assert.ok(rice);
+  const walkAway = { minutes: 5, attention: "walk-away" as const };
+  const twoRounds = {
+    ...rice,
+    id: "fixture-two-round-rice",
+    source: {
+      ...rice.source,
+      steps: rice.source.steps.map((step) => ({
+        ...step,
+        ...(step.id === "cook" && { roundCapacity: 1 }),
+        ...(step.id === "fluff" && { timer: walkAway }),
+      })),
+    },
+  };
+  assert.deepEqual(terminal.store.importRecipe(twoRounds), []);
+  assert.equal(terminal.store.setPlan(twoRounds.id, fixedNow, 2), true);
+  let response = await terminal.post();
+  for (let pressCount = 0; pressCount < 4; pressCount++) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), "2400");
+  response = await terminal.post(
+    nextPress(
+      response.headers.get(terminalHeaders.frameId),
+      "",
+      new Date((fixedUnixSeconds - 60) * 1000),
+    ),
+  );
+  assertMatchesGolden("step-fixture-two-round-rice-3-round-2", await frameOf(response));
+  response = await terminal.post(
+    nextPress(
+      response.headers.get(terminalHeaders.frameId),
+      "",
+      new Date((fixedUnixSeconds + 60) * 1000),
+    ),
+  );
+  const slotEnds = response.headers
+    .get(terminalHeaders.timerSlots)
+    ?.split(" ")
+    .map((slot) => slot.split(",")[4]);
+  assert.deepEqual(slotEnds, ["1796584140", "1796584200"]);
+  assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
 });

@@ -53,7 +53,8 @@
         "text": "Pour in the water, add the bay leaves and stock granules, and simmer with the lid ajar",
         "inputs": ["brown", "water", "bay", "stock"],
         "equipment": ["pot"],
-        "timer": { "minutes": 20, "attention": "walk-away" }
+        "timer": { "minutes": 20, "attention": "walk-away" },
+        "doneCue": "until the carrot is tender"
       },
       {
         "id": "season",
