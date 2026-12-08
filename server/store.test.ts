@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { RecipeDocument, Rule } from "./recipe.ts";
 import { openLiveOrFixtureStore, openStore } from "./store.ts";
+import type { HeldEntry } from "./vocabulary.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
 const recipeDirectory = new URL("recipes/", fixtureDirectory);
@@ -264,32 +265,53 @@ test("the first load fills the vocabulary, and a second load is refused and chan
 
 test("a load holding the same word twice loads nothing", () => {
   const store = openStore(join(temporaryDirectory, "twice.sqlite"));
-  assert.throws(() => store.loadVocabulary([{ word: "fold" }, { word: "Fold", howTo: "Gently." }]));
+  assert.throws(
+    () => store.loadVocabulary([{ word: "fold in" }, { word: " Fold  in", howTo: "Gently." }]),
+    /UNIQUE/,
+  );
   assert.deepEqual(store.vocabulary(), []);
   store.close();
 });
 
-test("a correction replaces one entry, even its word, and keeps its known mark", () => {
+test("a correction is written from the entry the store holds, so it keeps the known mark unless it sets it, and can change the word", () => {
   const store = openStore(join(temporaryDirectory, "correction.sqlite"));
   store.loadVocabulary([
     { word: "zigzag", howTo: "Thin lines, side to side." },
     { word: "reduce", howTo: "Boil until thick." },
     { noAmountIngredientKey: "mayonnaise", howTo: "About a spoonful." },
   ]);
-  store.markKnown({ word: "zigzag" });
-  store.markKnown({ noAmountIngredientKey: "mayonnaise" });
-
-  assert.equal(store.correctVocabularyEntry({ word: "zigzag", howTo: "Corrected." }), true);
+  const markedKnown = (heldEntry: HeldEntry) => ({ ...heldEntry, known: true });
+  assert.equal(store.correctVocabularyEntry({ word: "zigzag" }, markedKnown), true);
   assert.equal(
-    store.correctVocabularyEntry({ word: "reduce the sauce", localWord: "x" }, "reduce"),
+    store.correctVocabularyEntry({ noAmountIngredientKey: "mayonnaise" }, markedKnown),
     true,
   );
-  assert.equal(store.correctVocabularyEntry({ noAmountIngredientKey: "mayonnaise" }), true);
-  assert.equal(store.correctVocabularyEntry({ word: "fold", howTo: "Never held." }), false);
+
+  store.correctVocabularyEntry({ word: " Zigzag" }, (heldEntry) => ({
+    ...heldEntry,
+    howTo: "Corrected.",
+  }));
+  store.correctVocabularyEntry({ word: "reduce" }, (heldEntry) => ({
+    ...heldEntry,
+    word: "reduce the sauce",
+  }));
+  store.correctVocabularyEntry({ noAmountIngredientKey: "mayonnaise" }, (heldEntry) => ({
+    ...heldEntry,
+    known: false,
+  }));
+  assert.equal(
+    store.correctVocabularyEntry({ word: "fold" }, (heldEntry) => heldEntry),
+    false,
+  );
+  assert.throws(() =>
+    store.correctVocabularyEntry({ word: "zigzag" }, () => {
+      throw new Error("refused");
+    }),
+  );
   assert.deepEqual(store.vocabulary(), [
     { word: "zigzag", howTo: "Corrected.", known: true },
-    { word: "reduce the sauce", localWord: "x", known: false },
-    { noAmountIngredientKey: "mayonnaise", known: true },
+    { word: "reduce the sauce", howTo: "Boil until thick.", known: false },
+    { noAmountIngredientKey: "mayonnaise", howTo: "About a spoonful.", known: false },
   ]);
   store.close();
 });

@@ -167,8 +167,8 @@ function shownIngredient(
   const shelfName = ingredient?.owner?.shelfName;
   const quantityText = quantityLabel(line, ingredient, multiplier);
   return showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
-    ? { quantityText, name: shelfName, nameIsOurs: true }
-    : { quantityText, name, nameIsOurs: false };
+    ? { quantityText, name: shelfName, showsShelfName: true }
+    : { quantityText, name, showsShelfName: false };
 }
 
 function ingredientLabel(
@@ -177,24 +177,24 @@ function ingredientLabel(
   multiplier = 1,
   { showShelfName = false } = {},
 ) {
-  const { quantityText, name, nameIsOurs } = shownIngredient(
+  const { quantityText, name, showsShelfName } = shownIngredient(
     line,
     ingredientByKey,
     multiplier,
     showShelfName,
   );
-  return html`<b>${quantityText}</b> ${nameIsOurs ? html`<i>${name}</i>` : name}`;
+  return html`<b>${quantityText}</b> ${showsShelfName ? html`<i>${name}</i>` : name}`;
 }
 
-function withLocalWords(text: string, glosses: Gloss[], textIndex: number, startsAt: number) {
+function withLocalWords(text: string, stepGlosses: Gloss[], textIndex: number, startsAt: number) {
   const pieces = [];
   let pieceStart = 0;
-  for (const gloss of glosses) {
+  for (const gloss of stepGlosses) {
     if (!("localWord" in gloss) || gloss.textIndex !== textIndex) continue;
-    const cut = gloss.end - startsAt;
-    if (cut <= pieceStart || cut > text.length) continue;
-    pieces.push(html`${text.slice(pieceStart, cut)} (<i>${gloss.localWord}</i>)`);
-    pieceStart = cut;
+    const wordEndInText = gloss.wordEnd - startsAt;
+    if (wordEndInText <= pieceStart || wordEndInText > text.length) continue;
+    pieces.push(html`${text.slice(pieceStart, wordEndInText)} (<i>${gloss.localWord}</i>)`);
+    pieceStart = wordEndInText;
   }
   return [...pieces, text.slice(pieceStart)];
 }
@@ -417,7 +417,8 @@ export async function stepScreen(
         return { ...line, ...shown, noteText, text };
       }),
   );
-  const stepGlosses = glosses(vocabulary, [current.text], shownLines);
+  const stepTexts = [current.text];
+  const stepGlosses = glosses(vocabulary, stepTexts, shownLines);
   const glossed = (text: string, textIndex: number, startsAt = 0) =>
     withLocalWords(text, stepGlosses, textIndex, startsAt);
   const howTos = stepGlosses.flatMap((gloss) =>
@@ -428,10 +429,11 @@ export async function stepScreen(
   const listItems = current.inputs.map((input) => {
     const lineIndex = shownLines.findIndex((line) => line.id === input);
     if (lineIndex < 0) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    const { quantityText, name, nameIsOurs, noteText } = shownLines[lineIndex];
+    const { quantityText, name, showsShelfName, noteText } = shownLines[lineIndex];
+    const textIndex = stepTexts.length + lineIndex;
     const nameStart = quantityText.length + 1;
-    const glossedName = glossed(name, lineIndex + 1, nameStart);
-    return html`<li><b>${glossed(quantityText, lineIndex + 1)}</b> ${nameIsOurs ? html`<i>${glossedName}</i>` : glossedName}${glossed(noteText, lineIndex + 1, nameStart + name.length)}</li>`;
+    const glossedName = glossed(name, textIndex, nameStart);
+    return html`<li><b>${glossed(quantityText, textIndex)}</b> ${showsShelfName ? html`<i>${glossedName}</i>` : glossedName}${glossed(noteText, textIndex, nameStart + name.length)}</li>`;
   });
   const equipment = (current.equipment ?? []).map(equipmentName);
   return String(

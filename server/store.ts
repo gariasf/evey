@@ -168,9 +168,11 @@ export function openStore(path: string) {
     "INSERT INTO vocabulary (key, entry) VALUES (?, ?)",
   );
   const updateVocabularyEntry = database.prepare(
-    "UPDATE vocabulary SET key = ?, entry = ? WHERE key = ?",
+    "UPDATE vocabulary SET key = ?, entry = ?, known = ? WHERE key = ?",
   );
-  const updateKnown = database.prepare("UPDATE vocabulary SET known = 1 WHERE key = ?");
+  const selectVocabularyEntry = database.prepare(
+    "SELECT entry, known FROM vocabulary WHERE key = ?",
+  );
   const selectVocabulary = database.prepare("SELECT entry, known FROM vocabulary ORDER BY rowid");
   const selectInputsSince = database.prepare(
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
@@ -423,10 +425,7 @@ export function openStore(path: string) {
       }));
     },
     vocabulary(): HeldEntry[] {
-      return selectVocabulary.all().map((row) => ({
-        ...JSON.parse(row.entry as string),
-        known: row.known === 1,
-      }));
+      return selectVocabulary.all().map(heldEntryFrom);
     },
     loadVocabulary(entries: VocabularyEntry[]) {
       inTransaction(() => {
@@ -438,18 +437,22 @@ export function openStore(path: string) {
         }
       });
     },
-    correctVocabularyEntry(entry: VocabularyEntry, heldWord?: string): boolean {
-      const heldKey =
-        heldWord === undefined ? vocabularyKey(entry) : vocabularyKey({ word: heldWord });
-      const { changes } = updateVocabularyEntry.run(
-        vocabularyKey(entry),
-        JSON.stringify(entry),
-        heldKey,
-      );
-      return changes > 0;
-    },
-    markKnown(entry: VocabularyEntry) {
-      updateKnown.run(vocabularyKey(entry));
+    correctVocabularyEntry(
+      heldAs: VocabularyEntry,
+      correct: (heldEntry: HeldEntry) => HeldEntry,
+    ): boolean {
+      return inTransaction(() => {
+        const row = selectVocabularyEntry.get(vocabularyKey(heldAs));
+        if (row === undefined) return false;
+        const { known, ...entry } = correct(heldEntryFrom(row));
+        updateVocabularyEntry.run(
+          vocabularyKey(entry),
+          JSON.stringify(entry),
+          known ? 1 : 0,
+          vocabularyKey(heldAs),
+        );
+        return true;
+      });
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
@@ -494,7 +497,13 @@ function leftoverFrom(row: Record<string, unknown> | undefined): Leftover {
 }
 
 function vocabularyKey(entry: VocabularyEntry) {
-  return "word" in entry ? entry.word.toLowerCase() : `no amount: ${entry.noAmountIngredientKey}`;
+  return "word" in entry
+    ? entry.word.trim().split(/\s+/).join(" ").toLowerCase()
+    : `no amount: ${entry.noAmountIngredientKey}`;
+}
+
+function heldEntryFrom(row: Record<string, unknown>): HeldEntry {
+  return { ...JSON.parse(row.entry as string), known: row.known === 1 };
 }
 
 function tokenHash(token: string) {

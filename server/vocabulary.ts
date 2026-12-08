@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import { openLiveOrFixtureStore } from "./store.ts";
 
 export type VocabularyEntry =
@@ -12,8 +13,10 @@ export type ShownIngredientLine = {
   quantity?: number;
 };
 export type Gloss =
-  | { localWord: string; textIndex: number; end: number }
+  | { localWord: string; textIndex: number; wordEnd: number }
   | { howTo: string; label: string };
+
+const shortestInflectedLength = 3;
 
 function regularForms(word: string): string[] {
   const stem = word.slice(0, -1);
@@ -32,8 +35,9 @@ function formsPattern(word: string) {
   const eachWord = word
     .trim()
     .split(/\s+/)
-    .map((part) => `(?:${regularForms(part).map(RegExp.escape).join("|")})`);
-  return new RegExp(`(?<![\\p{L}\\p{N}-])${eachWord.join("\\s+")}(?![\\p{L}\\p{N}-])`, "giu");
+    .map((part) => (part.length < shortestInflectedLength ? [part] : regularForms(part)))
+    .map((forms) => `(?:${forms.map(RegExp.escape).join("|")})`);
+  return new RegExp(`(?<![\\p{L}\\p{N}])${eachWord.join("\\s+")}(?![\\p{L}\\p{N}])`, "giu");
 }
 
 export function glosses(
@@ -60,20 +64,24 @@ export function glosses(
       coveredTo = end;
       if (entry.known || glossed.has(entry)) return [];
       glossed.add(entry);
-      if (entry.localWord) return [{ localWord: entry.localWord, textIndex, end }];
+      if (entry.localWord) return [{ localWord: entry.localWord, textIndex, wordEnd: end }];
       return entry.howTo ? [{ howTo: entry.howTo, label: entry.word }] : [];
     });
   });
   const noAmountGlosses = ingredientLines.flatMap((line): Gloss[] => {
     if (line.quantity !== undefined) return [];
     const entry = vocabulary.find(
-      (held) =>
-        "noAmountIngredientKey" in held && held.noAmountIngredientKey === line.ingredientKey,
+      (heldEntry) =>
+        "noAmountIngredientKey" in heldEntry &&
+        heldEntry.noAmountIngredientKey === line.ingredientKey,
     );
     return entry?.howTo && !entry.known ? [{ howTo: entry.howTo, label: line.name }] : [];
   });
   return [...wordGlosses, ...noAmountGlosses];
 }
+
+const entryShape =
+  "isn't a vocabulary entry: a word with at most one of localWord and howTo, or a noAmountIngredientKey the store holds with at most a howTo";
 
 const isText = (value: unknown) => typeof value === "string" && value.trim() !== "";
 
@@ -100,31 +108,44 @@ function isVocabularyEntry(
 }
 
 if (import.meta.main) {
-  const [command, heldWord] = process.argv.slice(2);
+  const { values, positionals } = parseArgs({
+    options: { "no-amount": { type: "boolean", default: false } },
+    allowPositionals: true,
+  });
+  const [command, heldWordOrKey] = positionals;
   const store = openLiveOrFixtureStore(process.env.EVEY_LIVE_STORE_PATH);
+  const isEntry = (value: unknown) =>
+    isVocabularyEntry(value, (key) => store.ingredient(key) !== undefined);
   try {
-    if (command !== "load" && command !== "correct") {
-      throw new Error(
-        "Usage: npm run vocabulary -- load < <vocabulary file>, or correct [<held word>] < <entry file>",
-      );
-    }
-    const read: unknown = JSON.parse(readFileSync(0, "utf8"));
-    const entries = command === "load" && Array.isArray(read) ? read : [read];
-    const refusedIndex = entries.findIndex(
-      (entry) => !isVocabularyEntry(entry, (key) => store.ingredient(key) !== undefined),
-    );
-    if (refusedIndex >= 0) {
-      throw new Error(
-        `Entry ${refusedIndex + 1} isn't a vocabulary entry: a word with at most one of localWord and howTo, or a noAmountIngredientKey the store holds with at most a howTo`,
-      );
-    }
-    if (command === "load") {
+    if (command === "load" && heldWordOrKey === undefined) {
+      const parsedInput: unknown = JSON.parse(readFileSync(0, "utf8"));
+      const entries = Array.isArray(parsedInput) ? parsedInput : [parsedInput];
+      const refusedIndex = entries.findIndex((entry) => !isEntry(entry));
+      if (refusedIndex >= 0) throw new Error(`Entry ${refusedIndex + 1} ${entryShape}`);
       store.loadVocabulary(entries);
       console.log(`${entries.length} entries loaded`);
-    } else if (store.correctVocabularyEntry(entries[0], heldWord)) {
+    } else if (command === "correct" && heldWordOrKey !== undefined) {
+      const changes: unknown = JSON.parse(readFileSync(0, "utf8"));
+      const heldAs = values["no-amount"]
+        ? { noAmountIngredientKey: heldWordOrKey }
+        : { word: heldWordOrKey };
+      const corrected = store.correctVocabularyEntry(heldAs, (heldEntry) => {
+        const { known, ...entry } = Object.fromEntries(
+          Object.entries({ ...heldEntry, ...(changes as object) }).filter(
+            ([, value]) => value !== null,
+          ),
+        );
+        if (typeof known !== "boolean" || !isEntry(entry)) {
+          throw new Error(`The corrected entry ${entryShape}, and known is true or false`);
+        }
+        return { ...entry, known };
+      });
+      if (!corrected) throw new Error("The vocabulary holds no such entry");
       console.log("1 entry corrected");
     } else {
-      throw new Error("The vocabulary holds no such entry");
+      throw new Error(
+        "Usage: npm run vocabulary -- load < <vocabulary file>, or correct [--no-amount] <held word or ingredient key> < <changes file>",
+      );
     }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
