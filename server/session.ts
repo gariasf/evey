@@ -105,6 +105,7 @@ export function pressNext(
 }
 
 export function pressUndo(store: Store, frameId: string, at: Date) {
+  let session = store.session(at);
   const entry = store.popTrail();
   if (entry === undefined) return;
   if (entry.undoes === "session end") {
@@ -117,17 +118,28 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
   }
   store.logInput("undo", at);
   store.saveOpened(undefined);
-  let session = store.session(at);
   if (entry.undoes === "word marked known") store.unmarkWordKnown(entry.word);
   else if (!("stepsDone" in entry)) {
     store.undoLeftoverPress(entry.undoes, entry.leftoverId, entry.addedLeftoverId);
   } else if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
-    const timerEndsMs = entry.timers.map((timer) => timer.endsAtUnixSeconds * 1000);
+    const recipe = store.recipe(entry.recipeId);
+    const [stepUndone] = recipe ? stepsAhead(recipe, entry.stepsDone) : [];
+    const timersLeft = session?.timers;
+    const timers = entry.timers.filter(
+      (timer) =>
+        timersLeft === undefined ||
+        stepUndone?.inputs.includes(timer.stepId) ||
+        timersLeft.some(
+          (left) =>
+            left.stepId === timer.stepId && left.endsAtUnixSeconds === timer.endsAtUnixSeconds,
+        ),
+    );
+    const timerEndsMs = timers.map((timer) => timer.endsAtUnixSeconds * 1000);
     session = {
       recipeId: entry.recipeId,
       stepsDone: entry.stepsDone,
       roundsDone: entry.roundsDone,
-      timers: entry.timers,
+      timers,
       idleFrom: new Date(Math.max(at.getTime(), ...timerEndsMs)),
     };
   }

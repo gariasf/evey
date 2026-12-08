@@ -429,10 +429,10 @@ export function openStore(path: string) {
         const today = dayOf(at);
         const leftover = openLeftover(id, today);
         if (leftover === undefined || !pressesOffered(leftover).includes(press)) return;
-        let added: Leftover | undefined;
+        let addedLeftover: Leftover | undefined;
         switch (press) {
           case "froze it":
-            added = addLeftover(
+            addedLeftover = addLeftover(
               leftover,
               leftover.cookedOn,
               addMonths(today, defaultValue("freezer keep months")),
@@ -441,7 +441,7 @@ export function openStore(path: string) {
             break;
           case "thawed":
             endLeftover.run(today, press, id);
-            added = addLeftover(
+            addedLeftover = addLeftover(
               leftover,
               leftover.cookedOn,
               addDays(today, defaultValue("thawed keep days")),
@@ -451,7 +451,7 @@ export function openStore(path: string) {
             endLeftover.run(today, press, id);
         }
         insertInput.run(press, at.toISOString());
-        return { undoes: press, leftoverId: id, addedLeftoverId: added?.id };
+        return { undoes: press, leftoverId: id, addedLeftoverId: addedLeftover?.id };
       });
     },
     undoLeftoverPress(press: LeftoverPress, leftoverId: number, addedLeftoverId?: number) {

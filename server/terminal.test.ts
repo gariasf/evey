@@ -1119,3 +1119,46 @@ test("a new plan drops the trail: undo in its session changes nothing", async ()
     ["plan set", "plan set"],
   );
 });
+
+test("undo leaves a timer done banner dismissed since the press it walks back", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const porkBowl = terminal.store.recipe("fixture-ginger-pork-bowl");
+  assert.ok(porkBowl);
+  const walkAway = { minutes: 5, attention: "walk-away" as const };
+  const walkAwayGrate = {
+    ...porkBowl,
+    source: {
+      ...porkBowl.source,
+      steps: porkBowl.source.steps.map((step) =>
+        step.id === "grate" ? { ...step, timer: walkAway } : step,
+      ),
+    },
+  };
+  assert.deepEqual(terminal.store.importRecipe(walkAwayGrate), []);
+  await openStep(terminal, porkBowl.id, 3);
+  now = new Date(fixedNow.getTime() + 5 * 60_000);
+  const timerDone = await terminal.post();
+  assert.equal(stopCount(timerDone), 1, "the banner's gloss");
+  const dismissed = await terminal.post(
+    gridPress(timerDone.headers.get(terminalHeaders.frameId), now),
+  );
+  const undone = await terminal.post(
+    undoPress(dismissed.headers.get(terminalHeaders.frameId), now),
+  );
+  assertMatchesGolden("step-fixture-ginger-pork-bowl-2", await frameOf(undone));
+  assert.equal(undone.headers.get(terminalHeaders.timerSlots), null);
+});
+
+test("undo after the session aged out changes nothing and logs no input", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const step = await openStep(terminal, "fixture-plain-rice", 2);
+  now = new Date(fixedNow.getTime() + 13 * hourMs);
+  const home = await terminal.post(undoPress(step.headers.get(terminalHeaders.frameId), now));
+  assert.equal(home.headers.get(terminalHeaders.refreshKind), "full");
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set"],
+  );
+});
