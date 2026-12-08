@@ -145,10 +145,12 @@ struct Request {
   uint32_t sequence = 0;
   time_t timerEndsAtUnixSeconds = 0;
   bool waitsForWifi = false;
+  bool sent = false;
 };
 
 struct Reply {
   bool answered = false;
+  bool sent = false;
   int status = 0;
   size_t bodyLength = 0;
   char frameId[24] = "";
@@ -673,6 +675,7 @@ bool requestFromServer(const char* method, const char* path, const Request& requ
       "Firmware-Version: %s\r\nWake-Reason: %s\r\n\r\n%s",
       method, path, serverName.c_str(), (unsigned)strlen(request.body), token.c_str(),
       (unsigned long)millivolts, rssi, firmwareVersion, request.wakeReason, request.body);
+  reply.sent = true;
   reply.requestOutMs = msSince(request.startUs);
   Serial.printf("request address=%s port=%u wake_reason=%s battery_mv=%lu rssi=%d\n",
                 serverAddress.toString().c_str(), port, request.wakeReason,
@@ -999,6 +1002,7 @@ void showPress(const Reply& reply) {
     }
     pressAwaitsRetry = true;
     pressRetryAtMs = millis() + pressRetryDelayMs;
+    if (reply.sent) pendingRequest.sent = true;
     Serial.printf("press_failed sequence=%lu status=%d\n", (unsigned long)pendingRequest.sequence,
                   reply.status);
     return;
@@ -1054,7 +1058,10 @@ void dropTimer(time_t endsAtUnixSeconds) {
 bool undoLastPress(uint32_t keyEdgeUs) {
   if (frameUnanswered && pendingRequest.sequence != 0) {
     Request withdrawn;
-    if (!pressAwaitsRetry && xQueueReceive(requests, &withdrawn, 0) != pdTRUE) return false;
+    if (pendingRequest.sent ||
+        (!pressAwaitsRetry && xQueueReceive(requests, &withdrawn, 0) != pdTRUE)) {
+      return false;
+    }
     if (panelPowered) {
       waitReady();
       powerOffPanel();
@@ -1082,8 +1089,10 @@ void handleKeyEdge(Key key) {
   const char* ignoredReason = nullptr;
   if (!frame) ignoredReason = "panel";
   else if (worksWhileUnanswered && wasRinging) ignoredReason = "ring";
-  else if (key == Key::undo && undoQueued) ignoredReason = "unanswered";
-  else if (!worksWhileUnanswered && (frameUnanswered || pressQueued)) ignoredReason = "unanswered";
+  else if (key == Key::undo && (undoQueued || !shownFrameId[0])) ignoredReason = "unanswered";
+  else if (!worksWhileUnanswered && (frameUnanswered || pressQueued || undoQueued)) {
+    ignoredReason = "unanswered";
+  }
   if (ignoredReason) {
     Serial.printf("press_ignored key=%s reason=%s\n", keyName(key), ignoredReason);
   } else if (key == Key::move) {

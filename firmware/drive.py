@@ -362,7 +362,6 @@ def undo():
         sys.exit(f"undo stopped: the frame did not go back to {frame_before}")
     if int(fields(undone)["timers"]) != timers_after_next - 1:
         sys.exit("undo stopped: the undone step's timer is still running")
-    print(f"undo on the server frame_id={frame_before} timers={timers_after_next - 1}", flush=True)
 
     settings = board_status()
     ask(f"server {settings['server']} {closed_port}", "server ", "server name=")
@@ -378,7 +377,7 @@ def undo():
     lines = press_key("next", ("press ", "press_failed"))
     if not any(line.startswith("timer_started") for line in lines) or not lines[-1].startswith("press "):
         sys.exit("undo stopped: the server did not take Next on the same step after the drop")
-    print(f"undo in the outbox frame_id={frame_before} then next on it again", flush=True)
+    print(f"undo frame_id={frame_before} server=undone outbox=dropped", flush=True)
 
 
 def console():
