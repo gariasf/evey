@@ -24,6 +24,7 @@ export const terminalHeaders = {
   nextStartsTimerSeconds: "Next-Starts-Timer-Seconds",
   glyphStrip: "Glyph-Strip",
   glyphs: "Glyphs",
+  utcOffsetMinutes: "Utc-Offset-Minutes",
 } as const;
 
 export const tokenScheme = "Bearer";
@@ -171,6 +172,7 @@ export function createApp(
           [terminalHeaders.nextStartsTimerSeconds]: String(nextStartsTimerSeconds),
         }),
         [terminalHeaders.glyphStrip]: (await loadGlyphStrip()).name,
+        [terminalHeaders.utcOffsetMinutes]: String(-clock().getTimezoneOffset()),
         Date: clock().toUTCString(),
       });
     })
