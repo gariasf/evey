@@ -26,6 +26,9 @@ constexpr uint8_t batteryEnablePin = 21;
 constexpr uint8_t nextKeyPin = 3;
 constexpr uint8_t buzzerPin = 45;
 constexpr uint32_t buzzerFrequencyHz = 2700;
+constexpr uint8_t buzzerDutyBits = 10;
+constexpr uint8_t ringDutyPercent = 12;
+constexpr uint8_t loudestDutyPercent = 50;
 constexpr uint32_t beepMs = 200;
 constexpr uint32_t beepPeriodMs = 400;
 constexpr uint32_t ringDurationMs = 30000;
@@ -162,8 +165,9 @@ bool currentFrameDue = false;
 bool pressAwaitsRetry = false;
 uint32_t pressRetryAtMs = 0;
 bool ringing = false;
+bool beepSounding = false;
 uint32_t ringStartMs = 0;
-uint32_t nextBeepMs = 0;
+uint32_t ringDuty = 0;
 GlyphStrip glyphStrip;
 GlyphStrip fetchedGlyphStrip;
 std::atomic<bool> glyphStripFetched{false};
@@ -333,14 +337,26 @@ void drawMinutes(const Timer& timer, int32_t minutes) {
   }
 }
 
+void startRing(uint8_t dutyPercent) {
+  ringing = true;
+  ringStartMs = millis();
+  ringDuty = ((1 << buzzerDutyBits) - 1) * min(dutyPercent, loudestDutyPercent) / 100;
+}
+
+void stopRing() {
+  if (!ringing) return;
+  ringing = beepSounding = false;
+  ledcWrite(buzzerPin, 0);
+  Serial.println("ring_done");
+}
+
 void ringEndedTimers(time_t now) {
   for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
     Timer& timer = timers[timerIndex];
     if (timer.hasRung || timer.endsAtUnixSeconds > now) continue;
     timer.hasRung = true;
     timer.shownMinutes = -1;
-    ringing = true;
-    ringStartMs = nextBeepMs = millis();
+    startRing(ringDutyPercent);
     currentFrameDue = true;
     Serial.printf("timer_rung ends_unix_s=%ld\n", (long)timer.endsAtUnixSeconds);
   }
@@ -398,15 +414,16 @@ void showStamp() {
 }
 
 void soundBuzzer() {
-  const uint32_t nowMs = millis();
-  if (!ringing || (int32_t)(nowMs - nextBeepMs) < 0) return;
-  if (nowMs - ringStartMs >= ringDurationMs) {
-    ringing = false;
-    Serial.println("ring_done");
+  if (!ringing) return;
+  const uint32_t ringMs = millis() - ringStartMs;
+  if (ringMs >= ringDurationMs) {
+    stopRing();
     return;
   }
-  tone(buzzerPin, buzzerFrequencyHz, beepMs);
-  nextBeepMs = nowMs + beepPeriodMs;
+  const bool beepDue = ringMs % beepPeriodMs < beepMs;
+  if (beepDue == beepSounding) return;
+  beepSounding = beepDue;
+  ledcWrite(buzzerPin, beepDue ? ringDuty : 0);
 }
 
 uint32_t readBigEndian(const uint8_t* bytes) {
@@ -920,10 +937,7 @@ void showPress(const Reply& reply) {
 }
 
 void handleNextEdge() {
-  if (ringing) {
-    ringing = false;
-    Serial.println("ring_done");
-  }
+  stopRing();
   if (!frame) {
     Serial.println("press_ignored key=next reason=panel");
     return;
@@ -972,6 +986,11 @@ void handleLine(char* line, bool pressesOnly) {
   } else if (strcmp(command, "press") == 0) {
     if (strcmp(argument, "next") == 0) handleNextEdge();
     else Serial.println("press_usage press next");
+  } else if (strcmp(command, "ring") == 0) {
+    const uint8_t dutyPercent = *argument ? atoi(argument) : ringDutyPercent;
+    stopRing();
+    if (dutyPercent > 0) startRing(dutyPercent);
+    Serial.printf("ring duty_percent=%u\n", dutyPercent);
   } else if (strcmp(command, "frame") == 0) {
     Serial.printf("frame rows=%u row_bytes=%u\n", panelHeight, (unsigned)rowBytes);
     char rowText[rowBytes * 2 + 2];
@@ -1045,6 +1064,8 @@ void setup() {
   replies = xQueueCreate(1, sizeof(Reply));
   pinMode(batteryEnablePin, OUTPUT);
   pinMode(nextKeyPin, INPUT_PULLUP);
+  ledcAttach(buzzerPin, buzzerFrequencyHz, buzzerDutyBits);
+  ledcWrite(buzzerPin, 0);
   preferences.begin("evey");
   shownFrame = static_cast<uint8_t*>(ps_malloc(frameBytes));
   incomingFrame = static_cast<uint8_t*>(ps_malloc(frameBytes));
