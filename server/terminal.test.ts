@@ -443,6 +443,7 @@ test("Next on a session start whose plan was replaced starts no session and answ
   assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
   const home = await terminal.post();
   const oldSessionStart = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(oldSessionStart));
   assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
   const response = await terminal.post(
     nextPress(oldSessionStart.headers.get(terminalHeaders.frameId)),
@@ -716,6 +717,16 @@ test("Next with nothing picked on a leftover's detail goes home and changes noth
   const home = await terminal.post(nextPress(detail.headers.get(terminalHeaders.frameId)));
   assertMatchesGolden("home-rice-leftover", await frameOf(home));
   assert.deepEqual(terminal.store.leftovers("2026-12-06"), [leftover]);
+});
+
+test("Next with nothing picked on a leftover's detail goes home with a plan set, and opens no session start", async () => {
+  const terminal = freshTerminal();
+  cookedOnSunday(terminal, "fixture-plain-rice");
+  assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
+  const home = await terminal.post();
+  const detail = await pressStop(terminal, home, 0);
+  const response = await terminal.post(nextPress(detail.headers.get(terminalHeaders.frameId)));
+  assert.deepEqual(await frameOf(response), await frameOf(home));
 });
 
 test("froze it on put away adds a freezer leftover, and the same press sent twice adds one", async () => {
