@@ -419,6 +419,38 @@ test("a plan posted from the backoffice at ×2 makes Next on home open its sessi
   );
 });
 
+test("a plan set after home was fetched with none: one Next naming that home opens its session start", async () => {
+  const terminal = freshTerminal();
+  const home = await terminal.post();
+  assertMatchesGolden("home-empty", await frameOf(home));
+  assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
+  const response = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(response));
+});
+
+test("a plan replaced after home showed the old one: one Next naming that home opens the new plan's session start", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
+  const home = await terminal.post();
+  assertMatchesGolden("home-fixture-plain-rice", await frameOf(home));
+  assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
+  const response = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-ginger-pork-bowl", await frameOf(response));
+});
+
+test("Next on a session start whose plan was replaced starts no session and answers the new plan's session start", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
+  const home = await terminal.post();
+  const oldSessionStart = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
+  const response = await terminal.post(
+    nextPress(oldSessionStart.headers.get(terminalHeaders.frameId)),
+  );
+  assertMatchesGolden("session-start-fixture-ginger-pork-bowl", await frameOf(response));
+  assert.equal(terminal.store.session(fixedNow), undefined);
+});
+
 test("at ×2, Next walks the pancake's steps with scaled amounts and runs its one-portion pan step in two rounds", async (context: TestContext) => {
   assert.equal(store.setPlan("fixture-chicken-cabbage-pancake", fixedNow, 2), true);
   const token = withToken(store.mintToken());
