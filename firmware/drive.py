@@ -21,6 +21,7 @@ cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
+ring_to_sleep_timeout_s = 900
 closed_port = 1
 press_outcomes = ("press ", "press_failed", "press_dropped", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
@@ -301,6 +302,17 @@ def timer(timeout_s, frames_directory=None):
     def log(line):
         print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
 
+    def log_until(prefix, wait_s):
+        deadline_s = time.monotonic() + wait_s
+        while time.monotonic() < deadline_s:
+            line = read_line()
+            if line is None:
+                continue
+            log(line)
+            if line.startswith(prefix):
+                return True
+        return False
+
     for _ in range(timer_press_limit):
         send("press next")
         lines = wait_for(("press ", "press_failed"), timeout_s=30)
@@ -312,19 +324,12 @@ def timer(timeout_s, frames_directory=None):
         sys.exit("timer stopped: no press started a timer")
     if frames_directory:
         save_frame(Path(frames_directory) / "timer-started.png")
-    deadline_s = time.monotonic() + timeout_s
-    while time.monotonic() < deadline_s:
-        line = read_line()
-        if line is None:
-            continue
-        log(line)
-        if line.startswith("timer_rung") and frames_directory:
-            send("status")
-        if line.startswith("ring_done"):
-            if frames_directory:
-                save_frame(Path(frames_directory) / "ring-done.png")
-            return
-    sys.exit("timer stopped: the ring did not end before the timeout")
+    if not log_until("ring_done", timeout_s):
+        sys.exit("timer stopped: the ring did not end before the timeout")
+    if frames_directory:
+        save_frame(Path(frames_directory) / "ring-done.png")
+    if not log_until("deep_sleep", ring_to_sleep_timeout_s):
+        sys.exit("timer stopped: the board did not sleep after the ring")
 
 
 def undo():
