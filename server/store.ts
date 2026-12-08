@@ -39,7 +39,7 @@ export type Shown = {
   leftoverIds?: number[];
   leftoverId?: number;
   leftoverPresses?: LeftoverPress[];
-  glossedEntries?: VocabularyEntry[];
+  glossedEntries?: HeldEntry[];
 };
 export const inputKinds = [
   "plan set",
