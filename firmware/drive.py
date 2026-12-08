@@ -21,7 +21,8 @@ cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
-press_outcomes = ("press ", "press_failed", "press_ignored", "press_usage", "move ")
+closed_port = 1
+press_outcomes = ("press ", "press_failed", "press_dropped", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
 
 board = serial.Serial()
@@ -326,6 +327,60 @@ def timer(timeout_s, frames_directory=None):
     sys.exit("timer stopped: the ring did not end before the timeout")
 
 
+def undo():
+    start_s = time.monotonic()
+
+    def press_key(key, until):
+        send(f"press {key}")
+        lines = wait_for(until, timeout_s=30)
+        for line in lines:
+            print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
+        return lines
+
+    def fields(line):
+        return dict(pair.split("=", 1) for pair in line.split()[1:])
+
+    def board_status():
+        send("status")
+        line = last_line_if(wait_for(("status ",), timeout_s=10), "status ")
+        if not line:
+            sys.exit("undo stopped: the board gave no status")
+        return fields(line)
+
+    for _ in range(timer_press_limit):
+        frame_before = board_status()["frame_id"]
+        lines = press_key("next", ("press ", "press_failed"))
+        if not lines or not lines[-1].startswith("press "):
+            sys.exit("undo stopped: the server did not answer Next")
+        if any(line.startswith("timer_started") for line in lines):
+            break
+    else:
+        sys.exit("undo stopped: no press started a timer")
+    timers_after_next = int(fields(lines[-1])["timers"])
+    undone = last_line_if(press_key("long-move", ("press ", "press_failed")), "press ")
+    if not undone or fields(undone)["frame_id"] != frame_before:
+        sys.exit(f"undo stopped: the frame did not go back to {frame_before}")
+    if int(fields(undone)["timers"]) != timers_after_next - 1:
+        sys.exit("undo stopped: the undone step's timer is still running")
+    print(f"undo on the server frame_id={frame_before} timers={timers_after_next - 1}", flush=True)
+
+    settings = board_status()
+    ask(f"server {settings['server']} {closed_port}", "server ", "server name=")
+    try:
+        lines = press_key("next", ("press_failed",))
+        if not any(line.startswith("timer_started") for line in lines):
+            sys.exit("undo stopped: Next in the outbox started no timer")
+        lines = press_key("long-move", ("timer_dropped", "press_ignored"))
+        if not last_line_if(lines, "timer_dropped") or not any(line.startswith("press_dropped") for line in lines):
+            sys.exit("undo stopped: the press in the outbox was not dropped with its timer")
+    finally:
+        ask(f"server {settings['server']} {settings['port']}", "server ", "server name=")
+    lines = press_key("next", ("press ", "press_failed"))
+    if not any(line.startswith("timer_started") for line in lines) or not lines[-1].startswith("press "):
+        sys.exit("undo stopped: the server did not take Next on the same step after the drop")
+    print(f"undo in the outbox frame_id={frame_before} then next on it again", flush=True)
+
+
 def console():
     start_s = time.monotonic()
     input_closed = threading.Event()
@@ -354,6 +409,8 @@ elif command == "reconnect":
     reconnect()
 elif command == "press":
     press(sys.argv[3:])
+elif command == "undo":
+    undo()
 elif command == "timer":
     timer(float(sys.argv[3]), *sys.argv[4:5])
 elif command == "frame":
