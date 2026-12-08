@@ -4,7 +4,7 @@ import { roundCount } from "./scaling.ts";
 import { gridScreen, home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
 import type { Opened, Session, Shown, Store } from "./store.ts";
 
-function walkAwaySeconds(step: Step): number {
+export function walkAwaySeconds(step: Step): number {
   return step.timer?.attention === "walk-away" ? Math.round(step.timer.minutes * 60) : 0;
 }
 
