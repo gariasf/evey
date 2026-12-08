@@ -43,10 +43,16 @@ export function pressNext(
     const opened = openedId === undefined ? undefined : store.openLeftover(openedId, dayOf(at));
     if (opened) return { screen: "leftover detail", leftover: opened };
     const press = shown.leftoverPresses?.[stop];
-    if (press && shown.leftoverId !== undefined) store.pressLeftover(shown.leftoverId, press, at);
+    const trailEntry =
+      press && shown.leftoverId !== undefined
+        ? store.pressLeftover(shown.leftoverId, press, at)
+        : undefined;
+    if (trailEntry) store.pushTrail(trailEntry);
     const glossedEntry = shown.glossedEntries?.[stop];
     if (glossedEntry === undefined) return;
-    store.markWordKnown(glossedEntry, at);
+    if (store.markWordKnown(glossedEntry, at)) {
+      store.pushTrail({ undoes: "word marked known", word: glossedEntry });
+    }
     const session = store.session(at);
     if (session !== undefined && session.recipeId === shown.recipeId) {
       store.saveSession(afterPress(session, shown, at));
@@ -74,9 +80,15 @@ export function pressNext(
       const timerSeconds = walkAwaySeconds(current);
       const endsAtUnixSeconds = Math.floor(at.getTime() / 1000) + timerSeconds;
       const pressedSession = afterPress(session, shown, at);
-      const timers = (pressedSession.timers ?? []).filter(
-        (timer) => !current.inputs.includes(timer.stepId),
-      );
+      const timersBefore = pressedSession.timers ?? [];
+      const timers = timersBefore.filter((timer) => !current.inputs.includes(timer.stepId));
+      store.pushTrail({
+        undoes: "step done",
+        recipeId: session.recipeId,
+        stepsDone: session.stepsDone,
+        roundsDone: session.roundsDone,
+        timers: timersBefore,
+      });
       store.saveSession({
         ...pressedSession,
         stepsDone: marksDone === "round" ? session.stepsDone : [...session.stepsDone, current.id],
@@ -90,6 +102,36 @@ export function pressNext(
   }
   const leftover = store.endSession(at);
   return leftover && { screen: "put away", leftover };
+}
+
+export function pressUndo(store: Store, frameId: string, at: Date) {
+  const entry = store.popTrail();
+  if (entry === undefined) return;
+  if (entry.undoes === "session end") {
+    const opened = store.opened();
+    if (opened?.screen !== "put away" || opened.leftover.id !== entry.leftoverId) {
+      store.clearTrail();
+      return;
+    }
+    store.undoSessionEnd(entry.recipeId, entry.multiplier, entry.leftoverId);
+  }
+  store.logInput("undo", at);
+  store.saveOpened(undefined);
+  let session = store.session(at);
+  if (entry.undoes === "word marked known") store.unmarkWordKnown(entry.word);
+  else if (!("stepsDone" in entry)) {
+    store.undoLeftoverPress(entry.undoes, entry.leftoverId, entry.addedLeftoverId);
+  } else if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
+    const timerEndsMs = entry.timers.map((timer) => timer.endsAtUnixSeconds * 1000);
+    session = {
+      recipeId: entry.recipeId,
+      stepsDone: entry.stepsDone,
+      roundsDone: entry.roundsDone,
+      timers: entry.timers,
+      idleFrom: new Date(Math.max(at.getTime(), ...timerEndsMs)),
+    };
+  }
+  if (session) store.saveSession(afterPress(session, store.shownByFrame(frameId) ?? {}, at));
 }
 
 export function pressGrid(store: Store, frameId: string, at: Date) {

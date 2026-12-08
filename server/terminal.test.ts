@@ -68,6 +68,11 @@ function gridPress(frameId: string | null, pressedAt = fixedNow) {
   return press(lastSequence, frameId, "", "grid", pressedAt);
 }
 
+function undoPress(frameId: string | null, pressedAt = fixedNow) {
+  lastSequence++;
+  return press(lastSequence, frameId, "", "undo", pressedAt);
+}
+
 function pressLog(log: { mock: { calls: { arguments: unknown[] }[] } }) {
   return log.mock.calls
     .map((call) => call.arguments.join(" "))
@@ -993,4 +998,124 @@ test("each round of a walk-away step starts its full timer, a press time ahead o
     .map((slot) => slot.split(",")[4]);
   assert.deepEqual(slotEnds, ["1796584140", "1796584200"]);
   assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
+});
+
+const undo = (terminal: ReturnType<typeof freshTerminal>, response: Response) =>
+  terminal.post(undoPress(response.headers.get(terminalHeaders.frameId)));
+
+test("undo after a walk-away step's done answers the step again, with its timer gone from the headers", async () => {
+  const terminal = freshTerminal();
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  const season = await terminal.post(nextPress(simmer.headers.get(terminalHeaders.frameId)));
+  assert.notEqual(season.headers.get(terminalHeaders.timerSlots), null);
+  const undone = await undo(terminal, season);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-4", await frameOf(undone));
+  assert.equal(undone.headers.get(terminalHeaders.timerSlots), null);
+  assert.equal(undone.headers.get(terminalHeaders.nextStartsTimerSeconds), "1200");
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "undo"],
+  );
+});
+
+test("undo after a word marked known answers the step with its gloss again", async () => {
+  const terminal = freshTerminal();
+  const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
+  const marked = await pressStop(terminal, step, 0);
+  assert.equal(marked.headers.get(terminalHeaders.moveStops), null);
+  const undone = await undo(terminal, marked);
+  assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(undone));
+  assert.equal(stopCount(undone), 1);
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "word marked known", "undo"],
+  );
+});
+
+test("undo reverses froze it, thawed and finished: each answers home as it was before the press", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
+  const fridgeHome = await terminal.post();
+  const fridgeHomeFrame = await frameOf(fridgeHome);
+  const frozen = await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 1);
+  assertMatchesGolden("home-frozen", await frameOf(frozen));
+  assert.deepEqual(await frameOf(await undo(terminal, frozen)), fridgeHomeFrame);
+  await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 1);
+  now = new Date("2026-12-14T18:30:00Z");
+  const freezerHome = await terminal.post();
+  const freezerHomeFrame = await frameOf(freezerHome);
+  const thaw = async () =>
+    pressStop(terminal, await pressStop(terminal, freezerHome, 0, now), 0, now);
+  const thawed = await thaw();
+  assertMatchesGolden("home-thawed", await frameOf(thawed));
+  assert.deepEqual(await frameOf(await undo(terminal, thawed)), freezerHomeFrame);
+  const finished = await pressStop(
+    terminal,
+    await pressStop(terminal, await thaw(), 0, now),
+    0,
+    now,
+  );
+  assertMatchesGolden("home-empty", await frameOf(finished));
+  assertMatchesGolden("home-thawed", await frameOf(await undo(terminal, finished)));
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "froze it", "undo", "froze it", "thawed", "undo", "thawed", "finished", "undo"],
+  );
+});
+
+test("undo on put away reopens the session on its last step and removes its leftover; once put away gives way, undo changes nothing", async () => {
+  const terminal = freshTerminal();
+  const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
+  const lastStepFrame = await frameOf(lastStep);
+  const putAway = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(putAway));
+  const reopened = await undo(terminal, putAway);
+  assert.deepEqual(await frameOf(reopened), lastStepFrame);
+  assert.equal(
+    reopened.headers.get(terminalHeaders.timerSlots),
+    lastStep.headers.get(terminalHeaders.timerSlots),
+  );
+  assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
+  const cook = await undo(terminal, reopened);
+  assertMatchesGolden("step-fixture-plain-rice-3", await frameOf(cook));
+  const fluff = await terminal.post(nextPress(cook.headers.get(terminalHeaders.frameId)));
+  await terminal.post(nextPress(fluff.headers.get(terminalHeaders.frameId)));
+  const home = await terminal.post();
+  assertMatchesGolden("home-rice-leftover", await frameOf(home));
+  assertMatchesGolden("home-rice-leftover", await frameOf(await undo(terminal, home)));
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "undo", "undo"],
+  );
+});
+
+test("undo walks back five presses, and a sixth changes nothing", async () => {
+  const terminal = freshTerminal();
+  const lastStep = await openStep(terminal, "fixture-chicken-vegetable-curry", 6);
+  let response = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  for (const stepNumber of [6, 5, 4, 3, 2]) {
+    response = await undo(terminal, response);
+    assertMatchesGolden(
+      `step-fixture-chicken-vegetable-curry-${stepNumber}`,
+      await frameOf(response),
+    );
+  }
+  response = await undo(terminal, response);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-2", await frameOf(response));
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "undo", "undo", "undo", "undo", "undo"],
+  );
+});
+
+test("a new plan drops the trail: undo in its session changes nothing", async () => {
+  const terminal = freshTerminal();
+  await openStep(terminal, "fixture-plain-rice", 3);
+  const firstStep = await openFirstStep(terminal, "fixture-plain-rice");
+  assertMatchesGolden("step-fixture-plain-rice-1", await frameOf(await undo(terminal, firstStep)));
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "plan set"],
+  );
 });
