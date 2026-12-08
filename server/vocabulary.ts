@@ -12,9 +12,10 @@ export type ShownIngredientLine = {
   ingredientKey: string;
   quantity?: number;
 };
-export type Gloss =
+export type Gloss = (
   | { localWord: string; textIndex: number; wordEnd: number }
-  | { howTo: string; label: string };
+  | { howTo: string; label: string }
+) & { entry: HeldEntry };
 
 const shortestInflectedLength = 3;
 
@@ -64,8 +65,8 @@ export function glosses(
       coveredTo = end;
       if (entry.known || glossed.has(entry)) return [];
       glossed.add(entry);
-      if (entry.localWord) return [{ localWord: entry.localWord, textIndex, wordEnd: end }];
-      return entry.howTo ? [{ howTo: entry.howTo, label: entry.word }] : [];
+      if (entry.localWord) return [{ localWord: entry.localWord, textIndex, wordEnd: end, entry }];
+      return entry.howTo ? [{ howTo: entry.howTo, label: entry.word, entry }] : [];
     });
   });
   const noAmountGlosses = ingredientLines.flatMap((line): Gloss[] => {
@@ -75,7 +76,7 @@ export function glosses(
         "noAmountIngredientKey" in heldEntry &&
         heldEntry.noAmountIngredientKey === line.ingredientKey,
     );
-    return entry?.howTo && !entry.known ? [{ howTo: entry.howTo, label: line.name }] : [];
+    return entry?.howTo && !entry.known ? [{ howTo: entry.howTo, label: line.name, entry }] : [];
   });
   return [...wordGlosses, ...noAmountGlosses];
 }

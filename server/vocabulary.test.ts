@@ -40,7 +40,7 @@ test("a no-amount entry glosses its ingredient's line only when the line gives n
   const vocabulary = [heldEntry({ noAmountIngredientKey: "oil", howTo: "oil how-to" })];
   const line = { text: " Frying oil", name: "Frying oil", ingredientKey: "oil" };
   assert.deepEqual(glosses(vocabulary, ["Fry"], [line]), [
-    { howTo: "oil how-to", label: "Frying oil" },
+    { howTo: "oil how-to", label: "Frying oil", entry: vocabulary[0] },
   ]);
   assert.deepEqual(
     glosses(vocabulary, ["Fry"], [{ ...line, text: "2 tbsp Frying oil", quantity: 2 }]),
@@ -66,12 +66,12 @@ test("glosses come in the order their words appear, once per word, then the no-a
   assert.deepEqual(
     glosses(vocabulary, ["Sear, flipping once, and sear again", "until golden"], lines),
     [
-      { localWord: "local sear", textIndex: 0, wordEnd: 4 },
-      { howTo: "flip how-to", label: "flip" },
-      { howTo: "golden how-to", label: "golden" },
-      { localWord: "local spoon", textIndex: 3, wordEnd: 6 },
-      { howTo: "oil how-to", label: "Frying oil" },
-      { howTo: "salt how-to", label: "salt" },
+      { localWord: "local sear", textIndex: 0, wordEnd: 4, entry: vocabulary[5] },
+      { howTo: "flip how-to", label: "flip", entry: vocabulary[4] },
+      { howTo: "golden how-to", label: "golden", entry: vocabulary[2] },
+      { localWord: "local spoon", textIndex: 3, wordEnd: 6, entry: vocabulary[3] },
+      { howTo: "oil how-to", label: "Frying oil", entry: vocabulary[1] },
+      { howTo: "salt how-to", label: "salt", entry: vocabulary[0] },
     ],
   );
 });
@@ -91,12 +91,12 @@ test("a word marked known, or held with no gloss, shows nothing; the longer of t
   assert.deepEqual(glosses(vocabulary, ["Whisk into boiling water"], [salt]), []);
   assert.deepEqual(glosses(vocabulary, ["Stir-fried, with as little oil as it takes"], []), []);
   assert.deepEqual(glosses(vocabulary, ["Fry in a little oil"], []), [
-    { howTo: "fry how-to", label: "fry" },
-    { howTo: "little how-to", label: "a little" },
+    { howTo: "fry how-to", label: "fry", entry: vocabulary[3] },
+    { howTo: "little how-to", label: "a little", entry: vocabulary[5] },
   ]);
   assert.deepEqual(glosses(vocabulary, ["Bring to a boil, then boil gently"], []), [
-    { howTo: "bring how-to", label: "bring to a boil" },
-    { howTo: "boil how-to", label: "boil" },
+    { howTo: "bring how-to", label: "bring to a boil", entry: vocabulary[2] },
+    { howTo: "boil how-to", label: "boil", entry: vocabulary[0] },
   ]);
 });
 

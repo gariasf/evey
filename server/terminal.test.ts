@@ -605,7 +605,7 @@ function pressStop(terminal: ReturnType<typeof freshTerminal>, response: Respons
   return terminal.post(nextPress(response.headers.get(terminalHeaders.frameId), String(stop)));
 }
 
-test("home lists each leftover row as a Move stop rectangle; a step frame sends no stops", async () => {
+test("home lists each leftover row as a Move stop rectangle; a step frame with no gloss sends no stops", async () => {
   const terminal = freshTerminal();
   cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
   cookedOnSunday(terminal, "fixture-plain-rice");
@@ -769,6 +769,70 @@ test("a Grid press counts as a press: the session ages out 12 h after it, not af
   const step = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   now = new Date(fixedNow.getTime() + 11 * hourMs);
   await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  const refreshKindAfter = async (elapsedMs: number) => {
+    now = new Date(fixedNow.getTime() + elapsedMs);
+    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+  };
+  assert.equal(await refreshKindAfter(23 * hourMs - 60_000), "partial");
+  assert.equal(await refreshKindAfter(23 * hourMs), "full");
+});
+
+async function openStep(
+  terminal: ReturnType<typeof freshTerminal>,
+  recipeId: string,
+  stepNumber: number,
+) {
+  let response = await openFirstStep(terminal, recipeId);
+  for (let stepsDone = 1; stepsDone < stepNumber; stepsDone++) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  return response;
+}
+
+const stopCount = (response: Response) =>
+  response.headers.get(terminalHeaders.moveStops)?.split(" ").length;
+
+test("a step frame lists each gloss as a Move stop; Next on a highlighted how-to answers the same step without it, and Next with none highlighted still marks the step done", async () => {
+  const terminal = freshTerminal();
+  const step = await openStep(terminal, "fixture-chicken-cabbage-pancake", 5);
+  assertMatchesGolden("step-fixture-chicken-cabbage-pancake-5", await frameOf(step));
+  assert.equal(stopCount(step), 4);
+  const marked = await pressStop(terminal, step, 2);
+  assert.equal(marked.headers.get(terminalHeaders.refreshKind), "partial");
+  assertMatchesGolden(
+    "step-fixture-chicken-cabbage-pancake-5-mayonnaise-known",
+    await frameOf(marked),
+  );
+  assert.equal(stopCount(marked), 3);
+  const putAway = await terminal.post(nextPress(marked.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("put-away-fixture-chicken-cabbage-pancake", await frameOf(putAway));
+});
+
+test("a word marked known on one recipe's step shows no gloss in another recipe, and the mark logs one input", async () => {
+  const terminal = freshTerminal();
+  const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
+  assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(step));
+  const marked = await pressStop(terminal, step, 0);
+  assertMatchesGolden("step-fixture-ginger-pork-bowl-1-grate-known", await frameOf(marked));
+  assert.equal(marked.headers.get(terminalHeaders.moveStops), null);
+  await pressStop(terminal, step, 0);
+  const curryStep = await openStep(terminal, "fixture-chicken-vegetable-curry", 2);
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-2-grate-known",
+    await frameOf(curryStep),
+  );
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "word marked known", "plan set"],
+  );
+});
+
+test("marking a word known counts as a press: the session ages out 12 h after it", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
+  now = new Date(fixedNow.getTime() + 11 * hourMs);
+  await pressStop(terminal, step, 0);
   const refreshKindAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
     return (await terminal.post()).headers.get(terminalHeaders.refreshKind);

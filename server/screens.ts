@@ -193,7 +193,9 @@ function withLocalWords(text: string, stepGlosses: Gloss[], textIndex: number, s
     if (!("localWord" in gloss) || gloss.textIndex !== textIndex) continue;
     const wordEndInText = gloss.wordEnd - startsAt;
     if (wordEndInText <= pieceStart || wordEndInText > text.length) continue;
-    pieces.push(html`${text.slice(pieceStart, wordEndInText)} (<i>${gloss.localWord}</i>)`);
+    pieces.push(
+      html`${text.slice(pieceStart, wordEndInText)} (<i data-stop>${gloss.localWord}</i>)`,
+    );
     pieceStart = wordEndInText;
   }
   return [...pieces, text.slice(pieceStart)];
@@ -403,7 +405,7 @@ export async function stepScreen(
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
   vocabulary: HeldEntry[],
-): Promise<string> {
+): Promise<{ screen: string; glossedEntries: HeldEntry[] }> {
   const { stepsDone } = session;
   const { ingredients, steps } = recipe.source;
   const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
@@ -423,9 +425,15 @@ export async function stepScreen(
     withLocalWords(text, stepGlosses, textIndex, startsAt);
   const howTos = stepGlosses.flatMap((gloss) =>
     "howTo" in gloss
-      ? html`<p class="how-to"><i><b>${gloss.label}:</b> ${gloss.howTo}</i></p>`
+      ? html`<p class="how-to" data-stop><i><b>${gloss.label}:</b> ${gloss.howTo}</i></p>`
       : [],
   );
+  const stopRank = (gloss: Gloss) =>
+    "howTo" in gloss ? 1 : gloss.textIndex < stepTexts.length ? 0 : 2;
+  // the order the [data-stop] glosses take in the document below
+  const glossedEntries = stepGlosses
+    .toSorted((first, second) => stopRank(first) - stopRank(second))
+    .map((gloss) => gloss.entry);
   const listItems = current.inputs.map((input) => {
     const lineIndex = shownLines.findIndex((line) => line.id === input);
     if (lineIndex < 0) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
@@ -436,7 +444,7 @@ export async function stepScreen(
     return html`<li><b>${glossed(quantityText, textIndex)}</b> ${showsShelfName ? html`<i>${glossedName}</i>` : glossedName}${glossed(noteText, textIndex, nameStart + name.length)}</li>`;
   });
   const equipment = (current.equipment ?? []).map(equipmentName);
-  return String(
+  const screen = String(
     await html`<!doctype html>
 <html>
 <head>
@@ -471,6 +479,7 @@ ${shrinkToFit(".now", ".text", `${recipe.id} step ${current.id} doesn't fit at $
 </html>
 `,
   );
+  return { screen, glossedEntries };
 }
 
 export async function gridScreen(
