@@ -323,13 +323,11 @@ export async function sessionStart(
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
-  const { adaptation } = recipe.additions;
   const listItems = ingredients.map(
     (line) => html`<li>${ingredientLabel(line, ingredientByKey)}</li>`,
   );
   const multiplierBadge = multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
   const credit = html`${reference.author} · ${reference.series}, day ${reference.day}`;
-  const adapted = adaptation && html`<div class="adapted"><b>Adapted</b>${adaptation}</div>`;
   const foot = html`<div class="foot"><span>${getOutLine(recipe)}</span><b>Next: start</b></div>`;
   return String(
     await html`<!doctype html>
@@ -341,18 +339,16 @@ ${raw(frameStyle)}
 .start { height: 100%; display: flex; flex-direction: column; }
 .shows-grid .list-start, .shows-list .grid-start { display: none; }
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
-.adapted b { background: #000; color: #fff; padding: 0 6px; margin-right: 4px; }
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
 .foot b { white-space: nowrap; }
 .head { min-height: 40px; flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 16px; padding: 6px 12px; border-bottom: 2px solid #000; font-size: 20px; }
 .head .credit { font-size: 16px; }
-.grid-start .adapted { padding: 4px 12px; font-size: 16px; border-bottom: 1px solid #000; }
 ${raw(gridStyle)}
 .grid-start .foot { min-height: 40px; padding: 4px 12px; }
 .dish { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
 h1 { font-size: 39px; line-height: 1.15; }
 .english { font-size: 24px; line-height: 1.3; }
-.dish .credit, .dish .adapted { font-size: 18px; line-height: 1.3; margin-top: 8px; }
+.dish .credit { font-size: 18px; line-height: 1.3; margin-top: 8px; }
 .ingredients { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 3; column-gap: 24px; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
@@ -362,7 +358,6 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 <body>
 <div class="start grid-start">
 <div class="head"><span><b>${name.romaji}</b>${multiplierBadge} · ${name.english}</span><span class="credit">${credit}</span></div>
-${adapted}
 <div class="grid-wrap">${processGrid(recipe, ingredientByKey)}</div>
 ${foot}
 </div>
@@ -371,7 +366,6 @@ ${foot}
 <h1>${name.romaji}${multiplierBadge}</h1>
 <div class="english">${name.english}</div>
 <div class="credit">${credit}</div>
-${adapted}
 </div>
 <div class="ingredients"><ul>${listItems}</ul></div>
 ${foot}

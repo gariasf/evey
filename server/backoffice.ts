@@ -66,9 +66,13 @@ export function recipeList(
     )
     .sort((first, second) => first.source.name.english.localeCompare(second.source.name.english));
   const items = shown.map(
-    ({ id, source: { name, reference }, additions: { batchRating } }) => html`<li><details>
+    ({
+      id,
+      source: { name, reference },
+      additions: { batchRating, adaptation },
+    }) => html`<li><details>
 <summary><b>${name.english}</b> ${name.romaji}
-<div class="meta">${batchRating && html`${batchRating} · `}<a href="${reference.video}">${reference.series}, day ${reference.day}</a></div></summary>
+<div class="meta">${batchRating && html`${batchRating} · `}<a href="${reference.video}">${reference.series}, day ${reference.day}</a>${adaptation && html`<br>Adapted: ${adaptation}`}</div></summary>
 <form method="post" action="/plan"><input type="hidden" name="recipe" value="${id}">
 <select name="multiplier" aria-label="Batch multiplier">${multipliers.map((multiplier) => html`<option value="${multiplier}">×${multiplier}</option>`)}</select>
 <button>Plan</button></form>

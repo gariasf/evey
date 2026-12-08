@@ -61,6 +61,18 @@ test("GET / lists every recipe by name, with its batch rating and source link", 
   }
 });
 
+test("GET / shows an adapted recipe's adaptation note beside its source link, and none on the others", async () => {
+  const page = await (await backoffice.request("/")).text();
+  const adaptedItems = page.split("<li>").filter((item) => item.includes("Adapted:"));
+  assert.equal(adaptedItems.length, 1);
+  assert.ok(adaptedItems[0].includes('href="https://example.com/fixture-kitchen/4"'));
+  assert.ok(
+    adaptedItems[0].includes(
+      "Adapted: Prawns swapped for chicken thigh, keeping the no-shellfish rule.",
+    ),
+  );
+});
+
 test("GET /?filter= lists only the recipes whose name contains it, case ignored", async () => {
   const page = await (await backoffice.request("/?filter=PLAIN")).text();
   assert.ok(page.includes("Plain rice"));
