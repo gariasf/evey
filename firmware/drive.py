@@ -22,6 +22,7 @@ outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
 ring_to_sleep_timeout_s = 900
+wake_to_frame_timeout_s = 60
 closed_port = 1
 press_outcomes = ("press ", "press_failed", "press_dropped", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
@@ -260,11 +261,12 @@ def png_chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
 
-def save_frame(png_path):
-    send("frame")
-    announcement = last_line_if(wait_for(("frame ",), timeout_s=10), "frame ")
+def save_frame(png_path, saved=False):
+    send("frame saved" if saved else "frame")
+    lines = wait_for(("frame ", "frame_failed"), timeout_s=10)
+    announcement = last_line_if(lines, "frame ")
     if not announcement:
-        sys.exit("frame stopped: the board did not start the dump")
+        sys.exit(f"frame stopped: the board did not start the dump: {lines[-1] if lines else 'no answer'}")
     fields = dict(pair.split("=", 1) for pair in announcement.split()[1:])
     row_count, row_bytes = int(fields["rows"]), int(fields["row_bytes"])
     rows = []
@@ -310,8 +312,8 @@ def timer(timeout_s, frames_directory=None):
                 continue
             log(line)
             if line.startswith(prefix):
-                return True
-        return False
+                return line
+        return None
 
     for _ in range(timer_press_limit):
         send("press next")
@@ -322,12 +324,19 @@ def timer(timeout_s, frames_directory=None):
             break
     else:
         sys.exit("timer stopped: no press started a timer")
-    if frames_directory:
-        save_frame(Path(frames_directory) / "timer-started.png")
-    if not log_until("ring_done", timeout_s):
+    frames = Path(frames_directory) if frames_directory else None
+    if frames:
+        save_frame(frames / "timer-started.png")
+    line = log_until(("wake cause=", "ring_done") if frames else "ring_done", timeout_s)
+    if line and line.startswith("wake cause="):
+        log_until(("shown ", "unchanged ", "refresh_failed"), wake_to_frame_timeout_s)
+        save_frame(frames / "asleep.png", saved=True)
+        save_frame(frames / "woken.png")
+        line = log_until("ring_done", timeout_s)
+    if not line:
         sys.exit("timer stopped: the ring did not end before the timeout")
-    if frames_directory:
-        save_frame(Path(frames_directory) / "ring-done.png")
+    if frames:
+        save_frame(frames / "ring-done.png")
     if not log_until("deep_sleep", ring_to_sleep_timeout_s):
         sys.exit("timer stopped: the board did not sleep after the ring")
 
@@ -418,7 +427,7 @@ elif command == "undo":
 elif command == "timer":
     timer(float(sys.argv[3]), *sys.argv[4:5])
 elif command == "frame":
-    save_frame(sys.argv[3])
+    save_frame(sys.argv[3], saved=sys.argv[4:5] == ["saved"])
 elif command == "console":
     console()
 else:
