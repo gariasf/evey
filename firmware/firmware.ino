@@ -213,7 +213,7 @@ KeyInput keyInputs[] = {{moveKeyPin, "move"}, {gridKeyPin, "grid"}, {nextKeyPin,
 bool moveQueued = false;
 uint32_t moveEdgeUs = 0;
 bool moveGestureSpent = false;
-bool undoQueued = false;
+RTC_DATA_ATTR bool undoQueued = false;
 uint32_t undoEdgeUs = 0;
 bool pressQueued = false;
 Key queuedKey = Key::next;
@@ -1209,6 +1209,7 @@ void pollInput(bool pressesOnly) {
     if (key != Key::move) {
       if (down) handleKeyEdge(key);
     } else if (down) {
+      noteActivity();
       moveGestureSpent = ringing;
       if (ringing) handleKeyEdge(key);
     } else if (!moveGestureSpent) {
@@ -1370,7 +1371,8 @@ void setup() {
   for (uint8_t keyIndex = 0; keyIndex < std::size(keyInputs); keyIndex++) {
     if (!(wakeKeys & 1ULL << keyInputs[keyIndex].pin)) continue;
     keyInputs[keyIndex].down = true;
-    handleKeyEdge(static_cast<Key>(keyIndex));
+    keyInputs[keyIndex].changeMs = millis();
+    if (static_cast<Key>(keyIndex) != Key::move) handleKeyEdge(static_cast<Key>(keyIndex));
   }
   if (wokeOnSchedule && !pressAwaitsRetry) requestScheduledFrame(time(nullptr));
 }
