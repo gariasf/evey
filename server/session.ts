@@ -61,12 +61,12 @@ export function pressNext(
   }
   const session = store.session(at);
   const planned = store.plan()?.recipe;
-  const startsPlan =
-    session === undefined && planned !== undefined && planned.id === shown.recipeId;
-  if (shown.home) return startsPlan ? { screen: "session start" } : undefined;
   if (shown.stepId === undefined) {
-    if (startsPlan)
-      store.saveSession({ recipeId: planned.id, stepsDone: [], roundsDone: 0, idleFrom: at });
+    if (session !== undefined || planned === undefined) return;
+    if (shown.home) return { screen: "session start" };
+    if (shown.recipeId === undefined) return;
+    if (shown.recipeId !== planned.id) return { screen: "session start" };
+    store.saveSession({ recipeId: planned.id, stepsDone: [], roundsDone: 0, idleFrom: at });
     return;
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;

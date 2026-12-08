@@ -50,6 +50,8 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
   - its time on the terminal's clock.
 - **The server applies each sequence number once.** A replay gets the current frame back, so ADR 0007's **froze it** never adds a second freezer leftover.
 - **A press means what the cook saw.** The server reads it against the frame it names. An action that is no longer possible, such as a step already done or a leftover already ended, changes nothing.
+
+  Next with nothing picked on home means "open session start" for the plan as it is now, even when that home was drawn before the plan was set or replaced. Session start is where the cook sees the plan, and only Next there starts it: Next on a session start drawn for a recipe the plan no longer names starts nothing and answers the new plan's session start (added 2026-12-08, [#140](https://github.com/gariasf/evey/issues/140)).
 - **Move never leaves the terminal.** Each frame lists its Move stops as rectangles, and Move inverts the next one with a partial refresh. A highlight is always an inverted rectangle.
 - **Long Move undoes.** A press still in the outbox is dropped there, with any timer it started. Otherwise the undo goes to the server.
 
