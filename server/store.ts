@@ -23,12 +23,14 @@ const lockWaitMs = 5_000;
 const sessionAgeOutMs = 12 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
+export type SessionTimer = { stepId: string; endsAtUnixSeconds: number };
 export type Session = {
   recipeId: string;
   stepsDone: string[];
   roundsDone: number;
   idleFrom: Date;
   gridShowing?: boolean;
+  timers?: SessionTimer[];
 };
 export type Shown = {
   home?: boolean;
@@ -36,6 +38,7 @@ export type Shown = {
   stepId?: string;
   roundsDone?: number;
   grid?: boolean;
+  timersDone?: number[];
   leftoverIds?: number[];
   leftoverId?: number;
   leftoverPresses?: LeftoverPress[];
@@ -96,6 +99,7 @@ export function openStore(path: string) {
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing("session", "timers", "TEXT NOT NULL DEFAULT '[]'");
   addColumnIfMissing("leftovers", "frozen_on", "TEXT");
   addColumnIfMissing("leftovers", "dish", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
@@ -115,10 +119,10 @@ export function openStore(path: string) {
     "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
   );
   const replaceSession = database.prepare(
-    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing) VALUES (1, ?, ?, ?, ?, ?)",
+    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing, timers) VALUES (1, ?, ?, ?, ?, ?, ?)",
   );
   const selectSession = database.prepare(
-    "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing FROM session",
+    "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing, timers FROM session",
   );
   const deleteSession = database.prepare("DELETE FROM session");
   const deletePlan = database.prepare("DELETE FROM plan");
@@ -259,6 +263,7 @@ export function openStore(path: string) {
         row.rounds_done,
         now.toISOString(),
         row.grid_showing,
+        row.timers,
       );
     }
     const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
@@ -272,6 +277,7 @@ export function openStore(path: string) {
       roundsDone: Number(row.rounds_done),
       idleFrom,
       gridShowing: row.grid_showing === 1,
+      timers: JSON.parse(row.timers as string),
     };
   }
 
@@ -315,13 +321,14 @@ export function openStore(path: string) {
       );
     },
     session,
-    saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing }: Session) {
+    saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing, timers }: Session) {
       replaceSession.run(
         recipeId,
         JSON.stringify(stepsDone),
         roundsDone,
         idleFrom.toISOString(),
         gridShowing ? 1 : 0,
+        JSON.stringify(timers ?? []),
       );
     },
     fallbackKeepDays,
