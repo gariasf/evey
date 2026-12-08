@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -603,6 +603,35 @@ function tokenHash(token: string) {
 
 function readFixture(path: string) {
   return JSON.parse(readFileSync(new URL(path, fixtureDirectory), "utf8"));
+}
+
+export function restoreStore(dump: string, storePath: string) {
+  if (existsSync(storePath)) throw new Error(`${storePath} already holds a store`);
+  if (!dump.trimEnd().endsWith("COMMIT;")) throw new Error("the dump does not end in COMMIT;");
+  mkdirSync(dirname(storePath), { recursive: true });
+  const database = new DatabaseSync(storePath);
+  try {
+    database.exec(dump);
+    database.close();
+    openStore(storePath).close();
+  } catch (error) {
+    if (database.isOpen) database.close();
+    rmSync(storePath, { force: true });
+    throw error;
+  }
+}
+
+export function storeCounts(storePath: string) {
+  const database = new DatabaseSync(storePath, { readOnly: true, timeout: lockWaitMs });
+  const count = (table: string) =>
+    Number(database.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count);
+  const counts = {
+    recipes: count("recipes"),
+    leftovers: count("leftovers"),
+    vocabulary: count("vocabulary"),
+  };
+  database.close();
+  return counts;
 }
 
 export function openLiveOrFixtureStore(

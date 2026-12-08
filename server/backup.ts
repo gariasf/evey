@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { type Clock, systemClock } from "./clock.ts";
+import { restoreStore, storeCounts } from "./store.ts";
 
 const runCommand = promisify(execFile);
 const backupHour = 3;
@@ -118,16 +119,27 @@ export function startNightlyBackup(storePath: string, clock: Clock) {
 
 if (import.meta.main) {
   const storePath = process.env.EVEY_LIVE_STORE_PATH;
-  const [command, repositoryUrl] = process.argv.slice(2);
+  const [command, operand] = process.argv.slice(2);
+  const countsText = (path: string) =>
+    Object.entries(storeCounts(path))
+      .map(([table, count]) => `${table}=${count}`)
+      .join(" ");
   if (!storePath) {
     console.error("EVEY_LIVE_STORE_PATH names no live store");
     process.exitCode = 1;
-  } else if (command === "setup" && repositoryUrl) {
-    console.log(await setUpBackup(dirname(storePath), repositoryUrl));
+  } else if (command === "setup" && operand) {
+    console.log(await setUpBackup(dirname(storePath), operand));
+  } else if (command === "restore" && operand) {
+    restoreStore(readFileSync(operand, "utf8"), storePath);
+    console.log(`restored ${countsText(storePath)}`);
+  } else if (command === "counts") {
+    console.log(`store ${countsText(storePath)}`);
   } else if (command === undefined) {
     if (!(await backUpAndLog(storePath, systemClock()))) process.exitCode = 1;
   } else {
-    console.error("usage: node server/backup.ts [setup <repository url>]");
+    console.error(
+      "usage: node server/backup.ts [setup <repository url> | restore <dump file> | counts]",
+    );
     process.exitCode = 1;
   }
 }
