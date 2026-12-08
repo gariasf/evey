@@ -21,8 +21,6 @@ cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
-panel_width = 800
-panel_height = 480
 repository_root = Path(__file__).resolve().parent.parent
 
 board = serial.Serial()
@@ -261,16 +259,24 @@ def png_chunk(kind, data):
 
 def save_frame(png_path):
     send("frame")
-    if not last_line_if(wait_for(("frame ",), timeout_s=10), "frame "):
+    announcement = last_line_if(wait_for(("frame ",), timeout_s=10), "frame ")
+    if not announcement:
         sys.exit("frame stopped: the board did not start the dump")
-    hex_line_bytes = panel_width // 4 + 2
-    board.timeout = 30
-    dump = board.read(panel_height * hex_line_bytes)
-    rows = [bytes.fromhex(line.decode()) for line in dump.split()]
-    board.timeout = 0.1
-    if len(rows) != panel_height or any(len(row) != panel_width // 8 for row in rows):
-        sys.exit("frame stopped: the dump was cut short or mixed with other output")
-    header = struct.pack(">IIBBBBB", panel_width, panel_height, 1, 0, 0, 0, 0)
+    fields = dict(pair.split("=", 1) for pair in announcement.split()[1:])
+    row_count, row_bytes = int(fields["rows"]), int(fields["row_bytes"])
+    rows = []
+    for line in wait_for(("frame_done",), timeout_s=60):
+        try:
+            row = bytes.fromhex(line)
+        except ValueError:
+            row = b""
+        if len(row) == row_bytes:
+            rows.append(row)
+        elif line != "frame_done":
+            print(f"  board: {line}", flush=True)
+    if len(rows) != row_count:
+        sys.exit("frame stopped: the dump was cut short")
+    header = struct.pack(">IIBBBBB", row_bytes * 8, row_count, 1, 0, 0, 0, 0)
     pixels = zlib.compress(b"".join(b"\0" + row for row in rows))
     chunks = png_chunk(b"IHDR", header) + png_chunk(b"IDAT", pixels) + png_chunk(b"IEND", b"")
     Path(png_path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunks)
@@ -307,6 +313,22 @@ def timer(timeout_s, frames_directory=None):
     sys.exit("timer stopped: the ring did not end before the timeout")
 
 
+def console():
+    start_s = time.monotonic()
+    input_closed = threading.Event()
+
+    def forward():
+        for line in sys.stdin:
+            send(line.strip())
+        input_closed.set()
+
+    threading.Thread(target=forward, daemon=True).start()
+    while not input_closed.is_set():
+        line = read_line()
+        if line is not None:
+            print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
+
+
 wait_out_reset()
 command = sys.argv[2]
 if command == "setup":
@@ -321,6 +343,8 @@ elif command == "timer":
     timer(float(sys.argv[3]), *sys.argv[4:5])
 elif command == "frame":
     save_frame(sys.argv[3])
+elif command == "console":
+    console()
 else:
     send(" ".join(sys.argv[2:]))
     print(last_line_if(wait_for((command, "unknown"), timeout_s=25), (command, "unknown")))

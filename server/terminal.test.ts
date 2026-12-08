@@ -136,11 +136,6 @@ test("POST /terminal with the token answers home's empty state as a 1-bit frame"
   assert.match(response.headers.get(terminalHeaders.frameId) ?? "", /^[0-9a-f]{16}$/);
   assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
   assert.equal(response.headers.get("date"), fixedNow.toUTCString(), "Date is the server's clock");
-  assert.equal(
-    response.headers.get(terminalHeaders.utcOffsetMinutes),
-    String(-fixedNow.getTimezoneOffset()),
-    "the offset of the server's local time",
-  );
   const frame = Buffer.from(await response.arrayBuffer());
   assert.deepEqual(
     {
@@ -181,6 +176,18 @@ for (const recipe of store.recipes()) {
     assert.equal(terminal.store.plan(), undefined);
   });
 }
+
+test("each reply carries the offset of the server's local time from UTC, in minutes east", async () => {
+  const zoneBefore = process.env.TZ;
+  process.env.TZ = "Asia/Tokyo";
+  try {
+    const response = await postTerminal(withToken(store.mintToken()));
+    assert.equal(response.headers.get(terminalHeaders.utcOffsetMinutes), "540");
+  } finally {
+    if (zoneBefore === undefined) delete process.env.TZ;
+    else process.env.TZ = zoneBefore;
+  }
+});
 
 test("put away gives way to home, which lists the leftover until the day after its eat-by date", async () => {
   let now = fixedNow;
