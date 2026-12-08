@@ -38,6 +38,7 @@ constexpr uint32_t beepMs = 200;
 constexpr uint32_t beepPeriodMs = 400;
 constexpr uint32_t ringDurationMs = 30000;
 constexpr uint32_t debounceMs = 40;
+constexpr uint32_t longMoveMs = 800;
 constexpr uint16_t panelWidth = 800;
 constexpr uint16_t panelHeight = 480;
 constexpr size_t rowBytes = panelWidth / 8;
@@ -115,7 +116,7 @@ struct Rectangle {
   uint16_t height = 0;
 };
 
-enum class Key : uint8_t { move, grid, next };
+enum class Key : uint8_t { move, grid, next, undo };
 
 struct KeyInput {
   uint8_t pin = 0;
@@ -142,11 +143,14 @@ struct Request {
   char body[96] = "";
   uint32_t startUs = 0;
   uint32_t sequence = 0;
+  time_t timerEndsAtUnixSeconds = 0;
   bool waitsForWifi = false;
+  bool sent = false;
 };
 
 struct Reply {
   bool answered = false;
+  bool sent = false;
   int status = 0;
   size_t bodyLength = 0;
   char frameId[24] = "";
@@ -208,6 +212,9 @@ std::atomic<bool> glyphStripFetched{false};
 KeyInput keyInputs[] = {{moveKeyPin, "move"}, {gridKeyPin, "grid"}, {nextKeyPin, "next"}};
 bool moveQueued = false;
 uint32_t moveEdgeUs = 0;
+bool moveGestureSpent = false;
+RTC_DATA_ATTR bool undoQueued = false;
+uint32_t undoEdgeUs = 0;
 bool pressQueued = false;
 Key queuedKey = Key::next;
 uint32_t queuedEdgeUs = 0;
@@ -668,6 +675,7 @@ bool requestFromServer(const char* method, const char* path, const Request& requ
       "Firmware-Version: %s\r\nWake-Reason: %s\r\n\r\n%s",
       method, path, serverName.c_str(), (unsigned)strlen(request.body), token.c_str(),
       (unsigned long)millivolts, rssi, firmwareVersion, request.wakeReason, request.body);
+  reply.sent = true;
   reply.requestOutMs = msSince(request.startUs);
   Serial.printf("request address=%s port=%u wake_reason=%s battery_mv=%lu rssi=%d\n",
                 serverAddress.toString().c_str(), port, request.wakeReason,
@@ -853,15 +861,16 @@ void keepWifiUp() {
 
 void networkTask(void*) {
   Request request;
-  bool holdingRequest = false;
   while (true) {
     keepWifiUp();
-    if (holdingRequest) delay(networkPollMs);
-    else holdingRequest = xQueueReceive(requests, &request, pdMS_TO_TICKS(networkPollMs));
+    if (xQueuePeek(requests, &request, pdMS_TO_TICKS(networkPollMs)) != pdTRUE) continue;
     const bool wifiPending =
         wifiState == WifiState::waiting || wifiState == WifiState::connecting;
-    if (!holdingRequest || (request.waitsForWifi && wifiPending)) continue;
-    holdingRequest = false;
+    if (request.waitsForWifi && wifiPending) {
+      delay(networkPollMs);
+      continue;
+    }
+    if (xQueueReceive(requests, &request, 0) != pdTRUE) continue;
     Reply reply;
     reply.answered = fetchFrame(request, reply);
     xQueueSend(replies, &reply, portMAX_DELAY);
@@ -950,21 +959,26 @@ void moveHighlight(uint32_t keyEdgeUs) {
                 moveStopCount, (firstPassShownUs - keyEdgeUs) / 1000.0f, msSince(keyEdgeUs));
 }
 
+const char* keyName(Key key) {
+  return key == Key::undo ? "undo" : keyInputs[static_cast<uint8_t>(key)].name;
+}
+
 void sendPress(Key key, uint32_t keyEdgeUs) {
   frameUnanswered = true;
   const bool waitsForWifi = wifiConnections == 0;
   if (!waitsForWifi) powerOnPanel();
   const time_t pressedAtUnixSeconds = time(nullptr);
+  pendingRequest = Request();
   if (key == Key::next && highlightedStop < 0 && shownNextStartsTimerSeconds > 0 &&
       timerCount < timerCapacity) {
     timers[timerCount] = Timer();
     timers[timerCount].endsAtUnixSeconds = pressedAtUnixSeconds + shownNextStartsTimerSeconds;
+    pendingRequest.timerEndsAtUnixSeconds = timers[timerCount].endsAtUnixSeconds;
     Serial.printf("timer_started seconds=%lu ends_unix_s=%ld\n",
                   (unsigned long)shownNextStartsTimerSeconds,
                   (long)timers[timerCount].endsAtUnixSeconds);
     timerCount++;
   }
-  pendingRequest = Request();
   pendingRequest.sequence = preferences.getUInt(SettingKey::sequence, 0) + 1;
   preferences.putUInt(SettingKey::sequence, pendingRequest.sequence);
   strlcpy(pendingRequest.wakeReason, "key", sizeof pendingRequest.wakeReason);
@@ -972,8 +986,8 @@ void sendPress(Key key, uint32_t keyEdgeUs) {
   if (highlightedStop >= 0) snprintf(stopText, sizeof stopText, "%d", highlightedStop);
   snprintf(pendingRequest.body, sizeof pendingRequest.body,
            "sequence=%lu frame=%s key=%s stop=%s unix-seconds=%ld\n",
-           (unsigned long)pendingRequest.sequence, shownFrameId,
-           keyInputs[static_cast<uint8_t>(key)].name, stopText, (long)pressedAtUnixSeconds);
+           (unsigned long)pendingRequest.sequence, shownFrameId, keyName(key), stopText,
+           (long)pressedAtUnixSeconds);
   pendingRequest.startUs = keyEdgeUs;
   pendingRequest.waitsForWifi = waitsForWifi;
   xQueueSend(requests, &pendingRequest, 0);
@@ -988,6 +1002,7 @@ void showPress(const Reply& reply) {
     }
     pressAwaitsRetry = true;
     pressRetryAtMs = millis() + pressRetryDelayMs;
+    if (reply.sent) pendingRequest.sent = true;
     Serial.printf("press_failed sequence=%lu status=%d\n", (unsigned long)pendingRequest.sequence,
                   reply.status);
     return;
@@ -1023,10 +1038,42 @@ void showPress(const Reply& reply) {
   Serial.printf(
       "press sequence=%lu frame_id=%s refresh=%s bytes=%u request_out_ms=%.1f "
       "first_byte_ms=%.1f last_byte_ms=%.1f decoded_ms=%.1f power_ready_ms=%.1f "
-      "transferred_ms=%.1f visible_ms=%.1f second_pass_ms=%.1f\n",
+      "transferred_ms=%.1f visible_ms=%.1f second_pass_ms=%.1f timers=%u\n",
       (unsigned long)pendingRequest.sequence, shownFrameId, partial ? "partial" : "full",
       (unsigned)reply.bodyLength, reply.requestOutMs, reply.firstByteMs, reply.lastByteMs,
-      reply.decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs);
+      reply.decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs, timerCount);
+}
+
+void dropTimer(time_t endsAtUnixSeconds) {
+  for (int timerIndex = timerCount - 1; timerIndex >= 0; timerIndex--) {
+    if (timers[timerIndex].endsAtUnixSeconds != endsAtUnixSeconds) continue;
+    memmove(&timers[timerIndex], &timers[timerIndex + 1],
+            (timerCount - timerIndex - 1) * sizeof(Timer));
+    timerCount--;
+    Serial.printf("timer_dropped ends_unix_s=%ld\n", (long)endsAtUnixSeconds);
+    return;
+  }
+}
+
+bool undoLastPress(uint32_t keyEdgeUs) {
+  if (frameUnanswered && pendingRequest.sequence != 0) {
+    Request withdrawn;
+    if (pendingRequest.sent ||
+        (!pressAwaitsRetry && xQueueReceive(requests, &withdrawn, 0) != pdTRUE)) {
+      return false;
+    }
+    if (panelPowered) {
+      waitReady();
+      powerOffPanel();
+    }
+    pressAwaitsRetry = frameUnanswered = false;
+    Serial.printf("press_dropped sequence=%lu\n", (unsigned long)pendingRequest.sequence);
+    if (pendingRequest.timerEndsAtUnixSeconds) dropTimer(pendingRequest.timerEndsAtUnixSeconds);
+    return true;
+  }
+  if (frameUnanswered) return false;
+  sendPress(Key::undo, keyEdgeUs);
+  return true;
 }
 
 void noteActivity() {
@@ -1036,19 +1083,24 @@ void noteActivity() {
 
 void handleKeyEdge(Key key) {
   noteActivity();
-  const char* name = keyInputs[static_cast<uint8_t>(key)].name;
   const bool wasRinging = ringing;
   stopRing();
-  const bool isMove = key == Key::move;
+  const bool worksWhileUnanswered = key == Key::move || key == Key::undo;
   const char* ignoredReason = nullptr;
   if (!frame) ignoredReason = "panel";
-  else if (isMove && wasRinging) ignoredReason = "ring";
-  else if (!isMove && (frameUnanswered || pressQueued)) ignoredReason = "unanswered";
+  else if (worksWhileUnanswered && wasRinging) ignoredReason = "ring";
+  else if (key == Key::undo && (undoQueued || !shownFrameId[0])) ignoredReason = "unanswered";
+  else if (!worksWhileUnanswered && (frameUnanswered || pressQueued || undoQueued)) {
+    ignoredReason = "unanswered";
+  }
   if (ignoredReason) {
-    Serial.printf("press_ignored key=%s reason=%s\n", name, ignoredReason);
-  } else if (isMove) {
+    Serial.printf("press_ignored key=%s reason=%s\n", keyName(key), ignoredReason);
+  } else if (key == Key::move) {
     moveQueued = true;
     moveEdgeUs = micros();
+  } else if (key == Key::undo) {
+    undoQueued = true;
+    undoEdgeUs = micros();
   } else {
     pressQueued = true;
     queuedKey = key;
@@ -1097,7 +1149,8 @@ void handleLine(char* line, bool pressesOnly) {
         return;
       }
     }
-    Serial.println("press_usage press move|grid|next");
+    if (strcmp(argument, "long-move") == 0) handleKeyEdge(Key::undo);
+    else Serial.println("press_usage press move|grid|next|long-move");
   } else if (strcmp(command, "ring") == 0) {
     const uint8_t dutyPercent = *argument ? atoi(argument) : ringDutyPercent;
     stopRing();
@@ -1148,11 +1201,25 @@ void pollInput(bool pressesOnly) {
   const uint32_t nowMs = millis();
   for (uint8_t keyIndex = 0; keyIndex < std::size(keyInputs); keyIndex++) {
     KeyInput& keyInput = keyInputs[keyIndex];
+    const Key key = static_cast<Key>(keyIndex);
     const bool down = digitalRead(keyInput.pin) == LOW;
     if (down == keyInput.down || nowMs - keyInput.changeMs < debounceMs) continue;
     keyInput.down = down;
     keyInput.changeMs = nowMs;
-    if (down) handleKeyEdge(static_cast<Key>(keyIndex));
+    if (key != Key::move) {
+      if (down) handleKeyEdge(key);
+    } else if (down) {
+      noteActivity();
+      moveGestureSpent = ringing;
+      if (ringing) handleKeyEdge(key);
+    } else if (!moveGestureSpent) {
+      handleKeyEdge(key);
+    }
+  }
+  const KeyInput& moveKey = keyInputs[static_cast<uint8_t>(Key::move)];
+  if (moveKey.down && !moveGestureSpent && nowMs - moveKey.changeMs >= longMoveMs) {
+    moveGestureSpent = true;
+    handleKeyEdge(Key::undo);
   }
 }
 
@@ -1304,7 +1371,8 @@ void setup() {
   for (uint8_t keyIndex = 0; keyIndex < std::size(keyInputs); keyIndex++) {
     if (!(wakeKeys & 1ULL << keyInputs[keyIndex].pin)) continue;
     keyInputs[keyIndex].down = true;
-    handleKeyEdge(static_cast<Key>(keyIndex));
+    keyInputs[keyIndex].changeMs = millis();
+    if (static_cast<Key>(keyIndex) != Key::move) handleKeyEdge(static_cast<Key>(keyIndex));
   }
   if (wokeOnSchedule && !pressAwaitsRetry) requestScheduledFrame(time(nullptr));
 }
@@ -1327,6 +1395,7 @@ void loop() {
     pressQueued = false;
     sendPress(queuedKey, queuedEdgeUs);
   }
+  if (undoQueued && undoLastPress(undoEdgeUs)) undoQueued = false;
   if (!panelPowered) {
     if (drawTimers(now)) refreshPartially();
     if (moveQueued) {
