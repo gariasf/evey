@@ -908,8 +908,8 @@ test("a step frame lists each gloss as a Move stop; Next on a highlighted how-to
 test("a local word that would wrap moves to the next line whole, so its Move stop covers the word alone", async () => {
   const terminal = freshTerminal();
   const step = await openStep(terminal, "fixture-chicken-cabbage-pancake", 5);
-  const localPhrase = step.headers.get(terminalHeaders.moveStops)?.split(" ")[3];
-  assert.equal(localPhrase, "443,264,132,25");
+  const localWordStop = step.headers.get(terminalHeaders.moveStops)?.split(" ")[3];
+  assert.equal(localWordStop, "443,264,132,25", "the last ingredient line's local word");
 });
 
 test("a word marked known on one recipe's step shows no gloss in another recipe, and the mark logs one input", async () => {

@@ -197,7 +197,7 @@ function withLocalWords(text: string, stepGlosses: Gloss[], textIndex: number, s
     const wordEndInText = gloss.wordEnd - startsAt;
     if (wordEndInText <= pieceStart || wordEndInText > text.length) continue;
     pieces.push(
-      html`${text.slice(pieceStart, wordEndInText)} (<i data-stop>${gloss.localWord}</i>)`,
+      html`${text.slice(pieceStart, wordEndInText)} (<i class="local-word" data-stop>${gloss.localWord}</i>)`,
     );
     pieceStart = wordEndInText;
   }
@@ -511,7 +511,7 @@ ${raw(timerStripStyle)}
 .how-to, .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
-i[data-stop] { white-space: nowrap; }
+.local-word { white-space: nowrap; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
 .next, .done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
