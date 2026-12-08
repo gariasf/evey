@@ -189,6 +189,26 @@ test("each reply carries the offset of the server's local time from UTC, in minu
   }
 });
 
+test("each reply names the next wake: home's next change at midnight, at most 1 h ahead", async () => {
+  const nextWakeSecondsAt = async (localTime: string) => {
+    const terminal = freshTerminal(() => new Date(localTime));
+    return (await terminal.post()).headers.get(terminalHeaders.nextWakeSeconds);
+  };
+  assert.equal(await nextWakeSecondsAt("2026-12-06T12:00:00"), "3600");
+  assert.equal(await nextWakeSecondsAt("2026-12-06T23:00:00"), "3600");
+  assert.equal(await nextWakeSecondsAt("2026-12-06T23:40:00"), "1200");
+  assert.equal(await nextWakeSecondsAt("2026-12-06T23:59:59.500"), "1");
+  assert.equal(await nextWakeSecondsAt("2026-12-07T00:00:00"), "3600");
+});
+
+test("each reply says how long a press keeps the terminal awake: 30 s, and 10 min in a session", async () => {
+  const terminal = freshTerminal();
+  const home = await terminal.post();
+  assert.equal(home.headers.get(terminalHeaders.stayAwakeSeconds), "30");
+  const firstStep = await openFirstStep(terminal, "fixture-plain-rice");
+  assert.equal(firstStep.headers.get(terminalHeaders.stayAwakeSeconds), "600");
+});
+
 test("put away gives way to home, which lists the leftover until the day after its eat-by date", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);

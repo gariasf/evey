@@ -4,7 +4,7 @@ import { bearerAuth } from "hono/bearer-auth";
 import { csrf } from "hono/csrf";
 import { leftoversPage, leftoversRefused, planRefused, recipeList } from "./backoffice.ts";
 import type { Clock } from "./clock.ts";
-import { dayOf, leftoverPresses } from "./leftovers.ts";
+import { dayOf, leftoverPresses, nextHomeChange } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
@@ -25,6 +25,8 @@ export const terminalHeaders = {
   glyphStrip: "Glyph-Strip",
   glyphs: "Glyphs",
   utcOffsetMinutes: "Utc-Offset-Minutes",
+  nextWakeSeconds: "Next-Wake-Seconds",
+  stayAwakeSeconds: "Stay-Awake-Seconds",
 } as const;
 
 export const tokenScheme = "Bearer";
@@ -57,6 +59,8 @@ function sequenceOf(press: Record<string, string>) {
 }
 
 const oldestPressAgeMs = 12 * 60 * 60 * 1000;
+const longestSleepSeconds = 60 * 60;
+const stayAwakeSeconds = { inSession: 10 * 60, betweenSessions: 30 };
 
 function pressedAt(press: Record<string, string>, arrivedAt: Date) {
   const sentMs = Number(press[pressFields.unixSeconds] || NaN) * 1000;
@@ -162,6 +166,8 @@ export function createApp(
       const timerSlots = rendered.timerSlots.map(
         (slot) => `${rectangleText(slot)},${slot.endsAtUnixSeconds}`,
       );
+      const now = clock();
+      const secondsToHomeChange = Math.ceil((nextHomeChange(now).getTime() - now.getTime()) / 1000);
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
@@ -173,6 +179,12 @@ export function createApp(
         }),
         [terminalHeaders.glyphStrip]: (await loadGlyphStrip()).name,
         [terminalHeaders.utcOffsetMinutes]: String(-clock().getTimezoneOffset()),
+        [terminalHeaders.nextWakeSeconds]: String(
+          Math.min(secondsToHomeChange, longestSleepSeconds),
+        ),
+        [terminalHeaders.stayAwakeSeconds]: String(
+          store.session(now) ? stayAwakeSeconds.inSession : stayAwakeSeconds.betweenSessions,
+        ),
         Date: clock().toUTCString(),
       });
     })

@@ -28,6 +28,10 @@ export function dayOf(at: Date): string {
     .join("-");
 }
 
+export function nextHomeChange(at: Date): Date {
+  return new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1);
+}
+
 export function addDays(day: string, days: number): string {
   return dayOf(noonOn(day, days));
 }

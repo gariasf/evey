@@ -2,6 +2,9 @@
 #include <Preferences.h>
 #include <Seeed_GFX.h>
 #include <WiFi.h>
+#include <driver/rtc_io.h>
+#include <esp_partition.h>
+#include <esp_sleep.h>
 #include <miniz.h>
 #include <panel/Panel_EPaper.h>
 #include <sys/time.h>
@@ -66,6 +69,12 @@ constexpr BaseType_t networkCore = 0;
 constexpr uint8_t framesPerPass = 20;
 constexpr uint8_t partialFrameRate = 0x0C;
 constexpr size_t serialTransmitBufferBytes = 1024;
+constexpr uint32_t longestSleepSeconds = 3600;
+constexpr uint32_t betweenSessionsAwakeSeconds = 30;
+constexpr uint32_t awakeWithoutHeaderSeconds = 600;
+constexpr uint32_t unansweredAwakeMs = 60000;
+constexpr int32_t timerAwakeSeconds = 600;
+constexpr int32_t wakeBeforeTimerSeconds = 120;
 
 namespace PanelCommand {
 constexpr uint8_t panelSetting = 0x00;
@@ -73,6 +82,7 @@ constexpr uint8_t powerSetting = 0x01;
 constexpr uint8_t powerOff = 0x02;
 constexpr uint8_t powerOn = 0x04;
 constexpr uint8_t boosterSoftStart = 0x06;
+constexpr uint8_t deepSleep = 0x07;
 constexpr uint8_t oldPlane = 0x10;
 constexpr uint8_t refresh = 0x12;
 constexpr uint8_t newPlane = 0x13;
@@ -151,6 +161,8 @@ struct Reply {
   uint8_t moveStopCount = 0;
   uint32_t nextStartsTimerSeconds = 0;
   int16_t utcOffsetMinutes = 0;
+  uint32_t nextWakeSeconds = longestSleepSeconds;
+  uint32_t stayAwakeSeconds = awakeWithoutHeaderSeconds;
   float requestOutMs = 0;
   float firstByteMs = 0;
   float lastByteMs = 0;
@@ -165,21 +177,26 @@ uint8_t* incomingFrame = nullptr;
 uint8_t* bodyBuffer = nullptr;
 uint8_t* compressedBuffer = nullptr;
 uint8_t* inflateBuffer = nullptr;
-char shownFrameId[24] = "";
+RTC_DATA_ATTR char shownFrameId[24] = "";
 bool frameUnanswered = false;
 bool controllerHoldsShownFrame = false;
 bool panelPowered = false;
-Timer timers[timerCapacity];
-uint8_t timerCount = 0;
-Rectangle moveStops[moveStopCapacity];
-uint8_t moveStopCount = 0;
-int8_t highlightedStop = -1;
-uint32_t shownNextStartsTimerSeconds = 0;
-time_t shownFrameUnixSeconds = 0;
-int16_t shownUtcOffsetMinutes = 0;
-bool stampShown = false;
+RTC_DATA_ATTR Timer timers[timerCapacity];
+RTC_DATA_ATTR uint8_t timerCount = 0;
+RTC_DATA_ATTR Rectangle moveStops[moveStopCapacity];
+RTC_DATA_ATTR uint8_t moveStopCount = 0;
+RTC_DATA_ATTR int8_t highlightedStop = -1;
+RTC_DATA_ATTR uint32_t shownNextStartsTimerSeconds = 0;
+RTC_DATA_ATTR time_t shownFrameUnixSeconds = 0;
+RTC_DATA_ATTR int16_t shownUtcOffsetMinutes = 0;
+RTC_DATA_ATTR bool stampShown = false;
+RTC_DATA_ATTR time_t nextWakeUnixSeconds = 0;
+RTC_DATA_ATTR uint32_t stayAwakeSeconds = betweenSessionsAwakeSeconds;
+RTC_DATA_ATTR bool frameSaved = false;
+bool wokeOnSchedule = false;
+uint32_t lastActivityMs = 0;
 bool currentFrameDue = false;
-bool pressAwaitsRetry = false;
+RTC_DATA_ATTR bool pressAwaitsRetry = false;
 uint32_t pressRetryAtMs = 0;
 bool ringing = false;
 bool beepSounding = false;
@@ -198,7 +215,7 @@ char lineBuffer[256];
 size_t lineLength = 0;
 QueueHandle_t requests = nullptr;
 QueueHandle_t replies = nullptr;
-Request pendingRequest;
+RTC_DATA_ATTR Request pendingRequest;
 std::atomic<uint32_t> wifiFailures{0};
 std::atomic<uint32_t> wifiConnections{0};
 std::atomic<uint8_t> wifiFailureReason{0};
@@ -694,6 +711,12 @@ bool requestFromServer(const char* method, const char* path, const Request& requ
     if (readHeader(line, "Utc-Offset-Minutes", numberText, sizeof numberText)) {
       reply.utcOffsetMinutes = atoi(numberText);
     }
+    if (readHeader(line, "Next-Wake-Seconds", numberText, sizeof numberText)) {
+      reply.nextWakeSeconds = strtoul(numberText, nullptr, 10);
+    }
+    if (readHeader(line, "Stay-Awake-Seconds", numberText, sizeof numberText)) {
+      reply.stayAwakeSeconds = strtoul(numberText, nullptr, 10);
+    }
     if (readHeader(line, "Timer-Slots", listText, sizeof listText)) readTimerSlots(listText, reply);
     if (readHeader(line, "Glyphs", listText, sizeof listText)) {
       reply.glyphsRead = readRectangles(listText, reply.glyphs, glyphCount, glyphStripHeight);
@@ -880,9 +903,16 @@ void adoptReply(const Reply& reply) {
   shownNextStartsTimerSeconds = reply.nextStartsTimerSeconds;
   shownFrameUnixSeconds = time(nullptr);
   shownUtcOffsetMinutes = reply.utcOffsetMinutes;
+  nextWakeUnixSeconds = shownFrameUnixSeconds + reply.nextWakeSeconds;
+  stayAwakeSeconds = reply.stayAwakeSeconds;
   stampShown = false;
   ringEndedTimers(shownFrameUnixSeconds);
   drawTimers(shownFrameUnixSeconds);
+}
+
+void requestScheduledFrame(time_t now) {
+  if (nextWakeUnixSeconds <= now) nextWakeUnixSeconds = now + longestSleepSeconds;
+  requestCurrentFrame("refresh", wifiConnections == 0);
 }
 
 bool asksPartialRefresh(const Reply& reply) {
@@ -893,11 +923,12 @@ void showCurrentFrame(const Reply& reply) {
   const bool booting = strcmp(pendingRequest.wakeReason, "boot") == 0;
   if (reply.answered) {
     adoptReply(reply);
-    if (asksPartialRefresh(reply)) refreshPartially();
-    else fullRefresh();
+    const bool unchanged = memcmp(frame, shownFrame, frameBytes) == 0;
+    if (!unchanged && asksPartialRefresh(reply)) refreshPartially();
+    else if (!unchanged) fullRefresh();
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
-    Serial.printf("shown frame_id=%s visible_ms=%.1f\n", shownFrameId,
-                  msSince(pendingRequest.startUs));
+    Serial.printf("%s frame_id=%s visible_ms=%.1f\n", unchanged ? "unchanged" : "shown",
+                  shownFrameId, msSince(pendingRequest.startUs));
   } else if (!booting) {
     Serial.printf("refresh_failed wake_reason=%s\n", pendingRequest.wakeReason);
     showStamp();
@@ -921,7 +952,8 @@ void moveHighlight(uint32_t keyEdgeUs) {
 
 void sendPress(Key key, uint32_t keyEdgeUs) {
   frameUnanswered = true;
-  powerOnPanel();
+  const bool waitsForWifi = wifiConnections == 0;
+  if (!waitsForWifi) powerOnPanel();
   const time_t pressedAtUnixSeconds = time(nullptr);
   if (key == Key::next && highlightedStop < 0 && shownNextStartsTimerSeconds > 0 &&
       timerCount < timerCapacity) {
@@ -943,6 +975,7 @@ void sendPress(Key key, uint32_t keyEdgeUs) {
            (unsigned long)pendingRequest.sequence, shownFrameId,
            keyInputs[static_cast<uint8_t>(key)].name, stopText, (long)pressedAtUnixSeconds);
   pendingRequest.startUs = keyEdgeUs;
+  pendingRequest.waitsForWifi = waitsForWifi;
   xQueueSend(requests, &pendingRequest, 0);
 }
 
@@ -996,7 +1029,13 @@ void showPress(const Reply& reply) {
       reply.decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs);
 }
 
+void noteActivity() {
+  lastActivityMs = millis();
+  wokeOnSchedule = false;
+}
+
 void handleKeyEdge(Key key) {
+  noteActivity();
   const char* name = keyInputs[static_cast<uint8_t>(key)].name;
   const bool wasRinging = ringing;
   stopRing();
@@ -1018,6 +1057,7 @@ void handleKeyEdge(Key key) {
 }
 
 void handleLine(char* line, bool pressesOnly) {
+  noteActivity();
   char* argument = strchr(line, ' ');
   if (argument) *argument++ = '\0';
   else argument = line + strlen(line);
@@ -1132,13 +1172,89 @@ bool beginPanel() {
   return true;
 }
 
+const esp_partition_t* framePartition() {
+  return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS,
+                                  nullptr);
+}
+
+bool saveShownFrame() {
+  const esp_partition_t* partition = framePartition();
+  if (!partition) return false;
+  if (frameSaved && esp_partition_read(partition, 0, frame, frameBytes) == ESP_OK &&
+      memcmp(frame, shownFrame, frameBytes) == 0) {
+    return true;
+  }
+  const size_t eraseBytes =
+      (frameBytes + partition->erase_size - 1) / partition->erase_size * partition->erase_size;
+  return esp_partition_erase_range(partition, 0, eraseBytes) == ESP_OK &&
+         esp_partition_write(partition, 0, shownFrame, frameBytes) == ESP_OK;
+}
+
+bool restoreShownFrame() {
+  const esp_partition_t* partition = framePartition();
+  if (!frameSaved || !partition ||
+      esp_partition_read(partition, 0, shownFrame, frameBytes) != ESP_OK) {
+    return false;
+  }
+  memcpy(frame, shownFrame, frameBytes);
+  return true;
+}
+
+bool sleepDue(time_t now) {
+  if (!frame || ringing || panelPowered || pressQueued || moveQueued) return false;
+  const uint32_t idleMs = millis() - lastActivityMs;
+  if (frameUnanswered && idleMs < unansweredAwakeMs) return false;
+  if (!wokeOnSchedule && idleMs < stayAwakeSeconds * 1000) return false;
+  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+    const int32_t secondsLeft = timers[timerIndex].endsAtUnixSeconds - now;
+    if (secondsLeft > 0 && secondsLeft < timerAwakeSeconds) return false;
+  }
+  return true;
+}
+
+void sleepDeeply(time_t now) {
+  if (frameUnanswered) showStamp();
+  if (!sleepDue(now)) return;
+  pressAwaitsRetry = frameUnanswered && pendingRequest.sequence != 0;
+  uint32_t sleepSeconds = longestSleepSeconds;
+  if (nextWakeUnixSeconds > now) {
+    sleepSeconds = min<uint32_t>(sleepSeconds, nextWakeUnixSeconds - now);
+  }
+  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+    const time_t wakeUnixSeconds = timers[timerIndex].endsAtUnixSeconds - wakeBeforeTimerSeconds;
+    if (wakeUnixSeconds > now) sleepSeconds = min<uint32_t>(sleepSeconds, wakeUnixSeconds - now);
+  }
+  frameSaved = saveShownFrame();
+  panelCommand(PanelCommand::deepSleep, {0xA5});
+  uint64_t wakeKeys = 0;
+  for (const KeyInput& keyInput : keyInputs) {
+    const gpio_num_t pin = static_cast<gpio_num_t>(keyInput.pin);
+    rtc_gpio_init(pin);
+    rtc_gpio_set_direction(pin, RTC_GPIO_MODE_INPUT_ONLY);
+    rtc_gpio_pullup_en(pin);
+    rtc_gpio_pulldown_dis(pin);
+    wakeKeys |= 1ULL << keyInput.pin;
+  }
+  esp_sleep_enable_ext1_wakeup(wakeKeys, ESP_EXT1_WAKEUP_ANY_LOW);
+  esp_sleep_enable_timer_wakeup(sleepSeconds * 1000000ULL);
+  Serial.printf("deep_sleep seconds=%lu frame_saved=%d unix=%ld\n", (unsigned long)sleepSeconds,
+                frameSaved, (long)now);
+  Serial.flush();
+  esp_deep_sleep_start();
+}
+
 void setup() {
   Serial.setTxBufferSize(serialTransmitBufferBytes);
   Serial.begin(115200);
+  const esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
+  const uint64_t wakeKeys = esp_sleep_get_ext1_wakeup_status();
   requests = xQueueCreate(1, sizeof(Request));
   replies = xQueueCreate(1, sizeof(Reply));
   pinMode(batteryEnablePin, OUTPUT);
-  for (const KeyInput& keyInput : keyInputs) pinMode(keyInput.pin, INPUT_PULLUP);
+  for (const KeyInput& keyInput : keyInputs) {
+    rtc_gpio_deinit(static_cast<gpio_num_t>(keyInput.pin));
+    pinMode(keyInput.pin, INPUT_PULLUP);
+  }
   ledcAttach(buzzerPin, buzzerFrequencyHz, buzzerDutyBits);
   ledcWrite(buzzerPin, 0);
   preferences.begin("evey");
@@ -1167,7 +1283,30 @@ void setup() {
   MDNS.begin("evey-terminal");
   xTaskCreatePinnedToCore(networkTask, "network", networkStackBytes, nullptr, 1, nullptr,
                           networkCore);
-  requestCurrentFrame("boot", true);
+  if (wakeCause != ESP_SLEEP_WAKEUP_TIMER && wakeCause != ESP_SLEEP_WAKEUP_EXT1) {
+    requestCurrentFrame("boot", true);
+    return;
+  }
+  wokeOnSchedule = wakeCause == ESP_SLEEP_WAKEUP_TIMER;
+  Serial.printf("wake cause=%s unix=%ld\n", wokeOnSchedule ? "schedule" : "key",
+                (long)time(nullptr));
+  if (!restoreShownFrame()) {
+    shownFrameId[0] = '\0';
+    moveStopCount = 0;
+    highlightedStop = -1;
+  }
+  configurePartialRefresh();
+  if (pressAwaitsRetry) {
+    frameUnanswered = true;
+    pendingRequest.startUs = micros();
+    pressRetryAtMs = millis();
+  }
+  for (uint8_t keyIndex = 0; keyIndex < std::size(keyInputs); keyIndex++) {
+    if (!(wakeKeys & 1ULL << keyInputs[keyIndex].pin)) continue;
+    keyInputs[keyIndex].down = true;
+    handleKeyEdge(static_cast<Key>(keyIndex));
+  }
+  if (wokeOnSchedule && !pressAwaitsRetry) requestScheduledFrame(time(nullptr));
 }
 
 void loop() {
@@ -1206,4 +1345,8 @@ void loop() {
     currentFrameDue = false;
     requestCurrentFrame("timer", false);
   }
+  if (nextWakeUnixSeconds != 0 && now >= nextWakeUnixSeconds && !frameUnanswered) {
+    requestScheduledFrame(now);
+  }
+  if (sleepDue(now)) sleepDeeply(now);
 }
