@@ -23,6 +23,8 @@ constexpr uint8_t resetPin = 12;
 constexpr uint8_t busyPin = 13;
 constexpr uint8_t batteryAdcPin = 1;
 constexpr uint8_t batteryEnablePin = 21;
+constexpr uint8_t moveKeyPin = 5;
+constexpr uint8_t gridKeyPin = 4;
 constexpr uint8_t nextKeyPin = 3;
 constexpr uint8_t buzzerPin = 45;
 constexpr uint32_t buzzerFrequencyHz = 2700;
@@ -45,6 +47,7 @@ constexpr uint8_t colonGlyph = 10;
 constexpr uint8_t asOfGlyph = 11;
 constexpr uint8_t mondayGlyph = 12;
 constexpr uint8_t timerCapacity = 8;
+constexpr uint8_t moveStopCapacity = 16;
 constexpr uint16_t stampPaddingPixels = 4;
 constexpr uint16_t stampGapPixels = 6;
 constexpr uint32_t stampAfterUnansweredUs = 3000000;
@@ -102,6 +105,15 @@ struct Rectangle {
   uint16_t height = 0;
 };
 
+enum class Key : uint8_t { move, grid, next };
+
+struct KeyInput {
+  uint8_t pin = 0;
+  const char* name = "";
+  bool down = false;
+  uint32_t changeMs = 0;
+};
+
 struct Timer {
   Rectangle slot;
   time_t endsAtUnixSeconds = 0;
@@ -135,6 +147,8 @@ struct Reply {
   uint8_t glyphsRead = 0;
   Timer timers[timerCapacity];
   uint8_t timerCount = 0;
+  Rectangle moveStops[moveStopCapacity];
+  uint8_t moveStopCount = 0;
   uint32_t nextStartsTimerSeconds = 0;
   int16_t utcOffsetMinutes = 0;
   float requestOutMs = 0;
@@ -157,6 +171,10 @@ bool controllerHoldsShownFrame = false;
 bool panelPowered = false;
 Timer timers[timerCapacity];
 uint8_t timerCount = 0;
+Rectangle moveStops[moveStopCapacity];
+uint8_t moveStopCount = 0;
+int8_t highlightedStop = -1;
+uint32_t partialShownUs = 0;
 uint32_t shownNextStartsTimerSeconds = 0;
 time_t shownFrameUnixSeconds = 0;
 int16_t shownUtcOffsetMinutes = 0;
@@ -171,10 +189,12 @@ uint32_t ringDuty = 0;
 GlyphStrip glyphStrip;
 GlyphStrip fetchedGlyphStrip;
 std::atomic<bool> glyphStripFetched{false};
-bool nextKeyDown = false;
-uint32_t nextKeyChangeMs = 0;
-bool nextQueued = false;
-uint32_t nextEdgeUs = 0;
+KeyInput keyInputs[] = {{moveKeyPin, "move"}, {gridKeyPin, "grid"}, {nextKeyPin, "next"}};
+bool moveQueued = false;
+uint32_t moveEdgeUs = 0;
+bool pressQueued = false;
+Key queuedKey = Key::next;
+uint32_t queuedEdgeUs = 0;
 char lineBuffer[256];
 size_t lineLength = 0;
 QueueHandle_t requests = nullptr;
@@ -291,6 +311,7 @@ void refreshPartially() {
   waitReady();
   transferToPanel(controllerHoldsShownFrame ? nullptr : shownFrame, frame);
   refreshPanel();
+  partialShownUs = micros();
   transferToPanel(shownFrame, frame);
   refreshPanel();
   memcpy(shownFrame, frame, frameBytes);
@@ -309,6 +330,15 @@ void fillRectangle(const Rectangle& area, bool black) {
   for (uint16_t row = 0; row < area.height; row++) {
     for (uint16_t column = 0; column < area.width; column++) {
       paintPixel(area.x + column, area.y + row, black);
+    }
+  }
+}
+
+void invertRectangle(const Rectangle& area) {
+  for (uint16_t row = 0; row < area.height; row++) {
+    for (uint16_t column = 0; column < area.width; column++) {
+      const uint16_t x = area.x + column;
+      frame[(area.y + row) * rowBytes + x / 8] ^= 0x80 >> (x % 8);
     }
   }
 }
@@ -560,16 +590,19 @@ void readTimerSlots(const char* text, Reply& reply) {
   }
 }
 
-void readGlyphs(const char* text, Reply& reply) {
-  Rectangle glyph;
+uint8_t readRectangles(const char* text, Rectangle* rectangles, uint8_t capacity,
+                       uint16_t withinHeight) {
+  uint8_t count = 0;
+  Rectangle rectangle;
   int consumedCharacters = 0;
-  while (reply.glyphsRead < glyphCount &&
-         sscanf(text, "%hu,%hu,%hu,%hu %n", &glyph.x, &glyph.y, &glyph.width, &glyph.height,
-                &consumedCharacters) == 4 &&
-         fitsWithin(glyph, panelWidth, glyphStripHeight)) {
-    reply.glyphs[reply.glyphsRead++] = glyph;
+  while (count < capacity &&
+         sscanf(text, "%hu,%hu,%hu,%hu %n", &rectangle.x, &rectangle.y, &rectangle.width,
+                &rectangle.height, &consumedCharacters) == 4 &&
+         fitsWithin(rectangle, panelWidth, withinHeight)) {
+    rectangles[count++] = rectangle;
     text += consumedCharacters;
   }
+  return count;
 }
 
 String readLine(uint32_t deadlineMs) {
@@ -662,7 +695,13 @@ bool requestFromServer(const char* method, const char* path, const Request& requ
       reply.utcOffsetMinutes = atoi(numberText);
     }
     if (readHeader(line, "Timer-Slots", listText, sizeof listText)) readTimerSlots(listText, reply);
-    if (readHeader(line, "Glyphs", listText, sizeof listText)) readGlyphs(listText, reply);
+    if (readHeader(line, "Glyphs", listText, sizeof listText)) {
+      reply.glyphsRead = readRectangles(listText, reply.glyphs, glyphCount, glyphStripHeight);
+    }
+    if (readHeader(line, "Move-Stops", listText, sizeof listText)) {
+      reply.moveStopCount =
+          readRectangles(listText, reply.moveStops, moveStopCapacity, panelHeight);
+    }
   }
   if (reply.status == 200 && contentLength > 0 && contentLength <= bodyCapacityBytes) {
     reply.bodyLength = client.readBytes(bodyBuffer, contentLength);
@@ -834,6 +873,9 @@ void adoptReply(const Reply& reply) {
   }
   memcpy(timers, adopted, sizeof timers);
   timerCount = reply.timerCount;
+  memcpy(moveStops, reply.moveStops, sizeof moveStops);
+  moveStopCount = reply.moveStopCount;
+  highlightedStop = -1;
   shownNextStartsTimerSeconds = reply.nextStartsTimerSeconds;
   shownFrameUnixSeconds = time(nullptr);
   shownUtcOffsetMinutes = reply.utcOffsetMinutes;
@@ -863,11 +905,25 @@ void showCurrentFrame(const Reply& reply) {
   if (booting) Serial.printf("ready firmware=%s\n", firmwareVersion);
 }
 
-void sendNextPress(uint32_t keyEdgeUs) {
+void moveHighlight(uint32_t keyEdgeUs) {
+  if (moveStopCount == 0) {
+    Serial.println("press_ignored key=move reason=stops");
+    return;
+  }
+  if (highlightedStop >= 0) invertRectangle(moveStops[highlightedStop]);
+  highlightedStop = highlightedStop + 1 < moveStopCount ? highlightedStop + 1 : -1;
+  if (highlightedStop >= 0) invertRectangle(moveStops[highlightedStop]);
+  refreshPartially();
+  Serial.printf("move stop=%d stops=%u visible_ms=%.1f second_pass_ms=%.1f\n", highlightedStop,
+                moveStopCount, (partialShownUs - keyEdgeUs) / 1000.0f, msSince(keyEdgeUs));
+}
+
+void sendPress(Key key, uint32_t keyEdgeUs) {
   frameUnanswered = true;
   powerOnPanel();
   const time_t pressedAtUnixSeconds = time(nullptr);
-  if (shownNextStartsTimerSeconds > 0 && timerCount < timerCapacity) {
+  if (key == Key::next && highlightedStop < 0 && shownNextStartsTimerSeconds > 0 &&
+      timerCount < timerCapacity) {
     timers[timerCount] = Timer();
     timers[timerCount].endsAtUnixSeconds = pressedAtUnixSeconds + shownNextStartsTimerSeconds;
     Serial.printf("timer_started seconds=%lu ends_unix_s=%ld\n",
@@ -879,9 +935,12 @@ void sendNextPress(uint32_t keyEdgeUs) {
   pendingRequest.sequence = preferences.getUInt(SettingKey::sequence, 0) + 1;
   preferences.putUInt(SettingKey::sequence, pendingRequest.sequence);
   strlcpy(pendingRequest.wakeReason, "key", sizeof pendingRequest.wakeReason);
+  char stopText[4] = "";
+  if (highlightedStop >= 0) snprintf(stopText, sizeof stopText, "%d", highlightedStop);
   snprintf(pendingRequest.body, sizeof pendingRequest.body,
-           "sequence=%lu frame=%s key=next stop= unix-seconds=%ld\n",
-           (unsigned long)pendingRequest.sequence, shownFrameId, (long)pressedAtUnixSeconds);
+           "sequence=%lu frame=%s key=%s stop=%s unix-seconds=%ld\n",
+           (unsigned long)pendingRequest.sequence, shownFrameId,
+           keyInputs[static_cast<uint8_t>(key)].name, stopText, (long)pressedAtUnixSeconds);
   pendingRequest.startUs = keyEdgeUs;
   xQueueSend(requests, &pendingRequest, 0);
 }
@@ -936,18 +995,25 @@ void showPress(const Reply& reply) {
       reply.decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs);
 }
 
-void handleNextEdge() {
+void handleKeyEdge(Key key) {
+  const char* name = keyInputs[static_cast<uint8_t>(key)].name;
+  const bool wasRinging = ringing;
   stopRing();
-  if (!frame) {
-    Serial.println("press_ignored key=next reason=panel");
-    return;
+  const bool moves = key == Key::move;
+  const char* ignoredReason = nullptr;
+  if (!frame) ignoredReason = "panel";
+  else if (moves && wasRinging) ignoredReason = "ring";
+  else if (!moves && (frameUnanswered || pressQueued)) ignoredReason = "unanswered";
+  if (ignoredReason) {
+    Serial.printf("press_ignored key=%s reason=%s\n", name, ignoredReason);
+  } else if (moves) {
+    moveQueued = true;
+    moveEdgeUs = micros();
+  } else {
+    pressQueued = true;
+    queuedKey = key;
+    queuedEdgeUs = micros();
   }
-  if (frameUnanswered || nextQueued) {
-    Serial.println("press_ignored key=next reason=unanswered");
-    return;
-  }
-  nextQueued = true;
-  nextEdgeUs = micros();
 }
 
 void handleLine(char* line, bool pressesOnly) {
@@ -984,8 +1050,13 @@ void handleLine(char* line, bool pressesOnly) {
     preferences.putString(SettingKey::token, argument);
     Serial.printf("token stored length=%u\n", (unsigned)strlen(argument));
   } else if (strcmp(command, "press") == 0) {
-    if (strcmp(argument, "next") == 0) handleNextEdge();
-    else Serial.println("press_usage press next");
+    for (uint8_t keyIndex = 0; keyIndex < std::size(keyInputs); keyIndex++) {
+      if (strcmp(argument, keyInputs[keyIndex].name) == 0) {
+        handleKeyEdge(static_cast<Key>(keyIndex));
+        return;
+      }
+    }
+    Serial.println("press_usage press move|grid|next");
   } else if (strcmp(command, "ring") == 0) {
     const uint8_t dutyPercent = *argument ? atoi(argument) : ringDutyPercent;
     stopRing();
@@ -1034,11 +1105,14 @@ void pollInput(bool pressesOnly) {
   readSerialLines(pressesOnly);
   soundBuzzer();
   const uint32_t nowMs = millis();
-  const bool down = digitalRead(nextKeyPin) == LOW;
-  if (down == nextKeyDown || nowMs - nextKeyChangeMs < debounceMs) return;
-  nextKeyDown = down;
-  nextKeyChangeMs = nowMs;
-  if (down) handleNextEdge();
+  for (uint8_t keyIndex = 0; keyIndex < std::size(keyInputs); keyIndex++) {
+    KeyInput& input = keyInputs[keyIndex];
+    const bool down = digitalRead(input.pin) == LOW;
+    if (down == input.down || nowMs - input.changeMs < debounceMs) continue;
+    input.down = down;
+    input.changeMs = nowMs;
+    if (down) handleKeyEdge(static_cast<Key>(keyIndex));
+  }
 }
 
 bool beginPanel() {
@@ -1063,7 +1137,7 @@ void setup() {
   requests = xQueueCreate(1, sizeof(Request));
   replies = xQueueCreate(1, sizeof(Reply));
   pinMode(batteryEnablePin, OUTPUT);
-  pinMode(nextKeyPin, INPUT_PULLUP);
+  for (const KeyInput& input : keyInputs) pinMode(input.pin, INPUT_PULLUP);
   ledcAttach(buzzerPin, buzzerFrequencyHz, buzzerDutyBits);
   ledcWrite(buzzerPin, 0);
   preferences.begin("evey");
@@ -1111,6 +1185,10 @@ void loop() {
   ringEndedTimers(now);
   if (!panelPowered) {
     if (drawTimers(now)) refreshPartially();
+    if (moveQueued) {
+      moveQueued = false;
+      moveHighlight(moveEdgeUs);
+    }
     const bool pressUnanswered = frameUnanswered && pendingRequest.sequence != 0;
     if (pressUnanswered && micros() - pendingRequest.startUs >= stampAfterUnansweredUs) showStamp();
   }
@@ -1119,9 +1197,9 @@ void loop() {
     pendingRequest.waitsForWifi = true;
     xQueueSend(requests, &pendingRequest, 0);
   }
-  if (nextQueued) {
-    nextQueued = false;
-    sendNextPress(nextEdgeUs);
+  if (pressQueued) {
+    pressQueued = false;
+    sendPress(queuedKey, queuedEdgeUs);
   }
   if (currentFrameDue && !frameUnanswered) {
     currentFrameDue = false;

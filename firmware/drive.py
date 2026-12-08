@@ -21,6 +21,7 @@ cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
+press_outcomes = ("press ", "press_failed", "press_ignored", "move ")
 repository_root = Path(__file__).resolve().parent.parent
 
 board = serial.Serial()
@@ -283,6 +284,16 @@ def save_frame(png_path):
     print(f"frame saved to {png_path}", flush=True)
 
 
+def press(keys_and_frames):
+    for key_or_frame in keys_and_frames:
+        if key_or_frame.endswith(".png"):
+            save_frame(key_or_frame)
+            continue
+        send(f"press {key_or_frame}")
+        outcome = last_line_if(wait_for(press_outcomes, timeout_s=30), press_outcomes)
+        print(f"{key_or_frame}: {outcome}", flush=True)
+
+
 def timer(timeout_s, frames_directory=None):
     start_s = time.monotonic()
 
@@ -339,6 +350,8 @@ elif command == "latency":
     latency(int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 1)
 elif command == "reconnect":
     reconnect()
+elif command == "press":
+    press(sys.argv[3:])
 elif command == "timer":
     timer(float(sys.argv[3]), *sys.argv[4:5])
 elif command == "frame":
