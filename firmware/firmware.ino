@@ -1206,8 +1206,12 @@ void handleLine(char* line, bool pressesOnly) {
     char rowText[rowBytes * 2 + 2];
     uint8_t rowBits[rowBytes];
     for (uint16_t row = 0; row < panelHeight; row++) {
-      if (saved) esp_partition_read(partition, row * rowBytes, rowBits, rowBytes);
-      else memcpy(rowBits, shownFrame + row * rowBytes, rowBytes);
+      if (!saved) {
+        memcpy(rowBits, shownFrame + row * rowBytes, rowBytes);
+      } else if (esp_partition_read(partition, row * rowBytes, rowBits, rowBytes) != ESP_OK) {
+        Serial.printf("frame_failed reason=read row=%u\n", row);
+        return;
+      }
       for (size_t column = 0; column < rowBytes; column++) {
         snprintf(rowText + column * 2, 3, "%02x", rowBits[column]);
       }

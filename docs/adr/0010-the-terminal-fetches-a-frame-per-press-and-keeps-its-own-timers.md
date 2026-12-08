@@ -31,14 +31,14 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
   - the frame id;
   - full or partial refresh;
   - the next wake, and how long a press keeps the terminal awake (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115));
-  - each timer slot: where its reading goes, and the timer's end time;
+  - each timer slot: where its reading goes, and the timer's end time (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "where its number goes");
   - the Move stops;
   - the timer that Next starts on this frame, if any;
   - the glyph strip's name.
 
   The `Date` header sets the terminal's clock, and the RTC keeps it through sleep. The server's UTC offset travels beside it, so the stamp shows the server's local time (added 2026-12-08, [#112](https://github.com/gariasf/evey/issues/112)).
 - **Whole frames only,** never changed regions. The server asks for a full refresh at a session's start and end, and a partial one otherwise.
-- **The glyph strip** holds the digits, a colon, "as of", the weekday names and the unit " min", drawn by the server's renderer (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it had no unit, which the frame drew after the slot). The terminal fetches it with a `GET`, keeps it in flash under its name, and fetches it again only when the name changes.
+- **The glyph strip** holds the digits, a colon, "as of", the weekday names and the unit " min", drawn by the server's renderer (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "the digits, a colon, "as of" and the weekday names", and the frame drew the unit after the slot). The terminal fetches it with a `GET`, keeps it in flash under its name, and fetches it again only when the name changes.
 - **Low battery** shows on home and in the backoffice, from the voltage header.
 
 ### Presses
@@ -58,8 +58,8 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 ### Timers and the buzzer
 
 - **A walk-away timer starts at the Next press, on the terminal,** from the frame's header naming the timer that Next starts. The server counts it from the press's time, not from when the press arrived.
-- **The timer strip counts down in whole minutes, rounded up.** The terminal draws each timer's reading, its minutes and their unit, from the glyph strip into the slot the server laid out, with a partial refresh once a minute. A ringing timer's reading is inverted.
-- **While the terminal sleeps, a running timer's slot shows its end time** ("14:45", in the server's local time), drawn just before the sleep, and the wake draws its minutes again. The server sizes the slot for both readings. The finish times passed over above as the strip's only reading show only while nothing redraws the minutes (added 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); the strip kept the minutes drawn before the sleep, so in [#115](https://github.com/gariasf/evey/issues/115)'s board run a 40 min timer read 30 from minute 10 to minute 38).
+- **The timer strip counts down in whole minutes, rounded up.** The terminal draws each timer's reading, its minutes and their unit, from the glyph strip into the slot the server laid out, with a partial refresh once a minute. A ringing timer's reading is inverted (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "draws the numbers", and "a ringing timer's number").
+- **While the terminal sleeps, a running timer's slot shows its end time** ("14:45": the minute it ends in, in the server's local time), drawn just before the sleep, and the wake draws its minutes again. The server sizes the slot for both readings. Minutes drawn before a sleep would go stale: in [#115](https://github.com/gariasf/evey/issues/115)'s board run a 40 min timer read 30 from minute 10 to minute 38. The finish times passed over above as the strip's only reading show only while nothing redraws the minutes (added 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158)).
 - **At a timer's end** the terminal rings and asks the server for the current frame. The buzzer stops by itself and never needs Wi-Fi.
 
 ### When the server is unreachable
@@ -102,7 +102,7 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
   - [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md): presses outside a session.
 
   ADR 0004's question of what the terminal shows while the host is down is answered above.
-- **Screens are drawn for this protocol.** Highlights are inverted rectangles, the timer strip leaves its readings to the terminal, and the "as of" stamp's corner stays clear.
+- **Screens are drawn for this protocol.** Highlights are inverted rectangles, the timer strip leaves its readings to the terminal (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "its numbers"), and the "as of" stamp's corner stays clear.
 - **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
 - **Not decided here:**
   - OTA updates; until then, firmware is flashed over USB.

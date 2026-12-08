@@ -395,9 +395,20 @@ const timerStripStyle = `${glyphStyle}
 [data-timer-slot] { visibility: hidden; display: inline-grid; }
 [data-timer-slot] > * { grid-area: 1 / 1; }`;
 
-const unit = " min";
+const minutesUnit = " min";
 const widestEndTime = "00:00";
-const glyphs = [..."0123456789:", "as of", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", unit];
+const glyphs = [
+  ..."0123456789:",
+  "as of",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+  "Sun",
+  minutesUnit,
+];
 
 export async function glyphStrip(): Promise<string> {
   return String(
@@ -411,7 +422,7 @@ ${raw(glyphStyle)}
 body { display: flex; align-items: flex-start; }
 </style>
 </head>
-<body>${glyphs.map((glyph) => html`<b class="glyph${glyph === unit ? " unit" : ""}" data-stop>${glyph}</b>`)}</body>
+<body>${glyphs.map((glyph) => html`<b class="glyph${glyph === minutesUnit ? " unit" : ""}" data-stop>${glyph}</b>`)}</body>
 </html>
 `,
   );
@@ -425,7 +436,7 @@ function timerStrip({ source }: RecipeDocument, runningTimers: SessionTimer[], c
   const timerItems = runningTimers.map((timer) => {
     const timedStep = source.steps.find((step) => step.id === timer.stepId);
     const widestMinutes = "0".repeat(String(Math.ceil(timedStep?.timer?.minutes ?? 0)).length);
-    return html`<span class="timer"><b>${current.inputs.includes(timer.stepId) && "after "}step ${stepNumber(source, timer.stepId)}</b><span class="timed-step">${timedStep?.text}</span><b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}"><span>${widestMinutes}<span class="unit">${unit}</span></span><span>${widestEndTime}</span></b></span>`;
+    return html`<span class="timer"><b>${current.inputs.includes(timer.stepId) && "after "}step ${stepNumber(source, timer.stepId)}</b><span class="timed-step">${timedStep?.text}</span><b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}"><span>${widestMinutes}<span class="unit">${minutesUnit}</span></span><span>${widestEndTime}</span></b></span>`;
   });
   return timerItems.length > 0 && html`<div class="timers">${timerItems}</div>`;
 }
