@@ -71,6 +71,7 @@ constexpr uint8_t partialFrameRate = 0x0C;
 constexpr size_t serialTransmitBufferBytes = 1024;
 constexpr uint32_t longestSleepSeconds = 3600;
 constexpr uint32_t betweenSessionsAwakeSeconds = 30;
+constexpr uint32_t awakeWithoutHeaderSeconds = 600;
 constexpr uint32_t unansweredAwakeMs = 60000;
 constexpr int32_t timerAwakeSeconds = 600;
 constexpr int32_t wakeBeforeTimerSeconds = 120;
@@ -161,7 +162,7 @@ struct Reply {
   uint32_t nextStartsTimerSeconds = 0;
   int16_t utcOffsetMinutes = 0;
   uint32_t nextWakeSeconds = longestSleepSeconds;
-  uint32_t stayAwakeSeconds = betweenSessionsAwakeSeconds;
+  uint32_t stayAwakeSeconds = awakeWithoutHeaderSeconds;
   float requestOutMs = 0;
   float firstByteMs = 0;
   float lastByteMs = 0;
