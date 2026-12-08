@@ -21,7 +21,7 @@ cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
-press_outcomes = ("press ", "press_failed", "press_ignored", "move ")
+press_outcomes = ("press ", "press_failed", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
 
 board = serial.Serial()
