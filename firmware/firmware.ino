@@ -74,7 +74,7 @@ constexpr uint32_t longestSleepSeconds = 3600;
 constexpr uint32_t betweenSessionsAwakeSeconds = 30;
 constexpr uint32_t awakeWithoutHeaderSeconds = 600;
 constexpr uint32_t unansweredAwakeMs = 60000;
-constexpr int32_t timerAwakeSeconds = 600;
+constexpr uint32_t afterRingAwakeMs = 300000;
 constexpr int32_t wakeBeforeTimerSeconds = 120;
 
 namespace PanelCommand {
@@ -198,6 +198,7 @@ RTC_DATA_ATTR time_t nextWakeUnixSeconds = 0;
 RTC_DATA_ATTR uint32_t stayAwakeSeconds = betweenSessionsAwakeSeconds;
 RTC_DATA_ATTR bool frameSaved = false;
 bool wokeOnSchedule = false;
+time_t awaitedTimerEndsAtUnixSeconds = 0;
 uint32_t lastActivityMs = 0;
 bool currentFrameDue = false;
 RTC_DATA_ATTR bool pressAwaitsRetry = false;
@@ -205,6 +206,8 @@ uint32_t pressRetryAtMs = 0;
 bool ringing = false;
 bool beepSounding = false;
 uint32_t ringStartMs = 0;
+bool ringEnded = false;
+uint32_t ringDoneMs = 0;
 uint32_t ringDuty = 0;
 GlyphStrip glyphStrip;
 GlyphStrip fetchedGlyphStrip;
@@ -400,6 +403,8 @@ void startRing(uint8_t dutyPercent) {
 void stopRing() {
   if (!ringing) return;
   ringing = beepSounding = false;
+  ringEnded = true;
+  ringDoneMs = millis();
   ledcWrite(buzzerPin, 0);
   Serial.println("ring_done");
 }
@@ -1267,14 +1272,23 @@ bool restoreShownFrame() {
   return true;
 }
 
+bool endsWithinWakeLead(const Timer& timer, time_t now) {
+  const int32_t secondsLeft = timer.endsAtUnixSeconds - now;
+  return secondsLeft > 0 && secondsLeft <= wakeBeforeTimerSeconds;
+}
+
 bool sleepDue(time_t now) {
   if (!frame || ringing || panelPowered || pressQueued || moveQueued) return false;
+  if (ringEnded && millis() - ringDoneMs < afterRingAwakeMs) return false;
   const uint32_t idleMs = millis() - lastActivityMs;
   if (frameUnanswered && idleMs < unansweredAwakeMs) return false;
   if (!wokeOnSchedule && idleMs < stayAwakeSeconds * 1000) return false;
   for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
-    const int32_t secondsLeft = timers[timerIndex].endsAtUnixSeconds - now;
-    if (secondsLeft > 0 && secondsLeft < timerAwakeSeconds) return false;
+    const Timer& timer = timers[timerIndex];
+    if (endsWithinWakeLead(timer, now)) return false;
+    if (timer.endsAtUnixSeconds == awaitedTimerEndsAtUnixSeconds && timer.endsAtUnixSeconds > now) {
+      return false;
+    }
   }
   return true;
 }
@@ -1357,6 +1371,12 @@ void setup() {
   wokeOnSchedule = wakeCause == ESP_SLEEP_WAKEUP_TIMER;
   Serial.printf("wake cause=%s unix=%ld\n", wokeOnSchedule ? "schedule" : "key",
                 (long)time(nullptr));
+  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+    const Timer& timer = timers[timerIndex];
+    if (wokeOnSchedule && endsWithinWakeLead(timer, time(nullptr))) {
+      awaitedTimerEndsAtUnixSeconds = timer.endsAtUnixSeconds;
+    }
+  }
   if (!restoreShownFrame()) {
     shownFrameId[0] = '\0';
     moveStopCount = 0;

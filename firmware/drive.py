@@ -21,6 +21,7 @@ cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
 timer_press_limit = 12
+ring_to_sleep_timeout_s = 900
 closed_port = 1
 press_outcomes = ("press ", "press_failed", "press_dropped", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
@@ -318,13 +319,21 @@ def timer(timeout_s, frames_directory=None):
         if line is None:
             continue
         log(line)
-        if line.startswith("timer_rung") and frames_directory:
-            send("status")
         if line.startswith("ring_done"):
             if frames_directory:
                 save_frame(Path(frames_directory) / "ring-done.png")
+            break
+    else:
+        sys.exit("timer stopped: the ring did not end before the timeout")
+    deadline_s = time.monotonic() + ring_to_sleep_timeout_s
+    while time.monotonic() < deadline_s:
+        line = read_line()
+        if line is None:
+            continue
+        log(line)
+        if line.startswith("deep_sleep"):
             return
-    sys.exit("timer stopped: the ring did not end before the timeout")
+    sys.exit("timer stopped: the board did not sleep after the ring")
 
 
 def undo():
