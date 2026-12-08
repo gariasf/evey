@@ -55,12 +55,12 @@ function sequenceOf(press: Record<string, string>) {
   return Number.isSafeInteger(sequence) && sequence > 0 ? sequence : 0;
 }
 
-const oldestPressMs = 12 * 60 * 60 * 1000;
+const oldestPressAgeMs = 12 * 60 * 60 * 1000;
 
 function pressedAt(press: Record<string, string>, arrivedAt: Date) {
   const sentMs = Number(press[pressFields.unixSeconds] || NaN) * 1000;
   const arrivedMs = arrivedAt.getTime();
-  return sentMs > arrivedMs - oldestPressMs && sentMs < arrivedMs ? new Date(sentMs) : arrivedAt;
+  return sentMs > arrivedMs - oldestPressAgeMs && sentMs < arrivedMs ? new Date(sentMs) : arrivedAt;
 }
 
 function rectangleText({ x, y, width, height }: Rectangle) {
@@ -129,11 +129,11 @@ export function createApp(
           pressSent = true;
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
             const frameId = press[pressFields.frameId] ?? "";
-            const at = pressedAt(press, clock());
-            if (press[pressFields.key] === "grid") pressGrid(store, frameId, at);
+            const pressTime = pressedAt(press, clock());
+            if (press[pressFields.key] === "grid") pressGrid(store, frameId, pressTime);
             store.saveOpened(
               press[pressFields.key] === "next"
-                ? pressNext(store, frameId, stopOf(press), at)
+                ? pressNext(store, frameId, stopOf(press), pressTime)
                 : undefined,
             );
           });

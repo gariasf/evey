@@ -38,7 +38,7 @@ export type Shown = {
   stepId?: string;
   roundsDone?: number;
   grid?: boolean;
-  timersDone?: number[];
+  timersDoneEndUnixSeconds?: number[];
   leftoverIds?: number[];
   leftoverId?: number;
   leftoverPresses?: LeftoverPress[];

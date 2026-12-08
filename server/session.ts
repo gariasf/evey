@@ -19,8 +19,15 @@ function afterPress(session: Session, shown: Shown, at: Date): Session {
   return {
     ...session,
     idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
-    timers: session.timers?.filter((timer) => !shown.timersDone?.includes(timer.endsAtUnixSeconds)),
+    timers: session.timers?.filter(
+      (timer) => !shown.timersDoneEndUnixSeconds?.includes(timer.endsAtUnixSeconds),
+    ),
   };
+}
+
+function nextMarksDone([current, ...later]: Step[], roundsDone: number, multiplier: number) {
+  if (roundsDone + 1 < roundCount(current, multiplier)) return "round";
+  return later.length > 0 ? "step" : "session";
 }
 
 export function pressNext(
@@ -58,21 +65,23 @@ export function pressNext(
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
-  const [current, ...later] = recipe ? stepsAhead(recipe, session.stepsDone) : [];
+  const ahead = recipe ? stepsAhead(recipe, session.stepsDone) : [];
+  const [current] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
-    const multiplier = store.plan()?.multiplier ?? 1;
-    const roundsLeft = session.roundsDone + 1 < roundCount(current, multiplier);
-    if (roundsLeft || later.length > 0) {
+    const marksDone = nextMarksDone(ahead, session.roundsDone, store.plan()?.multiplier ?? 1);
+    if (marksDone !== "session") {
       const timerSeconds = walkAwaySeconds(current);
       const endsAtUnixSeconds = Math.floor(at.getTime() / 1000) + timerSeconds;
-      const pressed = afterPress(session, shown, at);
-      const timers = pressed.timers ?? [];
+      const pressedSession = afterPress(session, shown, at);
+      const timers = (pressedSession.timers ?? []).filter(
+        (timer) => !current.inputs.includes(timer.stepId),
+      );
       store.saveSession({
-        ...pressed,
-        stepsDone: roundsLeft ? session.stepsDone : [...session.stepsDone, current.id],
-        roundsDone: roundsLeft ? session.roundsDone + 1 : 0,
-        idleFrom: new Date(Math.max(pressed.idleFrom.getTime(), endsAtUnixSeconds * 1000)),
+        ...pressedSession,
+        stepsDone: marksDone === "round" ? session.stepsDone : [...session.stepsDone, current.id],
+        roundsDone: marksDone === "round" ? session.roundsDone + 1 : 0,
+        idleFrom: new Date(Math.max(pressedSession.idleFrom.getTime(), endsAtUnixSeconds * 1000)),
         gridShowing: false,
         timers: timerSeconds > 0 ? [...timers, { stepId: current.id, endsAtUnixSeconds }] : timers,
       });
@@ -114,12 +123,13 @@ export async function currentScreen(
       stepId: ahead[0]?.id,
       roundsDone: session.roundsDone,
       ...(timersDone.length > 0 && {
-        timersDone: timersDone.map((timer) => timer.endsAtUnixSeconds),
+        timersDoneEndUnixSeconds: timersDone.map((timer) => timer.endsAtUnixSeconds),
       }),
     };
-    const endsSession =
-      ahead.length === 1 && session.roundsDone + 1 >= roundCount(ahead[0], multiplier);
-    const nextStartsTimerSeconds = endsSession ? 0 : walkAwaySeconds(ahead[0]);
+    const nextStartsTimerSeconds =
+      nextMarksDone(ahead, session.roundsDone, multiplier) === "session"
+        ? 0
+        : walkAwaySeconds(ahead[0]);
     if (session.gridShowing && timersDone.length === 0) {
       return {
         screen: await gridScreen(recipe, session, multiplier, ahead[0], store.ingredient),

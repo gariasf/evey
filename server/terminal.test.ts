@@ -871,10 +871,10 @@ test("Next on a walk-away step answers the next step with the timer's slots, end
   );
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-5", await frameOf(season));
   assert.equal(season.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
-  assert.match(
-    season.headers.get(terminalHeaders.timerSlots) ?? "",
-    /^\d+,\d+,\d+,\d+,1796582910 \d+,\d+,\d+,\d+,1796582910$/,
-  );
+  assert.equal(season.headers.get(terminalHeaders.timerSlots), "711,45,28,24,1796582910");
+  const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-6", await frameOf(finish));
+  assert.equal(finish.headers.get(terminalHeaders.timerSlots), null, "its result was used early");
 });
 
 test("the glyph strip answers GET by the name each reply carries, as a 1-bit PNG with a rectangle per glyph", async () => {
@@ -887,7 +887,10 @@ test("the glyph strip answers GET by the name each reply carries, as a 1-bit PNG
   const response = await getGlyphStrip(name, token);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/png");
-  assert.equal(response.headers.get(terminalHeaders.glyphs)?.split(" ").length, 19);
+  assert.equal(
+    response.headers.get(terminalHeaders.glyphs),
+    "0,0,14,24 14,0,14,24 28,0,14,24 42,0,14,24 56,0,14,24 70,0,14,24 84,0,14,24 98,0,14,24 112,0,14,24 126,0,14,24 140,0,8,24 148,0,56,24 204,0,48,24 252,0,40,24 292,0,49,24 341,0,42,24 383,0,30,24 413,0,38,24 451,0,42,24",
+  );
   const strip = await frameOf(response);
   assert.deepEqual(
     { width: strip.readUInt32BE(16), bitDepth: strip[24], colourType: strip[25] },
@@ -911,6 +914,7 @@ test("the first frame after a timer's end shows timer done with the done-cue; a 
   const timerDoneFrame = await frameOf(timerDone);
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-5-timer-done", timerDoneFrame);
   assert.equal(stopCount(timerDone), 1, "the done-cue's local word");
+  assert.equal(timerDone.headers.get(terminalHeaders.timerSlots), null);
   const afterStalePress = await terminal.post(
     gridPress(season.headers.get(terminalHeaders.frameId), now),
   );
@@ -918,8 +922,7 @@ test("the first frame after a timer's end shows timer done with the done-cue; a 
   const finish = await terminal.post(
     nextPress(afterStalePress.headers.get(terminalHeaders.frameId), "", now),
   );
-  assertMatchesGolden("step-fixture-chicken-vegetable-curry-6-no-timer", await frameOf(finish));
-  assert.equal(finish.headers.get(terminalHeaders.timerSlots), null);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-6", await frameOf(finish));
 });
 
 test("timer done for a step with no done-cue shows the step's own text", async () => {
@@ -969,16 +972,25 @@ test("each round of a walk-away step starts its full timer, a press time ahead o
     response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
   }
   assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), "2400");
-  const pressTimes = [new Date((fixedUnixSeconds - 60) * 1000), new Date(fixedNow.getTime() + 1)];
-  for (const pressTime of pressTimes) {
-    response = await terminal.post(
-      nextPress(response.headers.get(terminalHeaders.frameId), "", pressTime),
-    );
-  }
+  response = await terminal.post(
+    nextPress(
+      response.headers.get(terminalHeaders.frameId),
+      "",
+      new Date((fixedUnixSeconds - 60) * 1000),
+    ),
+  );
+  assertMatchesGolden("step-fixture-two-round-rice-3-round-2", await frameOf(response));
+  response = await terminal.post(
+    nextPress(
+      response.headers.get(terminalHeaders.frameId),
+      "",
+      new Date((fixedUnixSeconds + 60) * 1000),
+    ),
+  );
   const slotEnds = response.headers
     .get(terminalHeaders.timerSlots)
     ?.split(" ")
     .map((slot) => slot.split(",")[4]);
-  assert.deepEqual(slotEnds, ["1796584140", "1796584200", "1796584140", "1796584200"]);
+  assert.deepEqual(slotEnds, ["1796584140", "1796584200"]);
   assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
 });

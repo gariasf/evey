@@ -394,7 +394,7 @@ const timerStripStyle = `${glyphStyle}
 .timers { height: 36px; flex: none; display: flex; align-items: center; gap: 32px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; line-height: 24px; white-space: nowrap; }
 .timer { min-width: 0; display: flex; gap: 8px; }
 .timer > * { flex: none; }
-.timer > .timed { flex: initial; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.timer > .timed-step { flex: initial; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 [data-timer-slot] { visibility: hidden; }`;
 
 const glyphs = [..."0123456789:", "as of", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -421,18 +421,13 @@ function stepNumber({ displayOrder }: RecipeDocument["source"], stepId: string) 
   return displayOrder.indexOf(stepId) + 1;
 }
 
-function timerSlot({ steps }: RecipeDocument["source"], timer: SessionTimer) {
-  const minutes = steps.find((step) => step.id === timer.stepId)?.timer?.minutes ?? 0;
-  const widestMinutes = "0".repeat(String(Math.ceil(minutes)).length);
-  return html`<b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}">${widestMinutes}</b> min`;
-}
-
-function timerStrip({ source }: RecipeDocument, { timers = [] }: Session) {
-  const running = timers.map(
-    (timer) =>
-      html`<span class="timer"><b>step ${stepNumber(source, timer.stepId)}</b><span class="timed">${source.steps.find((step) => step.id === timer.stepId)?.text}</span><span>${timerSlot(source, timer)}</span></span>`,
-  );
-  return running.length > 0 && html`<div class="timers">${running}</div>`;
+function timerStrip({ source }: RecipeDocument, runningTimers: SessionTimer[], current: Step) {
+  const timerItems = runningTimers.map((timer) => {
+    const timedStep = source.steps.find((step) => step.id === timer.stepId);
+    const widestMinutes = "0".repeat(String(Math.ceil(timedStep?.timer?.minutes ?? 0)).length);
+    return html`<span class="timer"><b>${current.inputs.includes(timer.stepId) && "after "}step ${stepNumber(source, timer.stepId)}</b><span class="timed-step">${timedStep?.text}</span><span><b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}">${widestMinutes}</b> min</span></span>`;
+  });
+  return timerItems.length > 0 && html`<div class="timers">${timerItems}</div>`;
 }
 
 function sessionHead(
@@ -498,12 +493,7 @@ export async function stepScreen(
     (step, textIndex) =>
       html`<div class="timer-done"><b>Timer done · step ${stepNumber(recipe.source, step.id)}:</b> ${glossed(step.doneCue ?? step.text, textIndex)}</div>`,
   );
-  const afterLines = (session.timers ?? [])
-    .filter((timer) => current.inputs.includes(timer.stepId) && !timersDone.includes(timer))
-    .map(
-      (timer) =>
-        html`<p class="after">after: step ${stepNumber(recipe.source, timer.stepId)} · ${timerSlot(recipe.source, timer)}</p>`,
-    );
+  const runningTimers = (session.timers ?? []).filter((timer) => !timersDone.includes(timer));
   const screen = String(
     await html`<!doctype html>
 <html>
@@ -515,7 +505,6 @@ body { display: flex; flex-direction: column; }
 ${raw(sessionHeadStyle)}
 ${raw(timerStripStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
-.after { margin-bottom: 8px; font-size: 20px; line-height: 24px; }
 .timer-done { flex: none; padding: 6px 16px; background: #000; color: #fff; font-size: 22px; line-height: 1.3; }
 .text { font-size: 39px; font-weight: bold; line-height: 1.15; }
 .how-to, .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
@@ -528,10 +517,9 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </head>
 <body>
 ${sessionHead(recipe, session, current, multiplier)}
-${timerStrip(recipe, session)}
+${timerStrip(recipe, runningTimers, current)}
 ${banners}
 <div class="now">
-${afterLines}
 <div class="text">${glossed(current.text, rungSteps.length)}</div>
 ${howTos}
 ${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
@@ -575,7 +563,7 @@ ${raw(gridStyle)}
 </head>
 <body>
 ${sessionHead(recipe, session, current, multiplier, "Grid: back")}
-${timerStrip(recipe, session)}
+${timerStrip(recipe, session.timers ?? [], current)}
 <div class="grid-wrap">${grid}</div>
 ${fitGrid()}
 </body>
