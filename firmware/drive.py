@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import zlib
 from pathlib import Path
 
 import serial
@@ -19,6 +20,7 @@ router_probe_timeout_s = 0.2
 cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
+timer_press_limit = 12
 repository_root = Path(__file__).resolve().parent.parent
 
 board = serial.Serial()
@@ -251,6 +253,82 @@ def time_outage(gateway, address_before):
     )
 
 
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def save_frame(png_path):
+    send("frame")
+    announcement = last_line_if(wait_for(("frame ",), timeout_s=10), "frame ")
+    if not announcement:
+        sys.exit("frame stopped: the board did not start the dump")
+    fields = dict(pair.split("=", 1) for pair in announcement.split()[1:])
+    row_count, row_bytes = int(fields["rows"]), int(fields["row_bytes"])
+    rows = []
+    for line in wait_for(("frame_done",), timeout_s=60):
+        try:
+            row = bytes.fromhex(line)
+        except ValueError:
+            row = b""
+        if len(row) == row_bytes:
+            rows.append(row)
+        elif line != "frame_done":
+            print(f"  board: {line}", flush=True)
+    if len(rows) != row_count:
+        sys.exit("frame stopped: the dump was cut short")
+    header = struct.pack(">IIBBBBB", row_bytes * 8, row_count, 1, 0, 0, 0, 0)
+    pixels = zlib.compress(b"".join(b"\0" + row for row in rows))
+    chunks = png_chunk(b"IHDR", header) + png_chunk(b"IDAT", pixels) + png_chunk(b"IEND", b"")
+    Path(png_path).write_bytes(b"\x89PNG\r\n\x1a\n" + chunks)
+    print(f"frame saved to {png_path}", flush=True)
+
+
+def timer(timeout_s, frames_directory=None):
+    start_s = time.monotonic()
+
+    def log(line):
+        print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
+
+    for _ in range(timer_press_limit):
+        send("press next")
+        lines = wait_for(("press ", "press_failed"), timeout_s=30)
+        for line in lines:
+            log(line)
+        if any(line.startswith("timer_started") for line in lines):
+            break
+    else:
+        sys.exit("timer stopped: no press started a timer")
+    if frames_directory:
+        save_frame(Path(frames_directory) / "timer-started.png")
+    deadline_s = time.monotonic() + timeout_s
+    while time.monotonic() < deadline_s:
+        line = read_line()
+        if line is None:
+            continue
+        log(line)
+        if line.startswith("ring_done"):
+            if frames_directory:
+                save_frame(Path(frames_directory) / "ring-done.png")
+            return
+    sys.exit("timer stopped: the ring did not end before the timeout")
+
+
+def console():
+    start_s = time.monotonic()
+    input_closed = threading.Event()
+
+    def forward():
+        for line in sys.stdin:
+            send(line.strip())
+        input_closed.set()
+
+    threading.Thread(target=forward, daemon=True).start()
+    while not input_closed.is_set():
+        line = read_line()
+        if line is not None:
+            print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
+
+
 wait_out_reset()
 command = sys.argv[2]
 if command == "setup":
@@ -261,6 +339,12 @@ elif command == "latency":
     latency(int(sys.argv[3]), float(sys.argv[4]) if len(sys.argv) > 4 else 1)
 elif command == "reconnect":
     reconnect()
+elif command == "timer":
+    timer(float(sys.argv[3]), *sys.argv[4:5])
+elif command == "frame":
+    save_frame(sys.argv[3])
+elif command == "console":
+    console()
 else:
     send(" ".join(sys.argv[2:]))
     print(last_line_if(wait_for((command, "unknown"), timeout_s=25), (command, "unknown")))

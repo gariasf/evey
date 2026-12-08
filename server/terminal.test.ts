@@ -177,6 +177,18 @@ for (const recipe of store.recipes()) {
   });
 }
 
+test("each reply carries the offset of the server's local time from UTC, in minutes east", async () => {
+  const zoneBefore = process.env.TZ;
+  process.env.TZ = "Asia/Tokyo";
+  try {
+    const response = await postTerminal(withToken(store.mintToken()));
+    assert.equal(response.headers.get(terminalHeaders.utcOffsetMinutes), "540");
+  } finally {
+    if (zoneBefore === undefined) delete process.env.TZ;
+    else process.env.TZ = zoneBefore;
+  }
+});
+
 test("put away gives way to home, which lists the leftover until the day after its eat-by date", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);

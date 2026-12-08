@@ -24,12 +24,31 @@ constexpr uint8_t busyPin = 13;
 constexpr uint8_t batteryAdcPin = 1;
 constexpr uint8_t batteryEnablePin = 21;
 constexpr uint8_t nextKeyPin = 3;
+constexpr uint8_t buzzerPin = 45;
+constexpr uint32_t buzzerFrequencyHz = 2700;
+constexpr uint8_t buzzerDutyBits = 10;
+constexpr uint8_t ringDutyPercent = 12;
+constexpr uint8_t loudestDutyPercent = 50;
+constexpr uint32_t beepMs = 200;
+constexpr uint32_t beepPeriodMs = 400;
+constexpr uint32_t ringDurationMs = 30000;
 constexpr uint32_t debounceMs = 40;
 constexpr uint16_t panelWidth = 800;
 constexpr uint16_t panelHeight = 480;
 constexpr size_t rowBytes = panelWidth / 8;
 constexpr size_t frameBytes = rowBytes * panelHeight;
 constexpr size_t bodyCapacityBytes = 64 * 1024;
+constexpr uint16_t glyphStripHeight = 24;
+constexpr size_t glyphStripBytes = rowBytes * glyphStripHeight;
+constexpr uint8_t glyphCount = 19;
+constexpr uint8_t colonGlyph = 10;
+constexpr uint8_t asOfGlyph = 11;
+constexpr uint8_t mondayGlyph = 12;
+constexpr uint8_t timerCapacity = 8;
+constexpr uint16_t stampPaddingPixels = 4;
+constexpr uint16_t stampGapPixels = 6;
+constexpr uint32_t stampAfterUnansweredUs = 3000000;
+constexpr uint32_t pressRetryDelayMs = 2000;
 constexpr uint32_t busyTimeoutUs = 30000000;
 constexpr uint32_t spiClockHz = 10000000;
 constexpr uint32_t connectTimeoutMs = 1000;
@@ -73,7 +92,28 @@ constexpr char token[] = "token";
 constexpr char sequence[] = "sequence";
 constexpr char lastServerName[] = "last_name";
 constexpr char lastAddress[] = "last_address";
+constexpr char glyphStrip[] = "glyph_strip";
 }
+
+struct Rectangle {
+  uint16_t x = 0;
+  uint16_t y = 0;
+  uint16_t width = 0;
+  uint16_t height = 0;
+};
+
+struct Timer {
+  Rectangle slot;
+  time_t endsAtUnixSeconds = 0;
+  int32_t shownMinutes = -1;
+  bool hasRung = false;
+};
+
+struct GlyphStrip {
+  char name[24] = "";
+  Rectangle glyphs[glyphCount];
+  uint8_t bits[glyphStripBytes] = {};
+};
 
 struct Request {
   char wakeReason[8] = "";
@@ -90,6 +130,13 @@ struct Reply {
   char frameId[24] = "";
   char refreshKind[12] = "";
   char date[40] = "";
+  char glyphStripName[24] = "";
+  Rectangle glyphs[glyphCount];
+  uint8_t glyphsRead = 0;
+  Timer timers[timerCapacity];
+  uint8_t timerCount = 0;
+  uint32_t nextStartsTimerSeconds = 0;
+  int16_t utcOffsetMinutes = 0;
   float requestOutMs = 0;
   float firstByteMs = 0;
   float lastByteMs = 0;
@@ -100,12 +147,30 @@ enum class WifiState : uint8_t { unconfigured, waiting, connecting, up };
 
 uint8_t* frame = nullptr;
 uint8_t* shownFrame = nullptr;
+uint8_t* incomingFrame = nullptr;
 uint8_t* bodyBuffer = nullptr;
 uint8_t* compressedBuffer = nullptr;
 uint8_t* inflateBuffer = nullptr;
 char shownFrameId[24] = "";
 bool frameUnanswered = false;
 bool controllerHoldsShownFrame = false;
+bool panelPowered = false;
+Timer timers[timerCapacity];
+uint8_t timerCount = 0;
+uint32_t shownNextStartsTimerSeconds = 0;
+time_t shownFrameUnixSeconds = 0;
+int16_t shownUtcOffsetMinutes = 0;
+bool stampShown = false;
+bool currentFrameDue = false;
+bool pressAwaitsRetry = false;
+uint32_t pressRetryAtMs = 0;
+bool ringing = false;
+bool beepSounding = false;
+uint32_t ringStartMs = 0;
+uint32_t ringDuty = 0;
+GlyphStrip glyphStrip;
+GlyphStrip fetchedGlyphStrip;
+std::atomic<bool> glyphStripFetched{false};
 bool nextKeyDown = false;
 uint32_t nextKeyChangeMs = 0;
 bool nextQueued = false;
@@ -175,10 +240,16 @@ void configurePartialRefresh() {
   }
 }
 
+void powerOnPanel() {
+  panelCommand(PanelCommand::powerOn);
+  panelPowered = true;
+}
+
 void powerOffPanel() {
   panelCommand(PanelCommand::powerOff);
   delay(1);
   waitReady();
+  panelPowered = false;
 }
 
 void refreshPanel() {
@@ -205,7 +276,7 @@ void fullRefresh() {
   hardwareReset();
   panelCommand(PanelCommand::panelSetting, {0x1F});
   panelCommand(PanelCommand::cascade, {0x00});
-  panelCommand(PanelCommand::powerOn);
+  powerOnPanel();
   delay(1);
   waitReady();
   transferToPanel(shownFrame, frame);
@@ -213,6 +284,146 @@ void fullRefresh() {
   powerOffPanel();
   memcpy(shownFrame, frame, frameBytes);
   configurePartialRefresh();
+}
+
+void refreshPartially() {
+  powerOnPanel();
+  waitReady();
+  transferToPanel(controllerHoldsShownFrame ? nullptr : shownFrame, frame);
+  refreshPanel();
+  transferToPanel(shownFrame, frame);
+  refreshPanel();
+  memcpy(shownFrame, frame, frameBytes);
+  controllerHoldsShownFrame = true;
+  powerOffPanel();
+}
+
+void paintPixel(uint16_t x, uint16_t y, bool black) {
+  if (x >= panelWidth || y >= panelHeight) return;
+  uint8_t& cell = frame[y * rowBytes + x / 8];
+  const uint8_t mask = 0x80 >> (x % 8);
+  cell = black ? cell & ~mask : cell | mask;
+}
+
+void fillRectangle(const Rectangle& area, bool black) {
+  for (uint16_t row = 0; row < area.height; row++) {
+    for (uint16_t column = 0; column < area.width; column++) {
+      paintPixel(area.x + column, area.y + row, black);
+    }
+  }
+}
+
+void drawGlyph(uint8_t glyphIndex, uint16_t left, uint16_t top, bool inverted) {
+  const Rectangle& glyph = glyphStrip.glyphs[glyphIndex];
+  for (uint16_t row = 0; row < glyph.height; row++) {
+    for (uint16_t column = 0; column < glyph.width; column++) {
+      const uint16_t stripX = glyph.x + column;
+      const uint8_t cell = glyphStrip.bits[(glyph.y + row) * rowBytes + stripX / 8];
+      const bool black = !(cell & (0x80 >> (stripX % 8)));
+      paintPixel(left + column, top + row, black != inverted);
+    }
+  }
+}
+
+void drawMinutes(const Timer& timer, int32_t minutes) {
+  fillRectangle(timer.slot, timer.hasRung);
+  char digits[12];
+  const int digitCount = snprintf(digits, sizeof digits, "%ld", (long)minutes);
+  uint16_t left = timer.slot.x + timer.slot.width;
+  for (int digitIndex = digitCount - 1; digitIndex >= 0; digitIndex--) {
+    const uint8_t glyphIndex = digits[digitIndex] - '0';
+    left -= glyphStrip.glyphs[glyphIndex].width;
+    drawGlyph(glyphIndex, left, timer.slot.y, timer.hasRung);
+  }
+}
+
+void startRing(uint8_t dutyPercent) {
+  ringing = true;
+  ringStartMs = millis();
+  ringDuty = ((1 << buzzerDutyBits) - 1) * min(dutyPercent, loudestDutyPercent) / 100;
+}
+
+void stopRing() {
+  if (!ringing) return;
+  ringing = beepSounding = false;
+  ledcWrite(buzzerPin, 0);
+  Serial.println("ring_done");
+}
+
+void ringEndedTimers(time_t now) {
+  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+    Timer& timer = timers[timerIndex];
+    if (timer.hasRung || timer.endsAtUnixSeconds > now) continue;
+    timer.hasRung = true;
+    timer.shownMinutes = -1;
+    startRing(ringDutyPercent);
+    currentFrameDue = true;
+    Serial.printf("timer_rung ends_unix_s=%ld\n", (long)timer.endsAtUnixSeconds);
+  }
+}
+
+bool drawTimers(time_t now) {
+  if (!glyphStrip.name[0]) return false;
+  bool drawn = false;
+  for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
+    Timer& timer = timers[timerIndex];
+    const int32_t minutes =
+        timer.endsAtUnixSeconds > now ? (timer.endsAtUnixSeconds - now + 59) / 60 : 0;
+    if (timer.slot.width == 0 || minutes == timer.shownMinutes) continue;
+    drawMinutes(timer, minutes);
+    timer.shownMinutes = minutes;
+    drawn = true;
+    Serial.printf("timer_shown minutes=%ld ends_unix_s=%ld\n", (long)minutes,
+                  (long)timer.endsAtUnixSeconds);
+  }
+  return drawn;
+}
+
+void showStamp() {
+  if (stampShown || shownFrameUnixSeconds == 0 || !glyphStrip.name[0]) return;
+  const time_t localSeconds = shownFrameUnixSeconds + shownUtcOffsetMinutes * 60;
+  struct tm calendar;
+  gmtime_r(&localSeconds, &calendar);
+  const uint8_t stampGlyphs[] = {asOfGlyph,
+                                 static_cast<uint8_t>(mondayGlyph + (calendar.tm_wday + 6) % 7),
+                                 static_cast<uint8_t>(calendar.tm_hour / 10),
+                                 static_cast<uint8_t>(calendar.tm_hour % 10),
+                                 colonGlyph,
+                                 static_cast<uint8_t>(calendar.tm_min / 10),
+                                 static_cast<uint8_t>(calendar.tm_min % 10)};
+  const auto advance = [](uint8_t glyphIndex) {
+    return glyphStrip.glyphs[glyphIndex].width + (glyphIndex >= asOfGlyph ? stampGapPixels : 0);
+  };
+  Rectangle box;
+  box.width = 2 * stampPaddingPixels;
+  for (const uint8_t glyphIndex : stampGlyphs) box.width += advance(glyphIndex);
+  box.height = glyphStripHeight + 2 * stampPaddingPixels;
+  box.x = panelWidth - box.width;
+  box.y = panelHeight - box.height;
+  fillRectangle(box, false);
+  uint16_t left = box.x + stampPaddingPixels;
+  for (const uint8_t glyphIndex : stampGlyphs) {
+    drawGlyph(glyphIndex, left, box.y + stampPaddingPixels, false);
+    left += advance(glyphIndex);
+  }
+  stampShown = true;
+  refreshPartially();
+  char stampText[12];
+  strftime(stampText, sizeof stampText, "%a %H:%M", &calendar);
+  Serial.printf("stamp as_of=\"%s\"\n", stampText);
+}
+
+void soundBuzzer() {
+  if (!ringing) return;
+  const uint32_t ringMs = millis() - ringStartMs;
+  if (ringMs >= ringDurationMs) {
+    stopRing();
+    return;
+  }
+  const bool beepDue = ringMs % beepPeriodMs < beepMs;
+  if (beepDue == beepSounding) return;
+  beepSounding = beepDue;
+  ledcWrite(buzzerPin, beepDue ? ringDuty : 0);
 }
 
 uint32_t readBigEndian(const uint8_t* bytes) {
@@ -228,7 +439,9 @@ uint8_t paeth(uint8_t left, uint8_t above, uint8_t upperLeft) {
   return toAbove <= toUpperLeft ? above : upperLeft;
 }
 
-bool decodePng(const uint8_t* png, size_t length, uint8_t* target) {
+bool decodePng(const uint8_t* png, size_t length, uint8_t* target, uint16_t width,
+               uint16_t height) {
+  const size_t lineBytes = width / 8;
   static const uint8_t signature[8] = {137, 80, 78, 71, 13, 10, 26, 10};
   if (length < 8 || memcmp(png, signature, 8) != 0) return false;
   size_t offset = 8;
@@ -240,7 +453,7 @@ bool decodePng(const uint8_t* png, size_t length, uint8_t* target) {
     const uint8_t* data = png + offset + 8;
     if (offset + 12 + chunkLength > length) return false;
     if (!memcmp(type, "IHDR", 4)) {
-      headerMatches = readBigEndian(data) == panelWidth && readBigEndian(data + 4) == panelHeight &&
+      headerMatches = readBigEndian(data) == width && readBigEndian(data + 4) == height &&
                       data[8] == 1 && data[9] == 0 && data[12] == 0;
     } else if (!memcmp(type, "IDAT", 4)) {
       if (compressedLength + chunkLength > bodyCapacityBytes) return false;
@@ -252,18 +465,18 @@ bool decodePng(const uint8_t* png, size_t length, uint8_t* target) {
     offset += 12 + chunkLength;
   }
   if (!headerMatches) return false;
-  const size_t inflatedLength = (rowBytes + 1) * panelHeight;
+  const size_t inflatedLength = (lineBytes + 1) * height;
   if (tinfl_decompress_mem_to_mem(inflateBuffer, inflatedLength, compressedBuffer,
                                   compressedLength, TINFL_FLAG_PARSE_ZLIB_HEADER) !=
       inflatedLength) {
     return false;
   }
-  for (uint16_t row = 0; row < panelHeight; row++) {
-    const uint8_t filter = inflateBuffer[row * (rowBytes + 1)];
-    const uint8_t* input = inflateBuffer + row * (rowBytes + 1) + 1;
-    uint8_t* line = target + row * rowBytes;
-    const uint8_t* lineAbove = row > 0 ? line - rowBytes : nullptr;
-    for (size_t column = 0; column < rowBytes; column++) {
+  for (uint16_t row = 0; row < height; row++) {
+    const uint8_t filter = inflateBuffer[row * (lineBytes + 1)];
+    const uint8_t* input = inflateBuffer + row * (lineBytes + 1) + 1;
+    uint8_t* line = target + row * lineBytes;
+    const uint8_t* lineAbove = row > 0 ? line - lineBytes : nullptr;
+    for (size_t column = 0; column < lineBytes; column++) {
       const uint8_t left = column > 0 ? line[column - 1] : 0;
       const uint8_t above = lineAbove ? lineAbove[column] : 0;
       const uint8_t upperLeft = lineAbove && column > 0 ? lineAbove[column - 1] : 0;
@@ -330,6 +543,35 @@ void rememberServerAddress() {
   }
 }
 
+bool fitsWithin(const Rectangle& area, uint16_t width, uint16_t height) {
+  return area.x + area.width <= width && area.y + area.height <= height;
+}
+
+void readTimerSlots(const char* text, Reply& reply) {
+  Timer timer;
+  unsigned long endsAtUnixSeconds = 0;
+  int consumedCharacters = 0;
+  while (reply.timerCount < timerCapacity &&
+         sscanf(text, "%hu,%hu,%hu,%hu,%lu %n", &timer.slot.x, &timer.slot.y, &timer.slot.width,
+                &timer.slot.height, &endsAtUnixSeconds, &consumedCharacters) == 5) {
+    timer.endsAtUnixSeconds = endsAtUnixSeconds;
+    if (fitsWithin(timer.slot, panelWidth, panelHeight)) reply.timers[reply.timerCount++] = timer;
+    text += consumedCharacters;
+  }
+}
+
+void readGlyphs(const char* text, Reply& reply) {
+  Rectangle glyph;
+  int consumedCharacters = 0;
+  while (reply.glyphsRead < glyphCount &&
+         sscanf(text, "%hu,%hu,%hu,%hu %n", &glyph.x, &glyph.y, &glyph.width, &glyph.height,
+                &consumedCharacters) == 4 &&
+         fitsWithin(glyph, panelWidth, glyphStripHeight)) {
+    reply.glyphs[reply.glyphsRead++] = glyph;
+    text += consumedCharacters;
+  }
+}
+
 String readLine(uint32_t deadlineMs) {
   String line;
   while ((int32_t)(deadlineMs - millis()) > 0) {
@@ -341,7 +583,8 @@ String readLine(uint32_t deadlineMs) {
   return line;
 }
 
-bool requestFrame(const Request& request, Reply& reply) {
+bool requestFromServer(const char* method, const char* path, const Request& request,
+                       Reply& reply) {
   const String serverName = preferences.getString(SettingKey::server, "");
   const String token = preferences.getString(SettingKey::token, "");
   const uint16_t port = preferences.getUShort(SettingKey::port, 0);
@@ -370,10 +613,10 @@ bool requestFrame(const Request& request, Reply& reply) {
   const uint32_t millivolts = batteryMillivolts();
   const int rssi = WiFi.RSSI();
   client.printf(
-      "POST /terminal HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nContent-Length: %u\r\n"
+      "%s %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nContent-Length: %u\r\n"
       "Authorization: Bearer %s\r\nBattery-Millivolts: %lu\r\nRSSI: %d\r\n"
       "Firmware-Version: %s\r\nWake-Reason: %s\r\n\r\n%s",
-      serverName.c_str(), (unsigned)strlen(request.body), token.c_str(),
+      method, path, serverName.c_str(), (unsigned)strlen(request.body), token.c_str(),
       (unsigned long)millivolts, rssi, firmwareVersion, request.wakeReason, request.body);
   reply.requestOutMs = msSince(request.startUs);
   Serial.printf("request address=%s port=%u wake_reason=%s battery_mv=%lu rssi=%d\n",
@@ -399,6 +642,8 @@ bool requestFrame(const Request& request, Reply& reply) {
   rememberServerAddress();
   size_t contentLength = 0;
   char contentLengthText[12] = "";
+  char numberText[12] = "";
+  char listText[320] = "";
   while (true) {
     String line = readLine(replyDeadlineMs);
     line.trim();
@@ -409,6 +654,15 @@ bool requestFrame(const Request& request, Reply& reply) {
     readHeader(line, "Frame-Id", reply.frameId, sizeof reply.frameId);
     readHeader(line, "Refresh-Kind", reply.refreshKind, sizeof reply.refreshKind);
     readHeader(line, "Date", reply.date, sizeof reply.date);
+    readHeader(line, "Glyph-Strip", reply.glyphStripName, sizeof reply.glyphStripName);
+    if (readHeader(line, "Next-Starts-Timer-Seconds", numberText, sizeof numberText)) {
+      reply.nextStartsTimerSeconds = strtoul(numberText, nullptr, 10);
+    }
+    if (readHeader(line, "Utc-Offset-Minutes", numberText, sizeof numberText)) {
+      reply.utcOffsetMinutes = atoi(numberText);
+    }
+    if (readHeader(line, "Timer-Slots", listText, sizeof listText)) readTimerSlots(listText, reply);
+    if (readHeader(line, "Glyphs", listText, sizeof listText)) readGlyphs(listText, reply);
   }
   if (reply.status == 200 && contentLength > 0 && contentLength <= bodyCapacityBytes) {
     reply.bodyLength = client.readBytes(bodyBuffer, contentLength);
@@ -433,13 +687,34 @@ void setClock(const char* httpDate) {
 }
 
 bool fetchFrame(const Request& request, Reply& reply) {
-  if (!requestFrame(request, reply)) return false;
+  if (!requestFromServer("POST", "/terminal", request, reply)) return false;
   setClock(reply.date);
-  const bool decoded = decodePng(bodyBuffer, reply.bodyLength, frame);
+  const bool decoded =
+      decodePng(bodyBuffer, reply.bodyLength, incomingFrame, panelWidth, panelHeight);
   reply.decodedMs = msSince(request.startUs);
   if (decoded) return true;
   Serial.println("decode_failed");
   return false;
+}
+
+void fetchGlyphStrip(const char* name) {
+  Request request;
+  strlcpy(request.wakeReason, "strip", sizeof request.wakeReason);
+  request.startUs = micros();
+  char path[64];
+  snprintf(path, sizeof path, "/terminal/glyph-strip/%s", name);
+  Reply reply;
+  if (!requestFromServer("GET", path, request, reply) || reply.glyphsRead != glyphCount ||
+      !decodePng(bodyBuffer, reply.bodyLength, fetchedGlyphStrip.bits, panelWidth,
+                 glyphStripHeight)) {
+    Serial.printf("glyph_strip_failed name=%s\n", name);
+    return;
+  }
+  memcpy(fetchedGlyphStrip.glyphs, reply.glyphs, sizeof reply.glyphs);
+  strlcpy(fetchedGlyphStrip.name, name, sizeof fetchedGlyphStrip.name);
+  preferences.putBytes(SettingKey::glyphStrip, &fetchedGlyphStrip, sizeof fetchedGlyphStrip);
+  glyphStripFetched = true;
+  Serial.printf("glyph_strip name=%s source=server\n", name);
 }
 
 void noteWifiFailure(arduino_event_id_t, arduino_event_info_t event) {
@@ -528,49 +803,107 @@ void networkTask(void*) {
     Reply reply;
     reply.answered = fetchFrame(request, reply);
     xQueueSend(replies, &reply, portMAX_DELAY);
+    if (reply.answered && reply.glyphStripName[0] && !glyphStripFetched &&
+        strcmp(reply.glyphStripName, fetchedGlyphStrip.name) != 0) {
+      fetchGlyphStrip(reply.glyphStripName);
+    }
   }
 }
 
-void requestCurrentFrame(const char* wakeReason) {
+void requestCurrentFrame(const char* wakeReason, bool waitsForWifi) {
   frameUnanswered = true;
   pendingRequest = Request();
   strlcpy(pendingRequest.wakeReason, wakeReason, sizeof pendingRequest.wakeReason);
   pendingRequest.startUs = micros();
-  pendingRequest.waitsForWifi = true;
+  pendingRequest.waitsForWifi = waitsForWifi;
   xQueueSend(requests, &pendingRequest, 0);
 }
 
+void adoptReply(const Reply& reply) {
+  memcpy(frame, incomingFrame, frameBytes);
+  Timer adopted[timerCapacity];
+  currentFrameDue = false;
+  for (uint8_t slotIndex = 0; slotIndex < reply.timerCount; slotIndex++) {
+    Timer& timer = adopted[slotIndex];
+    timer = reply.timers[slotIndex];
+    for (uint8_t heldIndex = 0; heldIndex < timerCount; heldIndex++) {
+      const Timer& heldTimer = timers[heldIndex];
+      if (heldTimer.endsAtUnixSeconds == timer.endsAtUnixSeconds) timer.hasRung = heldTimer.hasRung;
+    }
+    if (timer.hasRung) currentFrameDue = true;
+  }
+  memcpy(timers, adopted, sizeof timers);
+  timerCount = reply.timerCount;
+  shownNextStartsTimerSeconds = reply.nextStartsTimerSeconds;
+  shownFrameUnixSeconds = time(nullptr);
+  shownUtcOffsetMinutes = reply.utcOffsetMinutes;
+  stampShown = false;
+  ringEndedTimers(shownFrameUnixSeconds);
+  drawTimers(shownFrameUnixSeconds);
+}
+
+bool asksPartialRefresh(const Reply& reply) {
+  return shownFrameId[0] && strcmp(reply.refreshKind, "partial") == 0;
+}
+
 void showCurrentFrame(const Reply& reply) {
+  const bool booting = strcmp(pendingRequest.wakeReason, "boot") == 0;
   if (reply.answered) {
-    fullRefresh();
+    adoptReply(reply);
+    if (asksPartialRefresh(reply)) refreshPartially();
+    else fullRefresh();
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
     Serial.printf("shown frame_id=%s visible_ms=%.1f\n", shownFrameId,
                   msSince(pendingRequest.startUs));
+  } else if (!booting) {
+    Serial.printf("refresh_failed wake_reason=%s\n", pendingRequest.wakeReason);
+    showStamp();
   }
   frameUnanswered = false;
-  Serial.printf("ready firmware=%s\n", firmwareVersion);
+  if (booting) Serial.printf("ready firmware=%s\n", firmwareVersion);
 }
 
 void sendNextPress(uint32_t keyEdgeUs) {
   frameUnanswered = true;
-  panelCommand(PanelCommand::powerOn);
+  powerOnPanel();
+  const time_t pressedAtUnixSeconds = time(nullptr);
+  if (shownNextStartsTimerSeconds > 0 && timerCount < timerCapacity) {
+    timers[timerCount] = Timer();
+    timers[timerCount].endsAtUnixSeconds = pressedAtUnixSeconds + shownNextStartsTimerSeconds;
+    Serial.printf("timer_started seconds=%lu ends_unix_s=%ld\n",
+                  (unsigned long)shownNextStartsTimerSeconds,
+                  (long)timers[timerCount].endsAtUnixSeconds);
+    timerCount++;
+  }
   pendingRequest = Request();
   pendingRequest.sequence = preferences.getUInt(SettingKey::sequence, 0) + 1;
   preferences.putUInt(SettingKey::sequence, pendingRequest.sequence);
   strlcpy(pendingRequest.wakeReason, "key", sizeof pendingRequest.wakeReason);
   snprintf(pendingRequest.body, sizeof pendingRequest.body,
            "sequence=%lu frame=%s key=next stop= unix-seconds=%ld\n",
-           (unsigned long)pendingRequest.sequence, shownFrameId, (long)time(nullptr));
+           (unsigned long)pendingRequest.sequence, shownFrameId, (long)pressedAtUnixSeconds);
   pendingRequest.startUs = keyEdgeUs;
   xQueueSend(requests, &pendingRequest, 0);
 }
 
 void showPress(const Reply& reply) {
   const uint32_t keyEdgeUs = pendingRequest.startUs;
-  const bool answered = reply.answered;
+  if (!reply.answered) {
+    if (panelPowered) {
+      waitReady();
+      powerOffPanel();
+    }
+    pressAwaitsRetry = true;
+    pressRetryAtMs = millis() + pressRetryDelayMs;
+    Serial.printf("press_failed sequence=%lu status=%d\n", (unsigned long)pendingRequest.sequence,
+                  reply.status);
+    return;
+  }
+  if (!panelPowered) powerOnPanel();
+  const bool partial = asksPartialRefresh(reply);
+  adoptReply(reply);
   waitReady();
   const float powerReadyMs = msSince(keyEdgeUs);
-  const bool partial = answered && shownFrameId[0] && strcmp(reply.refreshKind, "partial") == 0;
   float transferredMs = 0;
   float visibleMs = 0;
   float secondPassMs = 0;
@@ -588,17 +921,12 @@ void showPress(const Reply& reply) {
     controllerHoldsShownFrame = true;
   }
   powerOffPanel();
-  if (answered && !partial) {
+  if (!partial) {
     fullRefresh();
     visibleMs = msSince(keyEdgeUs);
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
   }
   frameUnanswered = false;
-  if (!answered) {
-    Serial.printf("press_failed sequence=%lu status=%d\n", (unsigned long)pendingRequest.sequence,
-                  reply.status);
-    return;
-  }
   Serial.printf(
       "press sequence=%lu frame_id=%s refresh=%s bytes=%u request_out_ms=%.1f "
       "first_byte_ms=%.1f last_byte_ms=%.1f decoded_ms=%.1f power_ready_ms=%.1f "
@@ -609,6 +937,7 @@ void showPress(const Reply& reply) {
 }
 
 void handleNextEdge() {
+  stopRing();
   if (!frame) {
     Serial.println("press_ignored key=next reason=panel");
     return;
@@ -657,6 +986,22 @@ void handleLine(char* line, bool pressesOnly) {
   } else if (strcmp(command, "press") == 0) {
     if (strcmp(argument, "next") == 0) handleNextEdge();
     else Serial.println("press_usage press next");
+  } else if (strcmp(command, "ring") == 0) {
+    const uint8_t dutyPercent = *argument ? atoi(argument) : ringDutyPercent;
+    stopRing();
+    if (dutyPercent > 0) startRing(dutyPercent);
+    Serial.printf("ring duty_percent=%u\n", dutyPercent);
+  } else if (strcmp(command, "frame") == 0) {
+    Serial.printf("frame rows=%u row_bytes=%u\n", panelHeight, (unsigned)rowBytes);
+    char rowText[rowBytes * 2 + 2];
+    for (uint16_t row = 0; row < panelHeight; row++) {
+      for (size_t column = 0; column < rowBytes; column++) {
+        snprintf(rowText + column * 2, 3, "%02x", shownFrame[row * rowBytes + column]);
+      }
+      rowText[rowBytes * 2] = '\n';
+      Serial.write(rowText, rowBytes * 2 + 1);
+    }
+    Serial.println("frame_done");
   } else if (strcmp(command, "status") == 0) {
     Serial.printf(
         "status firmware=%s wifi=%d ip=%s rssi=%d server=%s port=%u token_length=%u "
@@ -687,6 +1032,7 @@ void readSerialLines(bool pressesOnly) {
 
 void pollInput(bool pressesOnly) {
   readSerialLines(pressesOnly);
+  soundBuzzer();
   const uint32_t nowMs = millis();
   const bool down = digitalRead(nextKeyPin) == LOW;
   if (down == nextKeyDown || nowMs - nextKeyChangeMs < debounceMs) return;
@@ -718,16 +1064,26 @@ void setup() {
   replies = xQueueCreate(1, sizeof(Reply));
   pinMode(batteryEnablePin, OUTPUT);
   pinMode(nextKeyPin, INPUT_PULLUP);
+  ledcAttach(buzzerPin, buzzerFrequencyHz, buzzerDutyBits);
+  ledcWrite(buzzerPin, 0);
   preferences.begin("evey");
   shownFrame = static_cast<uint8_t*>(ps_malloc(frameBytes));
+  incomingFrame = static_cast<uint8_t*>(ps_malloc(frameBytes));
   bodyBuffer = static_cast<uint8_t*>(ps_malloc(bodyCapacityBytes));
   compressedBuffer = static_cast<uint8_t*>(ps_malloc(bodyCapacityBytes));
   inflateBuffer = static_cast<uint8_t*>(ps_malloc((rowBytes + 1) * panelHeight));
-  if (!shownFrame || !bodyBuffer || !compressedBuffer || !inflateBuffer || !beginPanel()) {
+  if (!shownFrame || !incomingFrame || !bodyBuffer || !compressedBuffer || !inflateBuffer ||
+      !beginPanel()) {
     Serial.println("setup_failed stage=panel");
     return;
   }
   memset(shownFrame, 0xFF, frameBytes);
+  if (preferences.getBytes(SettingKey::glyphStrip, &glyphStrip, sizeof glyphStrip) !=
+      sizeof glyphStrip) {
+    glyphStrip = GlyphStrip();
+  }
+  fetchedGlyphStrip = glyphStrip;
+  Serial.printf("glyph_strip name=%s source=flash\n", glyphStrip.name);
   WiFi.onEvent(noteWifiFailure, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   WiFi.onEvent(noteWifiConnection, ARDUINO_EVENT_WIFI_STA_GOT_IP);
   WiFi.mode(WIFI_STA);
@@ -736,7 +1092,7 @@ void setup() {
   MDNS.begin("evey-terminal");
   xTaskCreatePinnedToCore(networkTask, "network", networkStackBytes, nullptr, 1, nullptr,
                           networkCore);
-  requestCurrentFrame("boot");
+  requestCurrentFrame("boot", true);
 }
 
 void loop() {
@@ -746,7 +1102,29 @@ void loop() {
     if (pendingRequest.sequence == 0) showCurrentFrame(reply);
     else showPress(reply);
   }
-  if (!nextQueued) return;
-  nextQueued = false;
-  sendNextPress(nextEdgeUs);
+  if (glyphStripFetched) {
+    glyphStrip = fetchedGlyphStrip;
+    glyphStripFetched = false;
+    for (Timer& timer : timers) timer.shownMinutes = -1;
+  }
+  const time_t now = time(nullptr);
+  ringEndedTimers(now);
+  if (!panelPowered) {
+    if (drawTimers(now)) refreshPartially();
+    const bool pressUnanswered = frameUnanswered && pendingRequest.sequence != 0;
+    if (pressUnanswered && micros() - pendingRequest.startUs >= stampAfterUnansweredUs) showStamp();
+  }
+  if (pressAwaitsRetry && (int32_t)(millis() - pressRetryAtMs) >= 0) {
+    pressAwaitsRetry = false;
+    pendingRequest.waitsForWifi = true;
+    xQueueSend(requests, &pendingRequest, 0);
+  }
+  if (nextQueued) {
+    nextQueued = false;
+    sendNextPress(nextEdgeUs);
+  }
+  if (currentFrameDue && !frameUnanswered) {
+    currentFrameDue = false;
+    requestCurrentFrame("timer", false);
+  }
 }

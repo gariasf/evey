@@ -36,7 +36,7 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
   - the timer that Next starts on this frame, if any;
   - the glyph strip's name.
 
-  The `Date` header sets the terminal's clock, and the RTC keeps it through sleep.
+  The `Date` header sets the terminal's clock, and the RTC keeps it through sleep. The server's UTC offset travels beside it, so the stamp shows the server's local time (added 2026-12-08, [#112](https://github.com/gariasf/evey/issues/112)).
 - **Whole frames only,** never changed regions. The server asks for a full refresh at a session's start and end, and a partial one otherwise.
 - **The glyph strip** holds the digits, a colon, "as of" and the weekday names, drawn by the server's renderer. The terminal fetches it with a `GET`, keeps it in flash under its name, and fetches it again only when the name changes.
 - **Low battery** shows on home and in the backoffice, from the voltage header.
