@@ -317,6 +317,8 @@ def timer(timeout_s, frames_directory=None):
         if line is None:
             continue
         log(line)
+        if line.startswith("timer_rung") and frames_directory:
+            send("status")
         if line.startswith("ring_done"):
             if frames_directory:
                 save_frame(Path(frames_directory) / "ring-done.png")

@@ -71,7 +71,7 @@ constexpr uint8_t partialFrameRate = 0x0C;
 constexpr size_t serialTransmitBufferBytes = 1024;
 constexpr uint32_t longestSleepSeconds = 3600;
 constexpr uint32_t betweenSessionsAwakeSeconds = 30;
-constexpr uint32_t unansweredAwakeMs = 30000;
+constexpr uint32_t unansweredAwakeMs = 60000;
 constexpr int32_t timerAwakeSeconds = 600;
 constexpr int32_t wakeBeforeTimerSeconds = 120;
 
@@ -909,6 +909,11 @@ void adoptReply(const Reply& reply) {
   drawTimers(shownFrameUnixSeconds);
 }
 
+void requestScheduledFrame(time_t now) {
+  if (nextWakeUnixSeconds <= now) nextWakeUnixSeconds = now + longestSleepSeconds;
+  requestCurrentFrame("refresh", wifiConnections == 0);
+}
+
 bool asksPartialRefresh(const Reply& reply) {
   return shownFrameId[0] && strcmp(reply.refreshKind, "partial") == 0;
 }
@@ -1201,13 +1206,14 @@ bool sleepDue(time_t now) {
   if (!wokeOnSchedule && idleMs < stayAwakeSeconds * 1000) return false;
   for (uint8_t timerIndex = 0; timerIndex < timerCount; timerIndex++) {
     const int32_t secondsLeft = timers[timerIndex].endsAtUnixSeconds - now;
-    if (abs(secondsLeft) < timerAwakeSeconds) return false;
+    if (secondsLeft > 0 && secondsLeft < timerAwakeSeconds) return false;
   }
   return true;
 }
 
 void sleepDeeply(time_t now) {
   if (frameUnanswered) showStamp();
+  if (!sleepDue(now)) return;
   pressAwaitsRetry = frameUnanswered && pendingRequest.sequence != 0;
   uint32_t sleepSeconds = longestSleepSeconds;
   if (nextWakeUnixSeconds > now) {
@@ -1283,7 +1289,11 @@ void setup() {
   wokeOnSchedule = wakeCause == ESP_SLEEP_WAKEUP_TIMER;
   Serial.printf("wake cause=%s unix=%ld\n", wokeOnSchedule ? "schedule" : "key",
                 (long)time(nullptr));
-  if (!restoreShownFrame()) shownFrameId[0] = '\0';
+  if (!restoreShownFrame()) {
+    shownFrameId[0] = '\0';
+    moveStopCount = 0;
+    highlightedStop = -1;
+  }
   configurePartialRefresh();
   if (pressAwaitsRetry) {
     frameUnanswered = true;
@@ -1295,7 +1305,7 @@ void setup() {
     keyInputs[keyIndex].down = true;
     handleKeyEdge(static_cast<Key>(keyIndex));
   }
-  if (wokeOnSchedule && !pressAwaitsRetry) requestCurrentFrame("refresh", true);
+  if (wokeOnSchedule && !pressAwaitsRetry) requestScheduledFrame(time(nullptr));
 }
 
 void loop() {
@@ -1333,6 +1343,9 @@ void loop() {
   if (currentFrameDue && !frameUnanswered) {
     currentFrameDue = false;
     requestCurrentFrame("timer", false);
+  }
+  if (nextWakeUnixSeconds != 0 && now >= nextWakeUnixSeconds && !frameUnanswered) {
+    requestScheduledFrame(now);
   }
   if (sleepDue(now)) sleepDeeply(now);
 }

@@ -69,10 +69,10 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 
 ### Waking and sleeping
 
-- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: the next time home changes (midnight for "eat today", an eat-by date), at most 1 h ahead. A wake redraws only if the frame id changed.
+- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: the next time home changes (midnight for "eat today", an eat-by date), at most 1 h ahead. A wake redraws only if what the panel shows would change: the terminal compares the new frame, with its own minutes drawn in, to the one it shows (amended 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115); it was "only if the frame id changed", which misses the minutes and the stamp). A named wake that passes while the terminal is awake asks for the current frame then.
 - **A key wake** handles the press that woke the terminal once it is awake. It then stays awake, Wi-Fi associated with power save off, until 30 s pass without a press.
 - **In a session it stays awake with power save off** while a press came in the last 10 minutes or a timer ends in the next 10. Otherwise it deep-sleeps and wakes shortly before the next timer ends, or on a key. The session lives on the server, so it survives the sleep.
-- **The reply says which rule holds.** The terminal does not know whether a session is open, so each reply carries the seconds a press keeps it awake: 600 in a session, 30 otherwise. A timer also keeps it awake for the 10 minutes after it ends, when the cook's next press is due ([ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md): "a press or a timer's end falls within 10 minutes"). It wakes 2 minutes before a timer ends, and its last frame is kept in flash (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115)).
+- **The reply says which rule holds.** The terminal does not know whether a session is open, so each reply carries the seconds a press keeps it awake: 600 in a session, 30 otherwise. It wakes 2 minutes before a timer ends, and its last frame is kept in flash (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115)).
 
 ### Network, setup and authentication
 
