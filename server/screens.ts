@@ -12,7 +12,8 @@ import { roundCount, scaledQuantity } from "./scaling.ts";
 import type { Plan, Session, SessionTimer } from "./store.ts";
 import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
 
-const smallestFontPx = 18;
+export const smallestFontPx = 18;
+export const largestStepPx = 39;
 
 const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }`;
@@ -22,9 +23,11 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
   const box = document.querySelector("${boxSelector}");
   const text = document.querySelector("${textSelector}");
-  for (let sizePx = parseFloat(getComputedStyle(text).fontSize); box.scrollHeight > box.clientHeight && sizePx > ${smallestFontPx}; sizePx--) {
+  let sizePx = parseFloat(getComputedStyle(text).fontSize);
+  for (; box.scrollHeight > box.clientHeight && sizePx > ${smallestFontPx}; sizePx--) {
     text.style.fontSize = (sizePx - 1) + "px";
   }
+  document.documentElement.dataset.settledPx = sizePx;
   ${unfitMessage === undefined ? "" : `if (box.scrollHeight > box.clientHeight) document.documentElement.dataset.unfit = ${JSON.stringify(unfitMessage).replaceAll("<", "\\u003c")};`}
 }
 </script>`);
@@ -435,6 +438,10 @@ function sessionHead(
   return html`<div class="head"><b>${source.name.romaji}</b><span>${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b> · `}step ${stepsDone.length + 1} of ${source.steps.length}${keyHint && html` · <b>${keyHint}</b>`}</span></div>`;
 }
 
+export function stepUnfitMessage(recipeId: string, stepId: string) {
+  return `${recipeId} step ${stepId} doesn't fit at ${smallestFontPx} px`;
+}
+
 export async function stepScreen(
   recipe: RecipeDocument,
   session: Session,
@@ -500,7 +507,7 @@ ${raw(sessionHeadStyle)}
 ${raw(timerStripStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .timer-done { flex: none; padding: 6px 16px; background: #000; color: #fff; font-size: 22px; line-height: 1.3; }
-.text { font-size: 39px; font-weight: bold; line-height: 1.15; }
+.text { font-size: ${largestStepPx}px; font-weight: bold; line-height: 1.15; }
 .how-to, .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
@@ -522,7 +529,7 @@ ${next && html`<p class="next"><b>Next:</b> ${next.text}</p>`}
 ${then && html`<p class="next"><b>Then:</b> ${then.text}</p>`}
 </div>
 ${lastDone && html`<div class="done">Done: ${lastDone.text}</div>`}
-${shrinkToFit(".now", ".text", `${recipe.id} step ${current.id} doesn't fit at ${smallestFontPx} px`)}
+${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}
 </body>
 </html>
 `,
