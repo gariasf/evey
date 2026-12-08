@@ -39,6 +39,7 @@ export type Shown = {
   leftoverIds?: number[];
   leftoverId?: number;
   leftoverPresses?: LeftoverPress[];
+  glossedEntries?: HeldEntry[];
 };
 export const inputKinds = [
   "plan set",
@@ -46,6 +47,7 @@ export const inputKinds = [
   "froze it",
   "thawed",
   "leftover added",
+  "word marked known",
   "default changed",
   "session ended from the phone",
 ] as const;
@@ -174,6 +176,9 @@ export function openStore(path: string) {
     "SELECT entry, known FROM vocabulary WHERE key = ?",
   );
   const selectVocabulary = database.prepare("SELECT entry, known FROM vocabulary ORDER BY rowid");
+  const markVocabularyEntryKnown = database.prepare(
+    "UPDATE vocabulary SET known = 1 WHERE key = ? AND known = 0",
+  );
   const selectInputsSince = database.prepare(
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
   );
@@ -452,6 +457,12 @@ export function openStore(path: string) {
           vocabularyKey(heldAs),
         );
         return true;
+      });
+    },
+    markWordKnown(heldAs: VocabularyEntry, at: Date) {
+      inTransaction(() => {
+        const { changes } = markVocabularyEntryKnown.run(vocabularyKey(heldAs));
+        if (changes > 0) insertInput.run("word marked known", at.toISOString());
       });
     },
     mintToken(): string {

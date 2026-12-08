@@ -3,5 +3,6 @@
   { "word": "zigzag", "howTo": "squeeze thin lines from side to side, a finger apart" },
   { "word": "to finish", "localWord": "local phrase" },
   { "word": "whisk" },
+  { "word": "grate", "localWord": "local grate" },
   { "noAmountIngredientKey": "mayonnaise", "howTo": "about a tablespoon for each pancake" }
 ]

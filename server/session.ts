@@ -27,6 +27,16 @@ export function pressNext(
     if (opened) return { screen: "leftover detail", leftover: opened };
     const press = shown.leftoverPresses?.[stop];
     if (press && shown.leftoverId !== undefined) store.pressLeftover(shown.leftoverId, press, at);
+    const glossedEntry = shown.glossedEntries?.[stop];
+    if (glossedEntry === undefined) return;
+    store.markWordKnown(glossedEntry, at);
+    const session = store.session(at);
+    if (session !== undefined && session.recipeId === shown.recipeId) {
+      store.saveSession({
+        ...session,
+        idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
+      });
+    }
     return;
   }
   const session = store.session(at);
@@ -101,17 +111,18 @@ export async function currentScreen(
         shown: { ...shown, grid: true },
       };
     }
+    const { screen, glossedEntries } = await stepScreen(
+      recipe,
+      session,
+      multiplier,
+      ahead,
+      store.ingredient,
+      store.vocabulary(),
+    );
     return {
-      screen: await stepScreen(
-        recipe,
-        session,
-        multiplier,
-        ahead,
-        store.ingredient,
-        store.vocabulary(),
-      ),
+      screen,
       refreshKind: "partial",
-      shown,
+      shown: glossedEntries.length > 0 ? { ...shown, glossedEntries } : shown,
     };
   }
   const plan = store.plan();
