@@ -8,7 +8,7 @@ import { dayOf, leftoverPresses } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
-import { currentScreen, pressGrid, pressNext } from "./session.ts";
+import { currentScreen, pressGrid, pressNext, pressUndo } from "./session.ts";
 import { type Defaults, defaultNames, largestDefault, type Store } from "./store.ts";
 
 export const terminalHeaders = {
@@ -130,11 +130,11 @@ export function createApp(
           const applied = store.applyPressOnce(context.get("token"), sequenceOf(press), () => {
             const frameId = press[pressFields.frameId] ?? "";
             const pressTime = pressedAt(press, clock());
-            if (press[pressFields.key] === "grid") pressGrid(store, frameId, pressTime);
+            const key = press[pressFields.key];
+            if (key === "undo") return pressUndo(store, frameId, pressTime);
+            if (key === "grid") pressGrid(store, frameId, pressTime);
             store.saveOpened(
-              press[pressFields.key] === "next"
-                ? pressNext(store, frameId, stopOf(press), pressTime)
-                : undefined,
+              key === "next" ? pressNext(store, frameId, stopOf(press), pressTime) : undefined,
             );
           });
           outcome = applied ? "applied" : "replayed";

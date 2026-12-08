@@ -44,6 +44,18 @@ export type Shown = {
   leftoverPresses?: LeftoverPress[];
   glossedEntries?: HeldEntry[];
 };
+type SessionProgress = {
+  recipeId: string;
+  stepsDone: string[];
+  roundsDone: number;
+  timers: SessionTimer[];
+};
+export type TrailEntry =
+  | ({ undoes: "step done" } & SessionProgress)
+  | ({ undoes: "session end"; multiplier: number; leftoverId: number } & SessionProgress)
+  | { undoes: "word marked known"; word: VocabularyEntry }
+  | { undoes: LeftoverPress; leftoverId: number; addedLeftoverId?: number };
+const trailLength = 5;
 export const inputKinds = [
   "plan set",
   "finished",
@@ -51,6 +63,7 @@ export const inputKinds = [
   "thawed",
   "leftover added",
   "word marked known",
+  "undo",
   "default changed",
   "session ended from the phone",
 ] as const;
@@ -86,6 +99,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL, leftover_id INTEGER);
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
@@ -141,6 +155,12 @@ export function openStore(path: string) {
   const endLeftover = database.prepare(
     "UPDATE leftovers SET ended_on = ?, end_reason = ? WHERE id = ? AND ended_on IS NULL",
   );
+  const deleteOpenLeftover = database.prepare(
+    "DELETE FROM leftovers WHERE id = ? AND ended_on IS NULL",
+  );
+  const reopenLeftover = database.prepare(
+    "UPDATE leftovers SET ended_on = NULL, end_reason = NULL WHERE id = ? AND end_reason = ?",
+  );
   const leftoverColumns = `leftovers.id, recipe_id, cooked_on, eat_by, frozen_on, ended_on, end_reason,
     coalesce(leftovers.dish, json_extract(document, '$.source.name.romaji')) AS dish
     FROM leftovers LEFT JOIN recipes ON recipes.id = leftovers.recipe_id`;
@@ -182,6 +202,17 @@ export function openStore(path: string) {
   const selectVocabulary = database.prepare("SELECT entry, known FROM vocabulary ORDER BY rowid");
   const markVocabularyEntryKnown = database.prepare(
     "UPDATE vocabulary SET known = 1 WHERE key = ? AND known = 0",
+  );
+  const insertTrailEntry = database.prepare("INSERT INTO trail (entry) VALUES (?)");
+  const trimTrail = database.prepare(
+    "DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail) - ?",
+  );
+  const popTrailEntry = database.prepare(
+    "DELETE FROM trail WHERE id = (SELECT max(id) FROM trail) RETURNING entry",
+  );
+  const deleteTrail = database.prepare("DELETE FROM trail");
+  const unmarkVocabularyEntryKnown = database.prepare(
+    "UPDATE vocabulary SET known = 0 WHERE key = ?",
   );
   const selectInputsSince = database.prepare(
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
@@ -236,20 +267,36 @@ export function openStore(path: string) {
     }
   }
 
+  function pushTrail(entry: TrailEntry) {
+    insertTrailEntry.run(JSON.stringify(entry));
+    trimTrail.run(trailLength);
+  }
+
   function endSession(at: Date): Leftover | undefined {
     return inTransaction(() => {
       const row = selectSession.get();
       const recipe = row && selectRecipe.get(row.recipe_id as string);
       deleteSession.run();
       if (row === undefined || recipe === undefined) return undefined;
+      const multiplier = Number(selectPlan.get()?.multiplier ?? 1);
       deletePlan.run();
       const document: RecipeDocument = JSON.parse(recipe.document as string);
       const cookedOn = dayOf(at);
-      return addLeftover(
+      const leftover = addLeftover(
         { recipeId: document.id },
         cookedOn,
         addDays(cookedOn, keepDays(document)),
       );
+      pushTrail({
+        undoes: "session end",
+        recipeId: document.id,
+        stepsDone: JSON.parse(row.steps_done as string),
+        roundsDone: Number(row.rounds_done),
+        timers: JSON.parse(row.timers as string),
+        multiplier,
+        leftoverId: leftover.id,
+      });
+      return leftover;
     });
   }
 
@@ -310,6 +357,7 @@ export function openStore(path: string) {
         replacePlan.run(recipeId, multiplier);
         deleteSession.run();
         deleteOpened.run();
+        deleteTrail.run();
         insertInput.run("plan set", at.toISOString());
       });
       return true;
@@ -376,14 +424,15 @@ export function openStore(path: string) {
       return selectOpenLeftovers.all().map(leftoverFrom);
     },
     openLeftover,
-    pressLeftover(id: number, press: LeftoverPress, at: Date) {
-      inTransaction(() => {
+    pressLeftover(id: number, press: LeftoverPress, at: Date): TrailEntry | undefined {
+      return inTransaction(() => {
         const today = dayOf(at);
         const leftover = openLeftover(id, today);
         if (leftover === undefined || !pressesOffered(leftover).includes(press)) return;
+        let addedLeftover: Leftover | undefined;
         switch (press) {
           case "froze it":
-            addLeftover(
+            addedLeftover = addLeftover(
               leftover,
               leftover.cookedOn,
               addMonths(today, defaultValue("freezer keep months")),
@@ -392,7 +441,7 @@ export function openStore(path: string) {
             break;
           case "thawed":
             endLeftover.run(today, press, id);
-            addLeftover(
+            addedLeftover = addLeftover(
               leftover,
               leftover.cookedOn,
               addDays(today, defaultValue("thawed keep days")),
@@ -402,6 +451,14 @@ export function openStore(path: string) {
             endLeftover.run(today, press, id);
         }
         insertInput.run(press, at.toISOString());
+        return { undoes: press, leftoverId: id, addedLeftoverId: addedLeftover?.id };
+      });
+    },
+    undoLeftoverPress(press: LeftoverPress, leftoverId: number, addedLeftoverId?: number) {
+      inTransaction(() => {
+        if (addedLeftoverId !== undefined && deleteOpenLeftover.run(addedLeftoverId).changes === 0)
+          return;
+        reopenLeftover.run(leftoverId, press);
       });
     },
     opened(): Opened {
@@ -466,11 +523,27 @@ export function openStore(path: string) {
         return true;
       });
     },
-    markWordKnown(heldAs: VocabularyEntry, at: Date) {
-      inTransaction(() => {
+    markWordKnown(heldAs: VocabularyEntry, at: Date): boolean {
+      return inTransaction(() => {
         const { changes } = markVocabularyEntryKnown.run(vocabularyKey(heldAs));
         if (changes > 0) insertInput.run("word marked known", at.toISOString());
+        return changes > 0;
       });
+    },
+    unmarkWordKnown(heldAs: VocabularyEntry) {
+      unmarkVocabularyEntryKnown.run(vocabularyKey(heldAs));
+    },
+    pushTrail,
+    popTrail(): TrailEntry | undefined {
+      const row = popTrailEntry.get();
+      return row && JSON.parse(row.entry as string);
+    },
+    clearTrail() {
+      deleteTrail.run();
+    },
+    undoSessionEnd(recipeId: string, multiplier: number, leftoverId: number) {
+      deleteOpenLeftover.run(leftoverId);
+      replacePlan.run(recipeId, multiplier);
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
