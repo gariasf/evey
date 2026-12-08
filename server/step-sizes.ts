@@ -3,7 +3,7 @@ import { largestStepPx, smallestFontPx, stepScreen, stepUnfitMessage } from "./s
 import { stepsAhead, walkAwaySeconds } from "./session.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
-const timersRunning = 2;
+const runningTimerCount = 2;
 const sizeLabel = (sizePx: number) => (sizePx > 0 ? `${sizePx} px` : `under ${smallestFontPx} px`);
 
 export async function stepSizesReport(store: Store, renderer: Renderer): Promise<string> {
@@ -15,13 +15,17 @@ export async function stepSizesReport(store: Store, renderer: Renderer): Promise
       const stepsBefore = steps.slice(0, stepIndex);
       const session = {
         recipeId: recipe.id,
-        stepsDone: stepsBefore.map((before) => before.id),
+        stepsDone: stepsBefore.map((stepBefore) => stepBefore.id),
         roundsDone: 0,
         idleFrom: new Date(0),
         timers: stepsBefore
-          .filter((before) => walkAwaySeconds(before) > 0)
-          .slice(-timersRunning)
-          .map((timed) => ({ stepId: timed.id, endsAtUnixSeconds: 0 })),
+          .filter(
+            (timedStep) =>
+              walkAwaySeconds(timedStep) > 0 &&
+              !stepsBefore.some((stepBefore) => stepBefore.inputs.includes(timedStep.id)),
+          )
+          .slice(-runningTimerCount)
+          .map((timedStep) => ({ stepId: timedStep.id, endsAtUnixSeconds: 0 })),
       };
       const { screen } = await stepScreen(
         recipe,
@@ -46,19 +50,20 @@ export async function stepSizesReport(store: Store, renderer: Renderer): Promise
     }
   }
   const shrunk = measured.filter(({ sizePx }) => sizePx < largestStepPx);
-  const recipeWidth = Math.max(0, ...shrunk.map(({ recipeId }) => recipeId.length));
-  const stepWidth = Math.max(0, ...shrunk.map(({ stepId }) => stepId.length));
+  const recipeIdWidth = Math.max(0, ...shrunk.map(({ recipeId }) => recipeId.length));
+  const stepIdWidth = Math.max(0, ...shrunk.map(({ stepId }) => stepId.length));
   const rows = shrunk.map(
     ({ recipeId, stepId, sizePx }) =>
-      `${recipeId.padEnd(recipeWidth)}  ${stepId.padEnd(stepWidth)}  ${sizeLabel(sizePx)}`,
+      `${recipeId.padEnd(recipeIdWidth)}  ${stepId.padEnd(stepIdWidth)}  ${sizeLabel(sizePx)}`,
   );
   const bySize = measured.toSorted((first, second) => first.sizePx - second.sizePx);
   const worst = bySize
     .slice(0, 1)
     .map(({ recipeId, stepId, sizePx }) => `worst: ${recipeId} ${stepId} ${sizeLabel(sizePx)}`);
-  const sizes = [...new Set(bySize.map(({ sizePx }) => sizePx))].reverse();
-  const counts = sizes.map(
-    (size) => `${sizeLabel(size)}: ${measured.filter(({ sizePx }) => sizePx === size).length}`,
+  const settledSizesPx = [...new Set(bySize.map(({ sizePx }) => sizePx))].reverse();
+  const counts = settledSizesPx.map(
+    (settledPx) =>
+      `${sizeLabel(settledPx)}: ${measured.filter(({ sizePx }) => sizePx === settledPx).length}`,
   );
   return [...rows, ...worst, ...counts].join("\n");
 }
