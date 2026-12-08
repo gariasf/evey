@@ -127,7 +127,7 @@ arduino-cli compile --upload -p /dev/cu.usbserial-10 \
 - **The board is XIAO_ESP32S3 with OPI PSRAM**, as Seeed's [Arduino page](https://wiki.seeedstudio.com/reterminal_e10xx_with_arduino/) says. Its only flash size is 8 MB, so a sketch sees 8 of the 32 MB.
 - **`CDCOnBoot=cdc` sends `Serial` to the USB-C port.** The option's ids read backwards: `cdc` is labelled Disabled, which puts `Serial` on UART0, where the CH340 is. The default, Enabled, puts it on the chip's native USB, which nothing is wired to, and the log stays silent.
 - **esptool checks what it wrote:** each region ends with `Hash of data verified.`
-- **On Windows**, untested: the same command with `-p COM3` and `UploadSpeed=512000`; the core offers 460800 only on Linux and macOS (see the next section).
+- **On Windows**, the same command with `-p COM3` and `UploadSpeed=512000` (tested in #156); the core offers 460800 only on Linux and macOS (see the next section).
 - **The bring-up sketch** (keys, buzzer, partial refresh timings) is `prototype/bringup` on branch `prototype/21-key-press-to-frame`.
 
 ## Flash and set up evey's firmware
@@ -168,7 +168,7 @@ npm run firmware -- --upload -p /dev/cu.usbserial-10
 - **What the panel shows:** `drive.py <port> frame <file.png>` saves the frame the board last drew, with the minutes and the stamp it added, as an 800×480 1-bit PNG. The dump takes about 9 s, and the board does nothing else meanwhile; log lines that land between its rows are printed. Opening the port usually resets the board, so a frame that depends on what came before is saved by the command that made it, as `timer` does.
 - **Reconnect:** `drive.py <port> reconnect` times a router power-cycle. It runs on the Mac only: it asks `ipconfig getifaddr` and `route` for addresses and speaks with `say`. While it runs, the board's server name is `evey.local`, and the driver answers mDNS for that name with the Mac's current address, for a Mac that sets `NoMulticastAdvertisements`. It shows one frame, then says "Unplug now" aloud and in its output. After the router stops answering it presses Next every 2 s, which the board ignores while one press is unanswered, and says "Plug it back in now" 20 s later. It ends at the first frame after a failed press or after the router answers again, and prints `reconnect last_reply_to_frame_s=… router_back_to_frame_s=… presses=… failed=… retries_ms=… host_address_before=… after=… changed=yes|no`. `changed=no` means the Mac kept its address, so the run didn't show a lookup of a new one. On the way out it sets the server name back to the Mac's address.
 
-On Windows, in Git Bash. Untested on Windows: the upload, at 512000 baud, `setup`, `latency` and sending other lines. Tested: the compile, `status` and `reset`.
+On Windows, in Git Bash. Untested on Windows: `setup`, `latency` and sending other lines. Tested: the compile, the upload at 512000 baud, `status`, `reset` and `timer` (#156).
 
 ```sh
 arduino-cli compile --upload -p COM3 \
