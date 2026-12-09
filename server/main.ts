@@ -9,6 +9,7 @@ import { openLiveOrFixtureStore } from "./store.ts";
 
 const liveStorePath = process.env.EVEY_LIVE_STORE_PATH;
 const store = openLiveOrFixtureStore(liveStorePath);
+console.log(`evey time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
 const { terminal, backoffice } = createApp(createRenderer(), store, systemClock, () =>
   liveStorePath ? lastBackup(dirname(liveStorePath)) : undefined,
 );

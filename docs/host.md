@@ -19,7 +19,7 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 | Umbrel apps | `guillem-evey` from the owner's community store; Tailscale, optional, to reach the backoffice away from home |
 | The router | the Umbrel's LAN address reserved, since the terminal app binds to it |
 | evey's app data | `data/live.sqlite`, copied from the Mac's `data/live.sqlite` |
-| The owner's private backup repo | a deploy key with write access, whose private half is evey's `data/backup-key`; the server pushes the store's dump to it each night at 03:00 in the container's time zone, and the backoffice warns once the last push is 3 days old |
+| The owner's private backup repo | a deploy key with write access, whose private half is evey's `data/backup-key`; the server pushes the store's dump to it each night at 03:00 in the home's time zone, and the backoffice warns once the last push is 3 days old |
 | The terminal | its server name set to the Umbrel's `.local` name, with a token minted in the evey app's terminal |
 
 ## How the app runs
@@ -27,6 +27,7 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 - **Host network.** The terminal app listens on port 8021 at the address of the interface holding the lowest-metric default route (`EVEY_TERMINAL_ADDRESS=default-route`). An address setting can also be a literal address or an interface's name.
 - **The backoffice is the app's page.** umbrelOS opens an app on its manifest port, 8023, forwards that port on every interface to `127.0.0.1:8023`, and adds HTTPS in front. The backoffice listens there (`EVEY_BACKOFFICE_ADDRESS=127.0.0.1`, `EVEY_BACKOFFICE_PORT=8023`). It answers on the home Wi-Fi and, with the Umbrel's Tailscale app signed in, over Tailscale. It has no login, so anyone on the Wi-Fi can reach it.
 - **A new release** is a new `version` in the store's `umbrel-app.yml` and a new image digest in its `docker-compose.yml`. CI's `publish` job commits both when a merge to `main` changes the runtime image's sources, with the subjects of the commits that changed them as the release notes. It pushes with the store's write deploy key `evey publish job`, held as the Actions secret `STORE_DEPLOY_KEY`. The Umbrel shows the release as an update within 5 minutes, installed with Update.
+- **The home's time zone** is evey's `TZ` variable, set on the Umbrel and never in the public app store's compose file, since a zone name says roughly where the home is (ADR 0001). The day a leftover was cooked, when "eat today" starts, home's change at midnight, the nightly dump's 03:00, and the terminal's "as of" stamp and a sleeping timer's end time follow it. umbrelOS gives an app no time zone of its own, so without `TZ` they follow UTC. Set it once in evey's Settings, from its icon's menu: Advanced › Environment variables › Add custom variable, for `server`, named `TZ`, with the zone's IANA name as its value, such as `Europe/Paris` (umbrelOS 2.0 or later). Saving restarts evey, and its log's `evey time zone …` line names the zone in use.
 - **Port 8021** is also the manifest port of another App Store app. Installing it beside evey would clash.
 
 ## Restore drill
