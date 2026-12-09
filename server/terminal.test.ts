@@ -189,6 +189,27 @@ test("each reply carries the offset of the server's local time from UTC, in minu
   }
 });
 
+test("a session ended after midnight in the server's time zone dates its leftover that day, though it is still the day before in UTC", async () => {
+  const halfPastMidnightInTokyo = new Date("2026-12-06T15:30:00Z");
+  const terminal = freshTerminal(() => halfPastMidnightInTokyo);
+  const zoneBefore = process.env.TZ;
+  process.env.TZ = "Asia/Tokyo";
+  try {
+    await openFirstStep(terminal, "fixture-chicken-vegetable-curry", halfPastMidnightInTokyo);
+    await terminal.backoffice.request("/session/end", {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+    });
+    assert.deepEqual(
+      terminal.store.leftovers("2026-12-07").map(({ cookedOn }) => cookedOn),
+      ["2026-12-07"],
+    );
+  } finally {
+    if (zoneBefore === undefined) delete process.env.TZ;
+    else process.env.TZ = zoneBefore;
+  }
+});
+
 test("each reply names the next wake: home's next change at midnight, at most 1 h ahead", async () => {
   const nextWakeSecondsAt = async (localTime: string) => {
     const terminal = freshTerminal(() => new Date(localTime));
