@@ -505,34 +505,29 @@ const planOnPhone = async (terminal: ReturnType<typeof freshTerminal>) =>
     ),
   ].map(([, name, multiplier]) => `${name} ×${multiplier}`);
 
-test("with three recipes planned, home shows the first and Next opens its session start; its last Next makes its leftover and removes that recipe only, and home then offers the next one", async () => {
+test("with three recipes planned, home shows the first and Next opens its session start; its last Next makes its leftover and removes that recipe only, and home then shows the next one", async () => {
   const terminal = freshTerminal();
+  const curryId = "fixture-chicken-vegetable-curry";
+  assert.equal(terminal.store.planRecipe(curryId, fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
-  assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow), true);
-  assertMatchesGolden("home-fixture-plain-rice", await frameOf(await terminal.post()));
-  const { sessionStart, putAway } = await walkToPutAway(terminal, 4);
-  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(sessionStart));
-  assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(putAway));
-  assert.deepEqual(
-    terminal.store.leftovers("2026-12-06").map(({ recipeId }) => recipeId),
-    ["fixture-plain-rice"],
-  );
-  assert.deepEqual(await planOnPhone(terminal), [
-    "Ginger pork rice bowl ×2",
-    "Chicken and vegetable curry ×1",
-  ]);
+  assertMatchesGolden(`home-${curryId}`, await frameOf(await terminal.post()));
+  const { sessionStart, putAway } = await walkToPutAway(terminal, 6);
+  assertMatchesGolden(`session-start-${curryId}`, await frameOf(sessionStart));
+  assertMatchesGolden(`put-away-${curryId}`, await frameOf(putAway));
+  assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1", "Ginger pork rice bowl ×2"]);
   const nextHome = await terminal.post();
-  assert.equal(nextHome.headers.get(terminalHeaders.refreshKind), "full");
+  assertMatchesGolden("home-fixture-plain-rice-leftover", await frameOf(nextHome.clone()));
   const nextSessionStart = await terminal.post(
     nextPress(nextHome.headers.get(terminalHeaders.frameId)),
   );
-  assertMatchesGolden("session-start-fixture-ginger-pork-bowl-x2", await frameOf(nextSessionStart));
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(nextSessionStart));
 });
 
 test("a long Move on put away reopens the session and puts the recipe back in its place at its multiplier", async () => {
   const terminal = freshTerminal();
-  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
+  const minuteBefore = new Date(fixedNow.getTime() - 60_000);
+  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", minuteBefore, 2), true);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   const { lastStep, putAway } = await walkToPutAway(terminal, 4);
   const lastStepFrame = await frameOf(lastStep);
@@ -543,14 +538,34 @@ test("a long Move on put away reopens the session and puts the recipe back in it
   assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
 });
 
-test("a recipe planned after the last Next keeps its place, and a long Move puts the cooked one back after it", async () => {
-  const terminal = freshTerminal();
+test("a long Move puts the cooked recipe back ahead of one planned after its last Next", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   const { putAway } = await walkToPutAway(terminal, 4);
+  now = new Date(fixedNow.getTime() + 60_000);
   await terminal.postFromPhone("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
   await terminal.post(undoPress(putAway.headers.get(terminalHeaders.frameId)));
-  assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×1", "Plain rice ×1"]);
-  assert.equal(terminal.store.session(fixedNow)?.recipeId, "fixture-plain-rice");
+  assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1", "Ginger pork rice bowl ×1"]);
+  assert.equal(terminal.store.session(now)?.recipeId, "fixture-plain-rice");
+});
+
+test("a recipe whose session is running stays in the plan past its 7 days, so the session keeps its multiplier", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
+  now = new Date(fixedNow.getTime() + 7 * 24 * hourMs - hourMs);
+  const home = await terminal.post();
+  const sessionStart = await terminal.post(
+    nextPress(home.headers.get(terminalHeaders.frameId), "", now),
+  );
+  const firstStep = await terminal.post(
+    nextPress(sessionStart.headers.get(terminalHeaders.frameId), "", now),
+  );
+  const firstStepFrame = await frameOf(firstStep);
+  now = new Date(fixedNow.getTime() + 7 * 24 * hourMs + hourMs);
+  assert.deepEqual(await frameOf(await terminal.post()), firstStepFrame);
+  assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×2"]);
 });
 
 test("a plan set after home was fetched with none: one Next naming that home opens its session start", async () => {

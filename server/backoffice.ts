@@ -80,14 +80,14 @@ export function recipeList(
 <button>Plan</button></form>
 </details></li>`,
   );
-  const planned = plan.map(
+  const plannedItems = plan.map(
     ({ recipe, multiplier }) =>
       html`<li class="planned"><b>${recipe.source.name.english}</b> ×${multiplier}
 <form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form></li>`,
   );
   return page(html`${nav}<h1>evey</h1>
 ${batteryLow && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
-${planned.length > 0 ? html`<h2>Planned</h2><ol>${planned}</ol>` : html`<p>Nothing planned</p>`}
+${plannedItems.length > 0 ? html`<h2>Planned</h2><ol>${plannedItems}</ol>` : html`<p>Nothing planned</p>`}
 ${sessionRunning && html`<form method="post" action="/session/end">Cooking now. <button>End session</button></form>`}
 <form role="search"><input type="search" name="filter" value="${filter}" aria-label="Filter recipes" placeholder="Filter recipes"><button>Filter</button></form>
 <ul>${items}</ul>

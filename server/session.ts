@@ -15,8 +15,8 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
-function plannedMultiplier(plan: PlanEntry[], recipeId: string): number {
-  return plan.find((entry) => entry.recipe.id === recipeId)?.multiplier ?? 1;
+function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntry | undefined {
+  return plan.find((entry) => entry.recipe.id === recipeId);
 }
 
 function afterPress(session: Session, shown: Shown, at: Date): Session {
@@ -67,18 +67,13 @@ export function pressNext(
   const plan = store.plan(at);
   if (shown.stepId === undefined) {
     if (session !== undefined) return;
-    const seenEntry = plan.find((entry) => entry.recipe.id === shown.recipeId);
-    const openedEntry = shown.home ? (seenEntry ?? plan[0]) : seenEntry;
+    const openedEntry = shown.home ? plan[0] : planEntryFor(plan, shown.recipeId);
     if (openedEntry === undefined) return;
+    const recipeId = openedEntry.recipe.id;
     if (shown.home || shown.multiplier !== openedEntry.multiplier) {
-      return { screen: "session start", recipeId: openedEntry.recipe.id };
+      return { screen: "session start", recipeId };
     }
-    store.saveSession({
-      recipeId: openedEntry.recipe.id,
-      stepsDone: [],
-      roundsDone: 0,
-      idleFrom: at,
-    });
+    store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
     return;
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
@@ -87,7 +82,7 @@ export function pressNext(
   const [current] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
-    const multiplier = plannedMultiplier(plan, session.recipeId);
+    const multiplier = planEntryFor(plan, session.recipeId)?.multiplier ?? 1;
     const marksDone = nextMarksDone(ahead, session.roundsDone, multiplier);
     if (marksDone !== "session") {
       const timerSeconds = walkAwaySeconds(current);
@@ -182,7 +177,7 @@ export async function currentScreen(
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
     const ahead = stepsAhead(recipe, session.stepsDone);
-    const multiplier = plannedMultiplier(plan, recipe.id);
+    const multiplier = planEntryFor(plan, recipe.id)?.multiplier ?? 1;
     const timersDone = (session.timers ?? []).filter(
       (timer) => timer.endsAtUnixSeconds * 1000 <= now.getTime(),
     );
@@ -222,8 +217,7 @@ export async function currentScreen(
       nextStartsTimerSeconds,
     };
   }
-  const openedEntry =
-    opened?.screen === "session start" && plan.find((entry) => entry.recipe.id === opened.recipeId);
+  const openedEntry = opened?.screen === "session start" && planEntryFor(plan, opened.recipeId);
   if (openedEntry) {
     return {
       screen: await sessionStart(openedEntry, store.ingredient),

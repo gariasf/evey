@@ -204,7 +204,7 @@ A recipe missing exactly one ingredient from the pantry.
 ### Planning and shopping
 
 **Plan**:
-The recipes chosen for the next session, one or several, each with its batch multiplier.
+The recipes the owner chose to cook, in the order planned, each with its batch multiplier. A recipe leaves when its session ends, when the owner removes it, or 7 days after it was planned.
 _Avoid_: menu, meal plan
 
 **Planner**:

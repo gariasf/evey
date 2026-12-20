@@ -50,8 +50,8 @@ type SessionEndTrailEntry = {
   undoes: "session end";
   multiplier: number;
   leftoverId: number;
-  planEntryId?: number;
   plannedAt?: string | null;
+  firstPlannedAt?: string | null;
 } & SessionProgress;
 type SessionProgress = {
   recipeId: string;
@@ -124,6 +124,7 @@ export function openStore(path: string) {
   addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
   addColumnIfMissing("plan", "planned_at", "TEXT");
+  addColumnIfMissing("plan", "first_planned_at", "TEXT");
   database.exec("CREATE UNIQUE INDEX IF NOT EXISTS plan_recipe ON plan (recipe_id)");
   addColumnIfMissing("opened", "recipe_id", "TEXT");
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
@@ -143,21 +144,20 @@ export function openStore(path: string) {
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
   const upsertPlanEntry = database.prepare(
-    `INSERT INTO plan (recipe_id, multiplier, planned_at) VALUES (?, ?, ?)
+    `INSERT INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES (?1, ?2, ?3, ?3)
     ON CONFLICT (recipe_id) DO UPDATE SET multiplier = excluded.multiplier, planned_at = excluded.planned_at`,
   );
   const putBackPlanEntry = database.prepare(
-    `INSERT OR IGNORE INTO plan (id, recipe_id, multiplier, planned_at)
-    VALUES ((SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM plan WHERE id = ?1)), ?2, ?3, ?4)`,
+    "INSERT OR IGNORE INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES (?, ?, ?, ?)",
   );
   const selectPlan = database.prepare(
-    "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id ORDER BY plan.id",
+    "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id ORDER BY first_planned_at, plan.id",
   );
   const selectPlanEntry = database.prepare(
-    "SELECT id, multiplier, planned_at FROM plan WHERE recipe_id = ?",
+    "SELECT multiplier, planned_at, first_planned_at FROM plan WHERE recipe_id = ?",
   );
   const deletePlanEntry = database.prepare("DELETE FROM plan WHERE recipe_id = ?");
-  const stampPlanEntries = database.prepare(
+  const dateUndatedPlanEntries = database.prepare(
     "UPDATE plan SET planned_at = ? WHERE planned_at IS NULL",
   );
   const ageOutPlanEntries = database.prepare(
@@ -325,8 +325,8 @@ export function openStore(path: string) {
         timers: JSON.parse(row.timers as string),
         multiplier: Number(planEntry?.multiplier ?? 1),
         leftoverId: leftover.id,
-        planEntryId: planEntry?.id as number | undefined,
         plannedAt: planEntry?.planned_at as string | null | undefined,
+        firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
       });
       return leftover;
     });
@@ -361,7 +361,7 @@ export function openStore(path: string) {
   }
 
   function ageOutPlan(now: Date) {
-    stampPlanEntries.run(now.toISOString());
+    dateUndatedPlanEntries.run(now.toISOString());
     const planAgeMs = defaultValue("plan age days") * dayMs;
     ageOutPlanEntries.run(new Date(now.getTime() - planAgeMs).toISOString());
   }
@@ -604,11 +604,11 @@ export function openStore(path: string) {
       recipeId,
       multiplier,
       leftoverId,
-      planEntryId,
       plannedAt,
+      firstPlannedAt,
     }: SessionEndTrailEntry) {
       deleteOpenLeftover.run(leftoverId);
-      putBackPlanEntry.run(planEntryId ?? null, recipeId, multiplier, plannedAt ?? null);
+      putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
