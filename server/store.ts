@@ -354,7 +354,10 @@ export function openStore(path: string) {
         return false;
       }
       inTransaction(() => {
-        session(at);
+        const openSession = session(at);
+        if (openSession !== undefined && openSession.stepsDone.length > 0) {
+          endSession(new Date(Math.min(at.getTime(), openSession.idleFrom.getTime())));
+        }
         replacePlan.run(recipeId, multiplier);
         deleteSession.run();
         deleteOpened.run();
