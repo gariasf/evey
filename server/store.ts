@@ -354,7 +354,7 @@ export function openStore(path: string) {
         return false;
       }
       inTransaction(() => {
-        session(at);
+        if (session(at)?.stepsDone.length) endSession(at);
         replacePlan.run(recipeId, multiplier);
         deleteSession.run();
         deleteOpened.run();

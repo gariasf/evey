@@ -339,15 +339,40 @@ test("End session on the plan page makes the leftover and logs it; the terminal'
   );
 });
 
-test("a new plan posted mid-session ends the session and makes no leftover", async () => {
-  const terminal = freshTerminal();
-  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
-  const response = await terminal.backoffice.request("/plan", {
+function planRiceFromPhone(terminal: ReturnType<typeof freshTerminal>) {
+  return terminal.backoffice.request("/plan", {
     method: "POST",
     headers: { Origin: "http://localhost" },
     body: new URLSearchParams({ recipe: "fixture-plain-rice", multiplier: "1" }),
   });
-  assert.equal(response.status, 303);
+}
+
+test("a new plan posted mid-session with a step done ends the session and keeps its leftover: home shows the new plan above the curry and its eat-by date", async () => {
+  const terminal = freshTerminal();
+  const firstStep = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  await terminal.post(nextPress(firstStep.headers.get(terminalHeaders.frameId)));
+  assert.equal((await planRiceFromPhone(terminal)).status, 303);
+  assertMatchesGolden("home-fixture-plain-rice-leftover", await frameOf(await terminal.post()));
+  assert.deepEqual(
+    terminal.store
+      .leftovers("2026-12-06")
+      .map(({ recipeId, cookedOn, eatBy }) => ({ recipeId, cookedOn, eatBy })),
+    [{ recipeId: "fixture-chicken-vegetable-curry", cookedOn: "2026-12-06", eatBy: "2026-12-10" }],
+  );
+  assert.deepEqual(
+    terminal.store.inputsSince(new Date(0)).map(({ kind }) => kind),
+    ["plan set", "plan set"],
+  );
+  const sessionStart = await terminal.post(
+    nextPress((await terminal.post()).headers.get(terminalHeaders.frameId)),
+  );
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(sessionStart));
+});
+
+test("a new plan posted mid-session with no step done drops the session and makes no leftover", async () => {
+  const terminal = freshTerminal();
+  await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
+  assert.equal((await planRiceFromPhone(terminal)).status, 303);
   assertMatchesGolden("home-fixture-plain-rice", await frameOf(await terminal.post()));
   assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
 });
