@@ -347,10 +347,12 @@ function planRiceFromPhone(terminal: ReturnType<typeof freshTerminal>) {
   });
 }
 
-test("a new plan posted mid-session with a step done ends the session and keeps its leftover: home shows the new plan above the curry and its eat-by date", async () => {
-  const terminal = freshTerminal();
+test("a new plan posted the morning after a session with a step done keeps its leftover: home shows the new plan above the curry, cooked on the day of the last press", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
   const firstStep = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   await terminal.post(nextPress(firstStep.headers.get(terminalHeaders.frameId)));
+  now = new Date(fixedNow.getTime() + 11 * hourMs);
   assert.equal((await planRiceFromPhone(terminal)).status, 303);
   assertMatchesGolden("home-fixture-plain-rice-leftover", await frameOf(await terminal.post()));
   assert.deepEqual(
