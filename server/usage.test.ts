@@ -22,15 +22,18 @@ test("the usage report prints one row per week, oldest first, and one column per
   store.logInput("plan set", daysBefore(14));
   store.logInput("plan set", daysBefore(1));
   store.logInput("froze it", daysBefore(1));
+  store.logInput("froze all", daysBefore(1));
+  store.logInput("froze some", daysBefore(1));
+  store.logInput("froze some", daysBefore(3));
   store.logInput("finished", daysBefore(2));
   assert.equal(
     usageReport(store, fixedNow, 4),
     [
-      "week from   plan set  finished  froze it  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
-      "2026-11-08         1         0         0       0               0                  0     0                0                             0",
-      "2026-11-15         0         0         0       0               0                  0     0                0                             0",
-      "2026-11-22         2         0         0       0               0                  0     0                0                             0",
-      "2026-11-29         1         1         1       0               0                  0     0                0                             0",
+      "week from   plan set  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
+      "2026-11-08         1         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-15         0         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-22         2         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-29         1         1         1          1           2       0               0                  0     0                0                             0",
     ].join("\n"),
   );
   store.close();
@@ -41,9 +44,9 @@ test("with no inputs logged, the usage report prints zeros", () => {
   assert.equal(
     usageReport(store, fixedNow, 2),
     [
-      "week from   plan set  finished  froze it  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
-      "2026-11-22         0         0         0       0               0                  0     0                0                             0",
-      "2026-11-29         0         0         0       0               0                  0     0                0                             0",
+      "week from   plan set  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
+      "2026-11-22         0         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-29         0         0         0          0           0       0               0                  0     0                0                             0",
     ].join("\n"),
   );
   store.close();

@@ -61,6 +61,8 @@ export const inputKinds = [
   "plan set",
   "finished",
   "froze it",
+  "froze all",
+  "froze some",
   "thawed",
   "leftover added",
   "word marked known",
@@ -435,7 +437,9 @@ export function openStore(path: string) {
         if (leftover === undefined || !pressesOffered(leftover).includes(press)) return;
         let addedLeftover: Leftover | undefined;
         switch (press) {
-          case "froze it":
+          case "froze all":
+          case "froze some":
+            if (press === "froze all") endLeftover.run(today, press, id);
             addedLeftover = addLeftover(
               leftover,
               leftover.cookedOn,

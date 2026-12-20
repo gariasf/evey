@@ -23,7 +23,7 @@ The terminal reads, decides, cooks and puts away; the phone chooses the plan, sh
   - **Timer done** shows the rung timer's done-cue above the current step until the next press. It costs no press, and there is no extend.
   - **Rounds.** A step whose scaled food overflows its round capacity shows "Round 1 of 2" and repeats with its full timer.
   - **The last Next** makes the leftover, shows put away and clears the plan. A session with no press and no running timer for 12 h ages out the same way.
-  - **Undo** walks back up to 5 presses: a step done with any timer it started, a word marked known, finished, froze it or thawed, and the last step's done while put away shows, which reopens the session and removes its leftover.
+  - **Undo** walks back up to 5 presses: a step done with any timer it started, a word marked known, finished, froze all, froze some or thawed (amended 2026-12-20, [#170](https://github.com/gariasf/evey/issues/170): froze all and froze some were one press, "froze it"), and the last step's done while put away shows, which reopens the session and removes its leftover.
 - **Optional confirmations.** A session's end creates one leftover per recipe, eat-by date from its keep time, whether or not put away is confirmed. Eating, finishing or freezing a leftover is at most one optional press; skipped, it ages out at its eat-by date.
 - **Stale data.** E-paper looks the same stale or fresh, so the terminal shows what stays true: absolute dates ("cooked Sun · eat by Thu"), with "eat today" added only by that day's refresh; no portion counts on home; an "as of" stamp only when a frame is past its expected refresh. Running timers keep counting and the buzzer still sounds when the server is unreachable.
 

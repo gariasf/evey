@@ -118,11 +118,11 @@ test("finished ends a fridge leftover that day, kept as finished", () => {
   store.close();
 });
 
-test("froze it keeps the fridge leftover and adds a freezer one frozen that day, listed after it", () => {
+test("froze some keeps the fridge leftover and adds a freezer one frozen that day, listed after it", () => {
   const store = fixtureStore();
   const leftover = cook(store, "fixture-chicken-vegetable-curry", sunday);
   assert.ok(leftover);
-  store.pressLeftover(leftover.id, "froze it", sunday);
+  store.pressLeftover(leftover.id, "froze some", sunday);
   const [fridge, freezer] = store.leftovers("2026-12-06");
   assert.deepEqual(fridge, leftover);
   assert.equal(freezer?.frozenOn, "2026-12-06");
@@ -135,7 +135,7 @@ test("a freezer leftover is kept 3 months after it was frozen and gone the day a
   const store = fixtureStore();
   const leftover = cook(store, "fixture-plain-rice", sunday);
   assert.ok(leftover);
-  store.pressLeftover(leftover.id, "froze it", sunday);
+  store.pressLeftover(leftover.id, "froze some", sunday);
   assert.equal(store.leftovers("2027-03-06").length, 1);
   assert.deepEqual(store.leftovers("2027-03-07"), []);
   assert.deepEqual(
@@ -152,7 +152,7 @@ test("thawed ends the freezer leftover and makes a fridge one eaten by the thaw 
   const store = fixtureStore();
   const leftover = cook(store, "fixture-plain-rice", sunday);
   assert.ok(leftover);
-  store.pressLeftover(leftover.id, "froze it", sunday);
+  store.pressLeftover(leftover.id, "froze some", sunday);
   const freezer = store.leftovers("2026-12-06")[1];
   assert.ok(freezer);
   store.pressLeftover(freezer.id, "thawed", daysAfterSunday(10));
@@ -172,8 +172,8 @@ test("a press a leftover no longer offers changes nothing and logs nothing", () 
   store.pressLeftover(curry.id, "thawed", sunday);
   assert.deepEqual(store.leftovers("2026-12-06"), [rice, curry]);
   store.pressLeftover(curry.id, "finished", sunday);
-  store.pressLeftover(curry.id, "froze it", sunday);
-  store.pressLeftover(rice.id, "froze it", daysAfterSunday(5));
+  store.pressLeftover(curry.id, "froze some", sunday);
+  store.pressLeftover(rice.id, "froze some", daysAfterSunday(5));
   assert.deepEqual(store.leftovers("2026-12-11"), []);
   assert.deepEqual(
     store.inputsSince(sunday).map((input) => input.kind),

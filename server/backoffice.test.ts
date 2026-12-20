@@ -177,7 +177,7 @@ test("GET /leftovers lists fridge and freezer leftovers with their dates; its pr
   let page = await backofficeApp.page("/leftovers");
   assert.match(page, /Fridge[\s\S]*Chikin yasai karē[\s\S]*eat by Thu 10 Dec/);
   assert.equal(
-    (await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze it" })).status,
+    (await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze some" })).status,
     303,
   );
   page = await backofficeApp.page("/leftovers");
@@ -191,10 +191,27 @@ test("GET /leftovers lists fridge and freezer leftovers with their dates; its pr
   assert.deepEqual(backofficeApp.store.leftovers("2026-12-14"), []);
   assert.deepEqual(inputKindsLogged(backofficeApp.store), [
     "plan set",
-    "froze it",
+    "froze some",
     "thawed",
     "finished",
   ]);
+});
+
+test("the leftovers page offers froze all and froze some on a fridge leftover; froze all leaves it in the freezer only", async () => {
+  const backofficeApp = freshBackoffice();
+  const curry = cookedOn(backofficeApp.store, "fixture-chicken-vegetable-curry", fixedNow);
+  let page = await backofficeApp.page("/leftovers");
+  assert.match(page, /value="froze all">Froze all<[\s\S]*value="froze some">Froze some</);
+  assert.equal(
+    (await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze all" })).status,
+    303,
+  );
+  page = await backofficeApp.page("/leftovers");
+  assert.match(
+    page,
+    /Nothing in the fridge\.[\s\S]*Freezer[\s\S]*Chikin yasai karē[\s\S]*frozen Sun 6 Dec/,
+  );
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["plan set", "froze all"]);
 });
 
 test("a press the leftover doesn't offer changes nothing, and an unknown press is refused", async () => {
@@ -237,7 +254,7 @@ test("a free-text leftover keeps its name when frozen and thawed", async () => {
   const backofficeApp = freshBackoffice();
   await backofficeApp.post("/leftovers", { dish: "Extra tare" });
   const [tare] = backofficeApp.store.leftovers("2026-12-06");
-  await backofficeApp.post(`/leftovers/${tare?.id}`, { press: "froze it" });
+  await backofficeApp.post(`/leftovers/${tare?.id}`, { press: "froze some" });
   const freezer = backofficeApp.store.leftovers("2026-12-06")[1];
   await backofficeApp.post(`/leftovers/${freezer?.id}`, { press: "thawed" });
   assert.deepEqual(
@@ -277,7 +294,7 @@ test("a changed default changes the next eat-by date it governs", async () => {
     "2026-12-11",
   );
   const rice = cookedOn(backofficeApp.store, "fixture-plain-rice", fixedNow);
-  backofficeApp.store.pressLeftover(rice.id, "froze it", fixedNow);
+  backofficeApp.store.pressLeftover(rice.id, "froze some", fixedNow);
   const freezer = backofficeApp.store.leftovers("2026-12-06").find((leftover) => leftover.frozenOn);
   assert.equal(freezer?.eatBy, "2027-01-06");
   backofficeApp.store.pressLeftover(freezer?.id ?? 0, "thawed", fixedNow);
