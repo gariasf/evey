@@ -192,7 +192,7 @@ The last day a leftover should be eaten.
 _Avoid_: expiry, use-by
 
 **Leftover detail**:
-The terminal's screen for one leftover: its dates and its presses: finished, froze all and froze some, or thawed and finished.
+The terminal's screen for one leftover, with its dates and its presses: finished, froze all and froze some, or thawed and finished.
 
 **Can cook now**:
 A recipe whose ingredients are all in the pantry.

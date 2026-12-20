@@ -14,7 +14,7 @@ export type LeftoverPress = (typeof leftoverPresses)[number];
 export const putAwayPresses: LeftoverPress[] = ["froze all", "froze some"];
 
 export function pressesOffered({ frozenOn }: Leftover): LeftoverPress[] {
-  return frozenOn === undefined ? ["finished", ...putAwayPresses] : ["thawed", "finished"];
+  return frozenOn === undefined ? ["finished", "froze all", "froze some"] : ["thawed", "finished"];
 }
 
 function noonOn(day: string, addedDays = 0, addedMonths = 0) {

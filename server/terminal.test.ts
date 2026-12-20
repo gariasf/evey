@@ -876,6 +876,21 @@ test("froze some on put away adds a freezer leftover, and the same press sent tw
   );
 });
 
+test("froze all on put away leaves the session's leftover in the freezer only", async () => {
+  const terminal = freshTerminal();
+  const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
+  const putAway = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  await pressStop(terminal, putAway, 0);
+  assert.deepEqual(
+    terminal.store.leftovers("2026-12-06").map((leftover) => leftover.frozenOn),
+    ["2026-12-06"],
+  );
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "froze all"],
+  );
+});
+
 test("a stop past the frame's last, or a leftover ended meanwhile, changes nothing", async () => {
   const terminal = freshTerminal();
   const leftover = cookedOnSunday(terminal, "fixture-plain-rice");
