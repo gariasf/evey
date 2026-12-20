@@ -9,7 +9,7 @@ import {
 } from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
 import { roundCount, scaledQuantity } from "./scaling.ts";
-import type { Plan, Session, SessionTimer } from "./store.ts";
+import type { PlanEntry, Session, SessionTimer } from "./store.ts";
 import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
 
 export const smallestFontPx = 18;
@@ -52,7 +52,7 @@ function hideOverflowingRows(boxSelector: string, rowSelector: string, moreSelec
 }
 
 export async function home(
-  plan: Plan | undefined,
+  plan: PlanEntry | undefined,
   leftovers: Leftover[],
   today: string,
   batteryLow: boolean,
@@ -325,7 +325,7 @@ function showGridWhereItFits() {
 }
 
 export async function sessionStart(
-  { recipe, multiplier }: Plan,
+  { recipe, multiplier }: PlanEntry,
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;

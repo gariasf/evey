@@ -200,7 +200,7 @@ export function createApp(
     origin: (origin, context) => URL.parse(origin)?.host === new URL(context.req.url).host,
   });
   const backoffice = new Hono()
-    .use("/plan", sameHostOnly)
+    .use("/plan/*", sameHostOnly)
     .use("/leftovers/*", sameHostOnly)
     .use("/defaults", sameHostOnly)
     .use("/session/end", sameHostOnly)
@@ -208,7 +208,7 @@ export function createApp(
       context.html(
         recipeList(
           store.recipes(),
-          store.plan(),
+          store.plan(clock()),
           store.session(clock()) !== undefined,
           context.req.query("filter") ?? "",
           lastBackup(),
@@ -219,9 +219,14 @@ export function createApp(
     )
     .post("/plan", async (context) => {
       const { recipe, multiplier } = await context.req.parseBody();
-      if (!store.setPlan(String(recipe), clock(), Number(multiplier))) {
+      if (!store.planRecipe(String(recipe), clock(), Number(multiplier))) {
         return context.html(planRefused(), 400);
       }
+      return context.redirect("/", 303);
+    })
+    .post("/plan/remove", async (context) => {
+      const { recipe } = await context.req.parseBody();
+      store.removeFromPlan(String(recipe), clock());
       return context.redirect("/", 303);
     })
     .get("/leftovers", (context) =>

@@ -14,13 +14,16 @@ after(() => rmSync(temporaryDirectory, { recursive: true }));
 const fixedNow = new Date("2026-12-06T12:00:00Z");
 const daysBefore = (days: number) => new Date(fixedNow.getTime() - days * 24 * 60 * 60 * 1000);
 
-test("the usage report prints one row per week, oldest first, and one column per kind", () => {
+test("the usage report prints one row per week, oldest first, and one column per kind, plan set among them", () => {
   const store = openStore(join(temporaryDirectory, "seeded.sqlite"));
   store.logInput("plan set", daysBefore(29));
   store.logInput("plan set", daysBefore(27));
   store.logInput("plan set", daysBefore(13));
   store.logInput("plan set", daysBefore(14));
   store.logInput("plan set", daysBefore(1));
+  store.logInput("recipe planned", daysBefore(1));
+  store.logInput("recipe planned", daysBefore(2));
+  store.logInput("recipe removed", daysBefore(1));
   store.logInput("froze it", daysBefore(1));
   store.logInput("froze all", daysBefore(1));
   store.logInput("froze some", daysBefore(1));
@@ -29,11 +32,11 @@ test("the usage report prints one row per week, oldest first, and one column per
   assert.equal(
     usageReport(store, fixedNow, 4),
     [
-      "week from   plan set  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
-      "2026-11-08         1         0         0          0           0       0               0                  0     0                0                             0",
-      "2026-11-15         0         0         0          0           0       0               0                  0     0                0                             0",
-      "2026-11-22         2         0         0          0           0       0               0                  0     0                0                             0",
-      "2026-11-29         1         1         1          1           2       0               0                  0     0                0                             0",
+      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
+      "2026-11-08         1               0               0         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-15         0               0               0         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-22         2               0               0         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-29         1               2               1         1         1          1           2       0               0                  0     0                0                             0",
     ].join("\n"),
   );
   store.close();
@@ -44,15 +47,15 @@ test("with no inputs logged, the usage report prints zeros", () => {
   assert.equal(
     usageReport(store, fixedNow, 2),
     [
-      "week from   plan set  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
-      "2026-11-22         0         0         0          0           0       0               0                  0     0                0                             0",
-      "2026-11-29         0         0         0          0           0       0               0                  0     0                0                             0",
+      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone",
+      "2026-11-22         0               0               0         0         0          0           0       0               0                  0     0                0                             0",
+      "2026-11-29         0               0               0         0         0          0           0       0               0                  0     0                0                             0",
     ].join("\n"),
   );
   store.close();
 });
 
-test("the plan command logs one plan set, which the usage command counts in this week", () => {
+test("the plan command logs one recipe planned, which the usage command counts in this week", () => {
   const storePath = join(temporaryDirectory, "commands.sqlite");
   const seeded = openLiveOrFixtureStore(undefined, storePath);
   const [recipe] = seeded.recipes();
@@ -70,7 +73,7 @@ test("the plan command logs one plan set, which the usage command counts in this
   run("plan.ts", recipe.id);
   const lines = run("usage.ts", "--weeks", "2").trimEnd().split("\n");
   assert.deepEqual(
-    lines.slice(1).map((line) => line.split(/ +/)[1]),
+    lines.slice(1).map((line) => line.split(/ +/)[2]),
     ["0", "1"],
   );
 });
