@@ -21,6 +21,7 @@ const defaultFixtureStorePath = fileURLToPath(
 
 const lockWaitMs = 5_000;
 const sessionAgeOutMs = 12 * 60 * 60 * 1000;
+const dayMs = 24 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
 export type SessionTimer = { stepId: string; endsAtUnixSeconds: number };
@@ -45,6 +46,13 @@ export type Shown = {
   leftoverPresses?: LeftoverPress[];
   glossedEntries?: HeldEntry[];
 };
+type SessionEndTrailEntry = {
+  undoes: "session end";
+  multiplier: number;
+  leftoverId: number;
+  plannedAt?: string | null;
+  firstPlannedAt?: string | null;
+} & SessionProgress;
 type SessionProgress = {
   recipeId: string;
   stepsDone: string[];
@@ -53,12 +61,14 @@ type SessionProgress = {
 };
 export type TrailEntry =
   | ({ undoes: "step done" } & SessionProgress)
-  | ({ undoes: "session end"; multiplier: number; leftoverId: number } & SessionProgress)
+  | SessionEndTrailEntry
   | { undoes: "word marked known"; word: VocabularyEntry }
   | { undoes: LeftoverPress; leftoverId: number; addedLeftoverId?: number };
 const trailLength = 5;
 export const inputKinds = [
   "plan set",
+  "recipe planned",
+  "recipe removed",
   "finished",
   "froze it",
   "froze all",
@@ -72,9 +82,9 @@ export const inputKinds = [
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
-export type Plan = { recipe: RecipeDocument; multiplier: number };
+export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Opened =
-  | { screen: "session start" }
+  | { screen: "session start"; recipeId: string }
   | { screen: "put away" | "leftover detail"; leftover: Leftover }
   | undefined;
 export const multipliers = [1, 2, 3, 4, 5, 6];
@@ -103,7 +113,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
-    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2);
+    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2), ('plan age days', 7);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
     const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
@@ -113,6 +123,10 @@ export function openStore(path: string) {
   }
   addColumnIfMissing("terminal", "last_sequence", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("plan", "multiplier", "INTEGER NOT NULL DEFAULT 1");
+  addColumnIfMissing("plan", "planned_at", "TEXT");
+  addColumnIfMissing("plan", "first_planned_at", "TEXT");
+  database.exec("CREATE UNIQUE INDEX IF NOT EXISTS plan_recipe ON plan (recipe_id)");
+  addColumnIfMissing("opened", "recipe_id", "TEXT");
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
@@ -129,11 +143,25 @@ export function openStore(path: string) {
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
-  const replacePlan = database.prepare(
-    "INSERT OR REPLACE INTO plan (id, recipe_id, multiplier) VALUES (1, ?, ?)",
+  const upsertPlanEntry = database.prepare(
+    `INSERT INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES (?1, ?2, ?3, ?3)
+    ON CONFLICT (recipe_id) DO UPDATE SET multiplier = excluded.multiplier, planned_at = excluded.planned_at`,
+  );
+  const putBackPlanEntry = database.prepare(
+    "INSERT OR IGNORE INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES (?, ?, ?, ?)",
   );
   const selectPlan = database.prepare(
-    "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id",
+    "SELECT document, multiplier FROM plan JOIN recipes ON recipes.id = plan.recipe_id ORDER BY first_planned_at, plan.id",
+  );
+  const selectPlanEntry = database.prepare(
+    "SELECT multiplier, planned_at, first_planned_at FROM plan WHERE recipe_id = ?",
+  );
+  const deletePlanEntry = database.prepare("DELETE FROM plan WHERE recipe_id = ?");
+  const dateUndatedPlanEntries = database.prepare(
+    "UPDATE plan SET planned_at = ? WHERE planned_at IS NULL",
+  );
+  const ageOutPlanEntries = database.prepare(
+    "DELETE FROM plan WHERE planned_at <= ? AND recipe_id NOT IN (SELECT recipe_id FROM session)",
   );
   const replaceSession = database.prepare(
     "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing, timers) VALUES (1, ?, ?, ?, ?, ?, ?)",
@@ -142,11 +170,10 @@ export function openStore(path: string) {
     "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing, timers FROM session",
   );
   const deleteSession = database.prepare("DELETE FROM session");
-  const deletePlan = database.prepare("DELETE FROM plan");
   const replaceOpened = database.prepare(
-    "INSERT OR REPLACE INTO opened (id, screen, leftover_id) VALUES (1, ?, ?)",
+    "INSERT OR REPLACE INTO opened (id, screen, leftover_id, recipe_id) VALUES (1, ?, ?, ?)",
   );
-  const selectOpened = database.prepare("SELECT screen, leftover_id FROM opened");
+  const selectOpened = database.prepare("SELECT screen, leftover_id, recipe_id FROM opened");
   const deleteOpened = database.prepare("DELETE FROM opened");
   const selectDefault = database.prepare("SELECT value FROM defaults WHERE name = ?");
   const updateDefault = database.prepare(
@@ -281,8 +308,8 @@ export function openStore(path: string) {
       const recipe = row && selectRecipe.get(row.recipe_id as string);
       deleteSession.run();
       if (row === undefined || recipe === undefined) return undefined;
-      const multiplier = Number(selectPlan.get()?.multiplier ?? 1);
-      deletePlan.run();
+      const planEntry = selectPlanEntry.get(row.recipe_id as string);
+      deletePlanEntry.run(row.recipe_id as string);
       const document: RecipeDocument = JSON.parse(recipe.document as string);
       const cookedOn = dayOf(at);
       const leftover = addLeftover(
@@ -296,8 +323,10 @@ export function openStore(path: string) {
         stepsDone: JSON.parse(row.steps_done as string),
         roundsDone: Number(row.rounds_done),
         timers: JSON.parse(row.timers as string),
-        multiplier,
+        multiplier: Number(planEntry?.multiplier ?? 1),
         leftoverId: leftover.id,
+        plannedAt: planEntry?.planned_at as string | null | undefined,
+        firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
       });
       return leftover;
     });
@@ -331,6 +360,12 @@ export function openStore(path: string) {
     };
   }
 
+  function ageOutPlan(now: Date) {
+    dateUndatedPlanEntries.run(now.toISOString());
+    const planAgeMs = defaultValue("plan age days") * dayMs;
+    ageOutPlanEntries.run(new Date(now.getTime() - planAgeMs).toISOString());
+  }
+
   return {
     putIngredient(ingredient: Ingredient) {
       insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
@@ -351,28 +386,39 @@ export function openStore(path: string) {
     recipes(): RecipeDocument[] {
       return selectRecipes.all().map((row) => JSON.parse(row.document as string));
     },
-    setPlan(recipeId: string, at: Date, multiplier = 1): boolean {
+    planRecipe(recipeId: string, at: Date, multiplier = 1): boolean {
       if (!multipliers.includes(multiplier) || selectRecipe.get(recipeId) === undefined) {
         return false;
       }
       inTransaction(() => {
-        const openSession = session(at);
-        if (openSession !== undefined && openSession.stepsDone.length > 0) {
-          endSession(new Date(Math.min(at.getTime(), openSession.idleFrom.getTime())));
-        }
-        replacePlan.run(recipeId, multiplier);
-        deleteSession.run();
-        deleteOpened.run();
-        deleteTrail.run();
-        insertInput.run("plan set", at.toISOString());
+        ageOutPlan(at);
+        upsertPlanEntry.run(recipeId, multiplier, at.toISOString());
+        insertInput.run("recipe planned", at.toISOString());
       });
       return true;
     },
-    plan(): Plan | undefined {
-      const row = selectPlan.get();
-      return (
-        row && { recipe: JSON.parse(row.document as string), multiplier: Number(row.multiplier) }
-      );
+    removeFromPlan(recipeId: string, at: Date) {
+      inTransaction(() => {
+        ageOutPlan(at);
+        const openSession = session(at);
+        if (selectPlanEntry.get(recipeId) === undefined) return;
+        if (openSession?.recipeId === recipeId) {
+          if (openSession.stepsDone.length > 0) {
+            endSession(new Date(Math.min(at.getTime(), openSession.idleFrom.getTime())));
+          }
+          deleteSession.run();
+          deleteTrail.run();
+        }
+        deletePlanEntry.run(recipeId);
+        insertInput.run("recipe removed", at.toISOString());
+      });
+    },
+    plan(now: Date): PlanEntry[] {
+      ageOutPlan(now);
+      return selectPlan.all().map((row) => ({
+        recipe: JSON.parse(row.document as string),
+        multiplier: Number(row.multiplier),
+      }));
     },
     session,
     saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing, timers }: Session) {
@@ -472,7 +518,11 @@ export function openStore(path: string) {
     opened(): Opened {
       const row = selectOpened.get();
       if (row === undefined) return undefined;
-      if (row.screen === "session start") return { screen: "session start" };
+      if (row.screen === "session start") {
+        return row.recipe_id === null
+          ? undefined
+          : { screen: "session start", recipeId: row.recipe_id as string };
+      }
       return {
         screen: row.screen === "leftover detail" ? "leftover detail" : "put away",
         leftover: leftoverFrom(selectLeftover.get(Number(row.leftover_id))),
@@ -480,7 +530,8 @@ export function openStore(path: string) {
     },
     saveOpened(opened: Opened) {
       if (opened === undefined) deleteOpened.run();
-      else replaceOpened.run(opened.screen, "leftover" in opened ? opened.leftover.id : null);
+      else if ("leftover" in opened) replaceOpened.run(opened.screen, opened.leftover.id, null);
+      else replaceOpened.run(opened.screen, null, opened.recipeId);
     },
     endedLeftovers(): Leftover[] {
       return selectEndedLeftovers.all().map(leftoverFrom);
@@ -549,9 +600,15 @@ export function openStore(path: string) {
     clearTrail() {
       deleteTrail.run();
     },
-    undoSessionEnd(recipeId: string, multiplier: number, leftoverId: number) {
+    undoSessionEnd({
+      recipeId,
+      multiplier,
+      leftoverId,
+      plannedAt,
+      firstPlannedAt,
+    }: SessionEndTrailEntry) {
       deleteOpenLeftover.run(leftoverId);
-      replacePlan.run(recipeId, multiplier);
+      putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");

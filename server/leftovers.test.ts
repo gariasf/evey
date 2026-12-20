@@ -19,7 +19,7 @@ function fixtureStore() {
 }
 
 function cook(store: Store, recipeId: string, at: Date) {
-  assert.equal(store.setPlan(recipeId, at), true);
+  assert.equal(store.planRecipe(recipeId, at), true);
   store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
   return store.endSession(at);
 }
@@ -39,7 +39,7 @@ test("ending a session makes one leftover eaten by the day cooked plus the keep 
   assert.equal(leftover?.cookedOn, "2026-12-06");
   assert.equal(leftover?.eatBy, "2026-12-10");
   assert.equal(store.session(sunday), undefined);
-  assert.equal(store.plan(), undefined);
+  assert.deepEqual(store.plan(sunday), []);
   store.close();
 });
 
@@ -177,7 +177,7 @@ test("a press a leftover no longer offers changes nothing and logs nothing", () 
   assert.deepEqual(store.leftovers("2026-12-11"), []);
   assert.deepEqual(
     store.inputsSince(sunday).map((input) => input.kind),
-    ["plan set", "plan set", "finished"],
+    ["recipe planned", "recipe planned", "finished"],
   );
   store.close();
 });

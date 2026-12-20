@@ -2,7 +2,7 @@ import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
-import type { Opened, Session, Shown, Store } from "./store.ts";
+import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
 
 export function walkAwaySeconds(step: Step): number {
   return step.timer?.attention === "walk-away" ? Math.round(step.timer.minutes * 60) : 0;
@@ -13,6 +13,10 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   return displayOrder.flatMap((id) =>
     stepsDone.includes(id) ? [] : steps.filter((step) => step.id === id),
   );
+}
+
+function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntry | undefined {
+  return plan.find((entry) => entry.recipe.id === recipeId);
 }
 
 function afterPress(session: Session, shown: Shown, at: Date): Session {
@@ -60,15 +64,16 @@ export function pressNext(
     return;
   }
   const session = store.session(at);
-  const plan = store.plan();
+  const plan = store.plan(at);
   if (shown.stepId === undefined) {
-    if (session !== undefined || plan === undefined) return;
-    if (shown.home) return { screen: "session start" };
-    if (shown.recipeId === undefined) return;
-    if (shown.recipeId !== plan.recipe.id || shown.multiplier !== plan.multiplier) {
-      return { screen: "session start" };
+    if (session !== undefined) return;
+    const openedEntry = shown.home ? plan[0] : planEntryFor(plan, shown.recipeId);
+    if (openedEntry === undefined) return;
+    const recipeId = openedEntry.recipe.id;
+    if (shown.home || shown.multiplier !== openedEntry.multiplier) {
+      return { screen: "session start", recipeId };
     }
-    store.saveSession({ recipeId: plan.recipe.id, stepsDone: [], roundsDone: 0, idleFrom: at });
+    store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
     return;
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
@@ -77,7 +82,8 @@ export function pressNext(
   const [current] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
-    const marksDone = nextMarksDone(ahead, session.roundsDone, plan?.multiplier ?? 1);
+    const multiplier = planEntryFor(plan, session.recipeId)?.multiplier ?? 1;
+    const marksDone = nextMarksDone(ahead, session.roundsDone, multiplier);
     if (marksDone !== "session") {
       const timerSeconds = walkAwaySeconds(current);
       const endsAtUnixSeconds = Math.floor(at.getTime() / 1000) + timerSeconds;
@@ -116,7 +122,7 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
       store.clearTrail();
       return;
     }
-    store.undoSessionEnd(entry.recipeId, entry.multiplier, entry.leftoverId);
+    store.undoSessionEnd(entry);
   }
   store.logInput("undo", at);
   store.saveOpened(undefined);
@@ -167,10 +173,11 @@ export async function currentScreen(
   nextStartsTimerSeconds?: number;
 }> {
   const session = store.session(now);
+  const plan = store.plan(now);
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
     const ahead = stepsAhead(recipe, session.stepsDone);
-    const multiplier = store.plan()?.multiplier ?? 1;
+    const multiplier = planEntryFor(plan, recipe.id)?.multiplier ?? 1;
     const timersDone = (session.timers ?? []).filter(
       (timer) => timer.endsAtUnixSeconds * 1000 <= now.getTime(),
     );
@@ -210,12 +217,12 @@ export async function currentScreen(
       nextStartsTimerSeconds,
     };
   }
-  const plan = store.plan();
-  if (opened?.screen === "session start" && plan) {
+  const openedEntry = opened?.screen === "session start" && planEntryFor(plan, opened.recipeId);
+  if (openedEntry) {
     return {
-      screen: await sessionStart(plan, store.ingredient),
+      screen: await sessionStart(openedEntry, store.ingredient),
       refreshKind: "full",
-      shown: { recipeId: plan.recipe.id, multiplier: plan.multiplier },
+      shown: { recipeId: openedEntry.recipe.id, multiplier: openedEntry.multiplier },
     };
   }
   const today = dayOf(now);
@@ -237,11 +244,11 @@ export async function currentScreen(
   }
   const leftovers = store.leftovers(today);
   return {
-    screen: await home(plan, leftovers, today, store.batteryLow()),
+    screen: await home(plan[0], leftovers, today, store.batteryLow()),
     refreshKind: "full",
     shown: {
       home: true,
-      recipeId: plan?.recipe.id,
+      recipeId: plan[0]?.recipe.id,
       leftoverIds: leftovers.map((leftover) => leftover.id),
     },
   };

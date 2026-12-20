@@ -7,7 +7,7 @@ import {
   defaultNames,
   largestDefault,
   multipliers,
-  type Plan,
+  type PlanEntry,
 } from "./store.ts";
 
 function page(body: unknown) {
@@ -22,7 +22,9 @@ body { max-width: 40rem; margin: 0 auto; padding: 1rem; font: 1.1rem/1.4 system-
 input, select, button { font: inherit; padding: 0.4rem 0.6rem; }
 form[role="search"] { display: flex; gap: 0.5rem; }
 form[role="search"] input { flex: 1; min-width: 0; }
-ul { list-style: none; padding: 0; }
+ul, ol { list-style: none; padding: 0; }
+.planned { display: flex; gap: 0.5rem; align-items: baseline; }
+.planned form { margin-left: auto; }
 li { border-bottom: 1px solid #ccc; padding: 0.6rem 0; }
 summary { cursor: pointer; }
 .meta { color: #555; font-size: 0.95rem; }
@@ -53,7 +55,7 @@ const nav = html`<nav><a href="/">Recipes</a><a href="/leftovers">Leftovers</a><
 
 export function recipeList(
   recipes: RecipeDocument[],
-  plan: Plan | undefined,
+  plan: PlanEntry[],
   sessionRunning: boolean,
   filter: string,
   lastBackup: Date | undefined,
@@ -78,9 +80,14 @@ export function recipeList(
 <button>Plan</button></form>
 </details></li>`,
   );
+  const plannedItems = plan.map(
+    ({ recipe, multiplier }) =>
+      html`<li class="planned"><b>${recipe.source.name.english}</b> ×${multiplier}
+<form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form></li>`,
+  );
   return page(html`${nav}<h1>evey</h1>
 ${batteryLow && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
-<p>${plan ? html`Planned: <b>${plan.recipe.source.name.english}</b> ×${plan.multiplier}` : "Nothing planned"}</p>
+${plannedItems.length > 0 ? html`<h2>Planned</h2><ol>${plannedItems}</ol>` : html`<p>Nothing planned</p>`}
 ${sessionRunning && html`<form method="post" action="/session/end">Cooking now. <button>End session</button></form>`}
 <form role="search"><input type="search" name="filter" value="${filter}" aria-label="Filter recipes" placeholder="Filter recipes"><button>Filter</button></form>
 <ul>${items}</ul>

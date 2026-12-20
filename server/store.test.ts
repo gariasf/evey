@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -235,13 +236,39 @@ test("the input log keeps each input's kind and time, in the order they were mad
   store.close();
 });
 
-test("setting a plan logs one plan set, and a plan for an unknown recipe logs nothing", () => {
+test("planning a recipe logs one recipe planned, and planning an unknown recipe logs nothing", () => {
   const store = storeKnowingBreadAndButter("plan-input");
   store.importRecipe(toastRecipe());
   const at = new Date("2026-12-03T18:00:00Z");
-  assert.equal(store.setPlan("fixture-toast", at), true);
-  assert.equal(store.setPlan("no-such-recipe", at), false);
-  assert.deepEqual(store.inputsSince(new Date(0)), [{ kind: "plan set", at }]);
+  assert.equal(store.planRecipe("fixture-toast", at), true);
+  assert.equal(store.planRecipe("no-such-recipe", at), false);
+  assert.deepEqual(store.inputsSince(new Date(0)), [{ kind: "recipe planned", at }]);
+  store.close();
+});
+
+test("a store that holds M1's single plan opens with that recipe as the plan's one entry, at its multiplier, and it leaves 7 days after the plan is first read", () => {
+  const seeded = storeKnowingBreadAndButter("m1-plan");
+  seeded.importRecipe(toastRecipe());
+  seeded.close();
+  const storePath = join(temporaryDirectory, "m1-plan.sqlite");
+  execFileSync("sqlite3", [
+    storePath,
+    `DROP TABLE plan;
+    CREATE TABLE plan (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, multiplier INTEGER NOT NULL DEFAULT 1);
+    INSERT INTO plan (id, recipe_id, multiplier) VALUES (1, 'fixture-toast', 3);
+    DELETE FROM defaults WHERE name = 'plan age days';
+    ALTER TABLE opened DROP COLUMN recipe_id;`,
+  ]);
+  const store = openStore(storePath);
+  const firstReadMs = Date.parse("2026-12-06T18:30:00Z");
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  const plannedAfter = (elapsedMs: number) =>
+    store
+      .plan(new Date(firstReadMs + elapsedMs))
+      .map(({ recipe, multiplier }) => [recipe.id, multiplier]);
+  assert.deepEqual(plannedAfter(0), [["fixture-toast", 3]]);
+  assert.deepEqual(plannedAfter(weekMs - 1), [["fixture-toast", 3]]);
+  assert.deepEqual(plannedAfter(weekMs), []);
   store.close();
 });
 

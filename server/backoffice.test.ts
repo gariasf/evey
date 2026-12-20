@@ -34,8 +34,15 @@ function postPlan(fields: Record<string, string>) {
 }
 
 function planned() {
-  const plan = store.plan();
-  return plan && { recipeId: plan.recipe.id, multiplier: plan.multiplier };
+  return store
+    .plan(fixedNow)
+    .map(({ recipe, multiplier }) => ({ recipeId: recipe.id, multiplier }));
+}
+
+function planListed(page: string) {
+  return [...page.matchAll(/<li class="planned"><b>(.*?)<\/b> ×(\d)/g)].map(
+    ([, name, multiplier]) => `${name} ×${multiplier}`,
+  );
 }
 
 test("the backoffice app answers its home page at /", async () => {
@@ -79,18 +86,9 @@ test("GET /?filter= lists only the recipes whose name contains it, case ignored"
   assert.ok(!page.includes("Ginger pork rice bowl"));
 });
 
-test("posting a plan at ×2 replaces the plan, logs one plan set and goes back to the list", async () => {
-  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
-  const inputsBefore = store.inputsSince(new Date(0)).length;
-  const response = await postPlan({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" });
-  assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), "/");
-  assert.deepEqual(planned(), { recipeId: "fixture-ginger-pork-bowl", multiplier: 2 });
-  assert.equal(store.inputsSince(new Date(0)).length, inputsBefore + 1);
-});
-
 test("a multiplier outside 1–6, a fractional one or an unknown recipe is refused and leaves the plan as it was", async () => {
-  assert.equal(store.setPlan("fixture-plain-rice", fixedNow, 3), true);
+  assert.equal(store.planRecipe("fixture-plain-rice", fixedNow, 3), true);
+  const plannedBefore = planned();
   const refused: Record<string, string>[] = [
     { recipe: "fixture-ginger-pork-bowl", multiplier: "0" },
     { recipe: "fixture-ginger-pork-bowl", multiplier: "7" },
@@ -101,30 +99,35 @@ test("a multiplier outside 1–6, a fractional one or an unknown recipe is refus
   ];
   for (const fields of refused) {
     assert.equal((await postPlan(fields)).status, 400, JSON.stringify(fields));
-    assert.deepEqual(planned(), { recipeId: "fixture-plain-rice", multiplier: 3 });
+    assert.deepEqual(planned(), plannedBefore);
   }
 });
 
-test("a plan posted from another site is refused", async () => {
-  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
-  const response = await backoffice.request("/plan", {
-    method: "POST",
-    headers: { Origin: "https://elsewhere.example" },
-    body: new URLSearchParams({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" }),
-  });
-  assert.equal(response.status, 403);
-  assert.deepEqual(planned(), { recipeId: "fixture-plain-rice", multiplier: 1 });
+test("a plan or a removal posted from another site is refused", async () => {
+  assert.equal(store.planRecipe("fixture-plain-rice", fixedNow), true);
+  const plannedBefore = planned();
+  for (const path of ["/plan", "/plan/remove"]) {
+    const response = await backoffice.request(path, {
+      method: "POST",
+      headers: { Origin: "https://elsewhere.example" },
+      body: new URLSearchParams({ recipe: "fixture-plain-rice", multiplier: "2" }),
+    });
+    assert.equal(response.status, 403, path);
+    assert.deepEqual(planned(), plannedBefore);
+  }
 });
 
 test("a plan posted from the same host over the Umbrel's HTTPS is saved", async () => {
-  assert.equal(store.setPlan("fixture-plain-rice", fixedNow), true);
   const response = await backoffice.request("http://umbrel.local:8023/plan", {
     method: "POST",
     headers: { Origin: "https://umbrel.local:8023" },
     body: new URLSearchParams({ recipe: "fixture-ginger-pork-bowl", multiplier: "2" }),
   });
   assert.equal(response.status, 303);
-  assert.deepEqual(planned(), { recipeId: "fixture-ginger-pork-bowl", multiplier: 2 });
+  assert.deepEqual(
+    planned().find(({ recipeId }) => recipeId === "fixture-ginger-pork-bowl"),
+    { recipeId: "fixture-ginger-pork-bowl", multiplier: 2 },
+  );
 });
 
 test("the backoffice app answers 404 for /terminal", async () => {
@@ -160,8 +163,72 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
   return { store: freshStore, post, page };
 }
 
+test("three recipes planned from the backoffice are listed in the order planned, each with its multiplier; planning one again changes only its multiplier, and Remove takes one out", async () => {
+  const backofficeApp = freshBackoffice();
+  assert.deepEqual(planListed(await backofficeApp.page("/")), []);
+  const plans = [
+    { recipe: "fixture-plain-rice", multiplier: "1" },
+    { recipe: "fixture-ginger-pork-bowl", multiplier: "2" },
+    { recipe: "fixture-chicken-vegetable-curry", multiplier: "3" },
+  ];
+  for (const fields of plans) {
+    const response = await backofficeApp.post("/plan", fields);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), "/");
+  }
+  assert.deepEqual(planListed(await backofficeApp.page("/")), [
+    "Plain rice ×1",
+    "Ginger pork rice bowl ×2",
+    "Chicken and vegetable curry ×3",
+  ]);
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "4" });
+  assert.deepEqual(planListed(await backofficeApp.page("/")), [
+    "Plain rice ×4",
+    "Ginger pork rice bowl ×2",
+    "Chicken and vegetable curry ×3",
+  ]);
+  const removal = await backofficeApp.post("/plan/remove", { recipe: "fixture-ginger-pork-bowl" });
+  assert.equal(removal.status, 303);
+  assert.equal(removal.headers.get("location"), "/");
+  assert.deepEqual(planListed(await backofficeApp.page("/")), [
+    "Plain rice ×4",
+    "Chicken and vegetable curry ×3",
+  ]);
+  await backofficeApp.post("/plan/remove", { recipe: "fixture-ginger-pork-bowl" });
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), [
+    "recipe planned",
+    "recipe planned",
+    "recipe planned",
+    "recipe planned",
+    "recipe removed",
+  ]);
+});
+
+test("a recipe leaves the plan 7 days after it was planned and makes no leftover; planning it again restarts its 7 days", async () => {
+  let now = fixedNow;
+  const backofficeApp = freshBackoffice(() => now);
+  const listedAfter = (elapsedMs: number) => {
+    now = new Date(fixedNow.getTime() + elapsedMs);
+    return backofficeApp.page("/").then(planListed);
+  };
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
+  now = new Date(fixedNow.getTime() + dayMs);
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  assert.deepEqual(await listedAfter(7 * dayMs - 1), ["Plain rice ×1", "Ginger pork rice bowl ×1"]);
+  assert.deepEqual(await listedAfter(7 * dayMs), ["Ginger pork rice bowl ×1"]);
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  assert.deepEqual(await listedAfter(14 * dayMs - 1), ["Ginger pork rice bowl ×1"]);
+  assert.deepEqual(await listedAfter(14 * dayMs), []);
+  assert.deepEqual(backofficeApp.store.leftovers("2026-12-20"), []);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), [
+    "recipe planned",
+    "recipe planned",
+    "recipe planned",
+  ]);
+});
+
 function cookedOn(freshStore: Store, recipeId: string, at: Date) {
-  assert.equal(freshStore.setPlan(recipeId, at), true);
+  assert.equal(freshStore.planRecipe(recipeId, at), true);
   freshStore.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
   return freshStore.endSession(at) ?? assert.fail("no leftover");
 }
@@ -190,7 +257,7 @@ test("GET /leftovers lists fridge and freezer leftovers with their dates; its pr
   await backofficeApp.post(`/leftovers/${thawed?.id}`, { press: "finished" });
   assert.deepEqual(backofficeApp.store.leftovers("2026-12-14"), []);
   assert.deepEqual(inputKindsLogged(backofficeApp.store), [
-    "plan set",
+    "recipe planned",
     "froze some",
     "thawed",
     "finished",
@@ -211,7 +278,7 @@ test("the leftovers page offers froze all and froze some on a fridge leftover; f
     page,
     /Nothing in the fridge\.[\s\S]*Freezer[\s\S]*Chikin yasai karē[\s\S]*frozen Sun 6 Dec/,
   );
-  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["plan set", "froze all"]);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe planned", "froze all"]);
 });
 
 test("a press the leftover doesn't offer changes nothing, and an unknown press is refused", async () => {
@@ -223,7 +290,7 @@ test("a press the leftover doesn't offer changes nothing, and an unknown press i
   );
   await backofficeApp.post(`/leftovers/${rice.id}`, { press: "thawed" });
   assert.deepEqual(backofficeApp.store.leftovers("2026-12-06"), [rice]);
-  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["plan set"]);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe planned"]);
 });
 
 test("a leftover added by hand from a recipe takes its keep time, and as free text the fallback", async () => {
