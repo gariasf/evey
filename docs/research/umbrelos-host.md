@@ -1,6 +1,6 @@
 # Running the server on umbrelOS
 
-**2026-12-09:** Tailscale is no longer used ([ADR 0004](../adr/0004-the-server-runs-at-home-in-a-container.md), [#166](https://github.com/gariasf/evey/pull/166)). This note was written while it was: the server binding a tailnet address beside the LAN one, and the Tailscale app's networking and start order, describe that time. The server binds no tailnet address ([`host.md`](../host.md)). The findings stay as written.
+**Since 2026-12-09 Tailscale has not been used** ([ADR 0004](../adr/0004-the-server-runs-at-home-in-a-container.md), [#166](https://github.com/gariasf/evey/pull/166); line added 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)). This note predates that: it has the server bind a tailnet address beside the LAN one, and covers the Tailscale app's networking and start order. The findings stay as written.
 
 Checked 2026-12-07. Facts come from the source of `getumbrel/umbrel` at `49652079`, `getumbrel/umbrel-apps` at `8eaf37f0` and the `getumbrel/umbrel-community-app-store` template at `1b147ae7`, all read with `gh api`, plus umbrelOS release notes on GitHub, Umbrel staff comments on issue #2124 and Rugix's own documentation. umbrel.com support pages and community.umbrel.com were not needed for any claim below. Nothing was tried on a real Umbrel. Anything not confirmed from a primary source is marked UNVERIFIED and collected at the end.
 

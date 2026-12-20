@@ -32,7 +32,7 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 
 ## Restore drill
 
-Untested on the Umbrel: #97's drill ran on the Mac only (2026-12-09), with the dump from a fresh clone of the private backup repo. It restores the last dump the server pushed, `data/backup/store.sql`, into a fresh container beside the app, and compares the two stores. The app must run a release with `restore` and `counts` (#97), installed with Update. In the Umbrel's Settings › Advanced settings › Terminal › umbrelOS, where `sudo` asks for the Umbrel's password:
+Untested on the Umbrel: #97's drill ran on the Mac only (2026-12-09), with the dump from a fresh clone of the private backup repo. The steps below restore the last dump the server pushed, `data/backup/store.sql`, into a fresh container beside the app, and compare the two stores. The app must run a release with `restore` and `counts` (#97), installed with Update. In the Umbrel's Settings › Advanced settings › Terminal › umbrelOS, where `sudo` asks for the Umbrel's password:
 
 ```sh
 live=$(sudo docker ps --quiet --filter label=com.docker.compose.project=guillem-evey)
