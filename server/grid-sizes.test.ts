@@ -33,5 +33,13 @@ test("the grid sizes report prints each recipe's id and session start grid size,
   ]);
   assert.ok(sizePxById["fixture-chicken-vegetable-curry"] < 15, "the curry opens on its list");
   assert.ok(sizePxById["fixture-plain-rice"] >= 15, "the rice opens on its grid");
-  assert.equal(count, "3 of 4 fit at 3.1 mm (15 px) or larger");
+  assert.equal(count, "×1: 3 of 4 fit at 3.1 mm (15 px) or larger; of the 1 on the list, 0 clip");
+});
+
+test("the grid sizes report at ×6 measures session start with its scaled amounts, and no fixture list clips", async () => {
+  const count = (await gridSizesReport(store, renderer, 6)).split("\n").at(-1);
+  assert.match(
+    count ?? "",
+    /^×6: \d of 4 fit at 3\.1 mm \(15 px\) or larger; of the \d on the list, 0 clip$/,
+  );
 });

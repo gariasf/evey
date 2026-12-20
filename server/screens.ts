@@ -28,6 +28,7 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
     text.style.fontSize = (sizePx - 1) + "px";
   }
   document.documentElement.dataset.settledPx = sizePx;
+  if (box.scrollHeight > box.clientHeight) document.documentElement.dataset.clipped = "";
   ${unfitMessage === undefined ? "" : `if (box.scrollHeight > box.clientHeight) document.documentElement.dataset.unfit = ${JSON.stringify(unfitMessage).replaceAll("<", "\\u003c")};`}
 }
 </script>`);
@@ -327,7 +328,7 @@ export async function sessionStart(
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
   const listItems = ingredients.map(
-    (line) => html`<li>${ingredientLabel(line, ingredientByKey)}</li>`,
+    (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier)}</li>`,
   );
   const multiplierBadge = multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
   const credit = html`${reference.author} · ${reference.series}, day ${reference.day}`;
@@ -361,7 +362,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 <body>
 <div class="start grid-start">
 <div class="head"><span><b>${name.romaji}</b>${multiplierBadge} · ${name.english}</span><span class="credit">${credit}</span></div>
-<div class="grid-wrap">${processGrid(recipe, ingredientByKey)}</div>
+<div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier })}</div>
 ${foot}
 </div>
 <div class="start list-start">

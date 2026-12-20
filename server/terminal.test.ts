@@ -493,10 +493,41 @@ test("Next on a session start whose plan was replaced starts no session and answ
   assert.equal(terminal.store.session(fixedNow), undefined);
 });
 
+test("at ×2 the curry's session start lists its ingredients with scaled amounts", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.setPlan("fixture-chicken-vegetable-curry", fixedNow, 2), true);
+  const home = await terminal.post();
+  const response = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-chicken-vegetable-curry-x2", await frameOf(response));
+});
+
+test("Next on a session start whose plan was set again at another multiplier answers session start at the new one, and Next there starts the session", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow), true);
+  const home = await terminal.post();
+  const oldSessionStart = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-ginger-pork-bowl", await frameOf(oldSessionStart));
+  assert.equal(terminal.store.setPlan("fixture-ginger-pork-bowl", fixedNow, 2), true);
+  const newSessionStart = await terminal.post(
+    nextPress(oldSessionStart.headers.get(terminalHeaders.frameId)),
+  );
+  assertMatchesGolden(
+    "session-start-fixture-ginger-pork-bowl-x2",
+    await frameOf(newSessionStart.clone()),
+  );
+  assert.equal(terminal.store.session(fixedNow), undefined);
+  await terminal.post(nextPress(newSessionStart.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow)?.recipeId, "fixture-ginger-pork-bowl");
+});
+
 test("at ×2, Next walks the pancake's steps with scaled amounts and runs its one-portion pan step in two rounds", async (context: TestContext) => {
   assert.equal(store.setPlan("fixture-chicken-cabbage-pancake", fixedNow, 2), true);
   const token = withToken(store.mintToken());
   let response = await openSessionStart(token);
+  assertMatchesGolden(
+    "session-start-fixture-chicken-cabbage-pancake-x2",
+    await frameOf(response.clone()),
+  );
   const expectedFrames = ["1", "2", "3", "4-round-1", "4-round-2", "5"].map(
     (suffix) => `step-fixture-chicken-cabbage-pancake-x2-${suffix}`,
   );
