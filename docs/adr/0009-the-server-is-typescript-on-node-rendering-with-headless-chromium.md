@@ -18,7 +18,7 @@ Layout is the hard part of a frame: the process grid's spanning boxes, wrapped c
 ## Decisions
 
 - **Runtime: Node 24, running `.ts` files directly.** Type stripping is on by default and stable since 24.12, so there is no build step. Code uses only erasable syntax: no `enum`, no namespace with runtime code, no parameter properties, no decorators. `tsc --noEmit` only checks types. Node 24 is in maintenance LTS until 2028-04-30, and moving to Node 26 is a routine bump.
-- **HTTP and backoffice: Hono**, on `@hono/node-server`. Backoffice pages are rendered on the server with `hono/jsx`, with light client JavaScript. A service worker keeps the shopping list readable with no signal (ADR 0004).
+- **HTTP and backoffice: Hono**, on `@hono/node-server`. Backoffice pages are rendered on the server with `hono/html` templates, with light client JavaScript (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169); it was "with `hono/jsx`", which the server never used). A service worker keeps the shopping list readable with no signal (ADR 0004).
 - **Frames: headless Chromium driven by `puppeteer-core`.**
   - The browser is Debian's `chromium-headless-shell`. `puppeteer-core` never downloads its own.
   - A committed `FONTCONFIG_FILE` sets `antialias` to false.
@@ -52,7 +52,7 @@ Layout is the hard part of a frame: the process grid's spanning boxes, wrapped c
 - **`puppeteer-core` is guaranteed only with the browser it bundles.** Pinning apt's snapshot date keeps Debian's Chromium and `puppeteer-core` moving together, in one PR.
 - **[Key press to frame on the real board](https://github.com/gariasf/evey/issues/21) can use this renderer** for its legibility check, from a fixture recipe at 800×480.
 - **The firmware's toolchain (PlatformIO or arduino-cli) is for [Terminal–server protocol](https://github.com/gariasf/evey/issues/22)**, which chooses the firmware base. Verify calls whichever it picks.
-- **The [Milestone ladder: M0 onward](https://github.com/gariasf/evey/issues/24) places the setup.** M0 creates the verify command, both images and CI. The milestone that moves the server to the host adds the GHCR pull and its timer.
+- **The [Milestone ladder: M0 onward](https://github.com/gariasf/evey/issues/24) places the setup.** M0 creates the verify command, both images and CI. The milestone that moves the server to the host adds the GHCR pull and its timer (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169): the #95 amendment below replaced both with an update the owner presses).
 - **CLAUDE.md's Stack section no longer says "no dependency is added"**. It points here.
 - **Amended at M0's charting (2026-12-03).** One image became one Dockerfile with two targets, because the ESP32 toolchain is large and the host never runs it. CI verifies on both architectures, because the owner's PC is arm64 and no one has checked that Chromium's 1-bit output matches across them.
 - **Amended in #45 (2026-12-03), by the owner.** `@types/node` joined the development dependencies, because `tsc --noEmit` cannot check code that uses Node's modules without their declarations. It holds types only and ships nothing at runtime. `pngjs` ships no types, and its one call is declared in `server/pngjs.d.ts` rather than adding `@types/pngjs`.
