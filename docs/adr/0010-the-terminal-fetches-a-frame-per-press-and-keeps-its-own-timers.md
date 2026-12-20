@@ -106,5 +106,5 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 - **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
 - **Not decided here:**
   - OTA updates; until then, firmware is flashed over USB.
-  - When an abandoned session ends.
+  - When an abandoned session ends. Decided since (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)): after 12 h with no press and no running timer, and it still makes its leftovers ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md), [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md)).
   - The screens themselves.
