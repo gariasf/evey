@@ -33,5 +33,30 @@ test("the grid sizes report prints each recipe's id and session start grid size,
   ]);
   assert.ok(sizePxById["fixture-chicken-vegetable-curry"] < 15, "the curry opens on its list");
   assert.ok(sizePxById["fixture-plain-rice"] >= 15, "the rice opens on its grid");
-  assert.equal(count, "3 of 4 fit at 3.1 mm (15 px) or larger");
+  assert.equal(count, "×1: 3 of 4 fit at 3.1 mm (15 px) or larger; of the 1 on the list, 0 clip");
+});
+
+function pancakeGridPx(report: string) {
+  return Number(report.match(/^fixture-chicken-cabbage-pancake +(\d+) px/m)?.[1]);
+}
+
+test("at ×6 the report measures session start with its scaled amounts: the pancake's grid is smaller than at ×1, and no fixture list clips", async () => {
+  const report = await gridSizesReport(store, renderer, 6);
+  assert.ok(pancakeGridPx(report) < pancakeGridPx(await gridSizesReport(store, renderer)));
+  assert.match(report.split("\n").at(-1) ?? "", /^×6: .*; of the 1 on the list, 0 clip$/);
+});
+
+test("a list too long for session start at the smallest size is counted as clipping", async () => {
+  const curry = store.recipe("fixture-chicken-vegetable-curry");
+  assert.ok(curry);
+  const { ingredients } = curry.source;
+  const longCurry = {
+    ...curry,
+    source: { ...curry.source, ingredients: [...ingredients, ...ingredients] },
+  };
+  const report = await gridSizesReport({ ...store, recipes: () => [longCurry] }, renderer);
+  assert.equal(
+    report.split("\n").at(-1),
+    "×1: 0 of 1 fit at 3.1 mm (15 px) or larger; of the 1 on the list, 1 clip",
+  );
 });

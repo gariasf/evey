@@ -60,13 +60,15 @@ export function pressNext(
     return;
   }
   const session = store.session(at);
-  const planned = store.plan()?.recipe;
+  const plan = store.plan();
   if (shown.stepId === undefined) {
-    if (session !== undefined || planned === undefined) return;
+    if (session !== undefined || plan === undefined) return;
     if (shown.home) return { screen: "session start" };
     if (shown.recipeId === undefined) return;
-    if (shown.recipeId !== planned.id) return { screen: "session start" };
-    store.saveSession({ recipeId: planned.id, stepsDone: [], roundsDone: 0, idleFrom: at });
+    if (shown.recipeId !== plan.recipe.id || shown.multiplier !== plan.multiplier) {
+      return { screen: "session start" };
+    }
+    store.saveSession({ recipeId: plan.recipe.id, stepsDone: [], roundsDone: 0, idleFrom: at });
     return;
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
@@ -75,7 +77,7 @@ export function pressNext(
   const [current] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
-    const marksDone = nextMarksDone(ahead, session.roundsDone, store.plan()?.multiplier ?? 1);
+    const marksDone = nextMarksDone(ahead, session.roundsDone, plan?.multiplier ?? 1);
     if (marksDone !== "session") {
       const timerSeconds = walkAwaySeconds(current);
       const endsAtUnixSeconds = Math.floor(at.getTime() / 1000) + timerSeconds;
@@ -213,7 +215,7 @@ export async function currentScreen(
     return {
       screen: await sessionStart(plan, store.ingredient),
       refreshKind: "full",
-      shown: { recipeId: plan.recipe.id },
+      shown: { recipeId: plan.recipe.id, multiplier: plan.multiplier },
     };
   }
   const today = dayOf(now);

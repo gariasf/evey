@@ -35,6 +35,7 @@ export type Session = {
 export type Shown = {
   home?: boolean;
   recipeId?: string;
+  multiplier?: number;
   stepId?: string;
   roundsDone?: number;
   grid?: boolean;
