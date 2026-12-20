@@ -493,12 +493,19 @@ test("Next on a session start whose plan was replaced starts no session and answ
   assert.equal(terminal.store.session(fixedNow), undefined);
 });
 
-test("at ×2 the curry's session start lists its ingredients with scaled amounts", async () => {
+test("at ×2 the curry's session start lists its ingredients with the amounts its first step screen shows", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.setPlan("fixture-chicken-vegetable-curry", fixedNow, 2), true);
   const home = await terminal.post();
-  const response = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
-  assertMatchesGolden("session-start-fixture-chicken-vegetable-curry-x2", await frameOf(response));
+  const sessionStart = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden(
+    "session-start-fixture-chicken-vegetable-curry-x2",
+    await frameOf(sessionStart.clone()),
+  );
+  const firstStep = await terminal.post(
+    nextPress(sessionStart.headers.get(terminalHeaders.frameId)),
+  );
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-x2-1", await frameOf(firstStep));
 });
 
 test("Next on a session start whose plan was set again at another multiplier answers session start at the new one, and Next there starts the session", async () => {

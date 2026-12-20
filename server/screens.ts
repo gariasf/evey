@@ -28,8 +28,10 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
     text.style.fontSize = (sizePx - 1) + "px";
   }
   document.documentElement.dataset.settledPx = sizePx;
-  if (box.scrollHeight > box.clientHeight) document.documentElement.dataset.clipped = "";
-  ${unfitMessage === undefined ? "" : `if (box.scrollHeight > box.clientHeight) document.documentElement.dataset.unfit = ${JSON.stringify(unfitMessage).replaceAll("<", "\\u003c")};`}
+  if (box.scrollHeight > box.clientHeight) {
+    document.documentElement.dataset.clipped = "";
+    ${unfitMessage === undefined ? "" : `document.documentElement.dataset.unfit = ${JSON.stringify(unfitMessage).replaceAll("<", "\\u003c")};`}
+  }
 }
 </script>`);
 }

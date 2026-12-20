@@ -27,8 +27,8 @@ export async function gridSizesReport(
       sizePx > 0 ? `${sizePx} px  ${millimetres(sizePx)} mm` : `under ${smallestMeasuredGridPx} px`;
     rows.push(`${recipe.id.padEnd(idWidth)}  ${size}`);
   }
-  const count = `×${multiplier}: ${fitCount} of ${recipes.length} fit at ${millimetres(gridFloorPx)} mm (${gridFloorPx} px) or larger; of the ${recipes.length - fitCount} on the list, ${clippedListCount} clip`;
-  return [...rows, count].join("\n");
+  const summary = `×${multiplier}: ${fitCount} of ${recipes.length} fit at ${millimetres(gridFloorPx)} mm (${gridFloorPx} px) or larger; of the ${recipes.length - fitCount} on the list, ${clippedListCount} clip`;
+  return [...rows, summary].join("\n");
 }
 
 if (import.meta.main) {
