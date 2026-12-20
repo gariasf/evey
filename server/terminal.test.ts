@@ -794,14 +794,14 @@ test("home lists each leftover row as a Move stop rectangle; a step frame with n
   assert.equal(step.headers.get(terminalHeaders.moveStops), null);
 });
 
-test("a picked leftover opens its detail; froze it, thawed and finished change home on a fixed clock", async () => {
+test("a picked leftover opens its detail; froze some, thawed and finished change home on a fixed clock", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);
   cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
   let response = await pressStop(terminal, await terminal.post(), 0);
   assertMatchesGolden("leftover-detail-fridge", await frameOf(response));
-  assert.equal(response.headers.get(terminalHeaders.moveStops)?.split(" ").length, 2);
-  response = await pressStop(terminal, response, 1);
+  assert.equal(response.headers.get(terminalHeaders.moveStops)?.split(" ").length, 3);
+  response = await pressStop(terminal, response, 2);
   assertMatchesGolden("home-frozen", await frameOf(response));
   now = new Date("2026-12-14T18:30:00Z");
   response = await pressStop(terminal, await terminal.post(), 0, now);
@@ -812,7 +812,26 @@ test("a picked leftover opens its detail; froze it, thawed and finished change h
   assertMatchesGolden("home-empty", await frameOf(response));
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["plan set", "froze it", "thawed", "finished"],
+    ["plan set", "froze some", "thawed", "finished"],
+  );
+});
+
+test("froze all on a fridge leftover's detail moves it: home lists it frozen that day only, and the same press sent twice moves it once", async () => {
+  const terminal = freshTerminal();
+  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
+  const detail = await pressStop(terminal, await terminal.post(), 0);
+  const frozeAllPress = nextPress(detail.headers.get(terminalHeaders.frameId), "1");
+  await terminal.post(frozeAllPress);
+  assertMatchesGolden("home-frozen-all", await frameOf(await terminal.post(frozeAllPress)));
+  assert.deepEqual(
+    terminal.store
+      .leftovers("2026-12-06")
+      .map(({ cookedOn, frozenOn }) => ({ cookedOn, frozenOn })),
+    [{ cookedOn: "2026-12-06", frozenOn: "2026-12-06" }],
+  );
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["plan set", "froze all"],
   );
 });
 
@@ -835,7 +854,7 @@ test("Next with nothing picked on a leftover's detail goes home with a plan set,
   assert.deepEqual(await frameOf(response), await frameOf(home));
 });
 
-test("froze it on put away adds a freezer leftover, and the same press sent twice adds one", async () => {
+test("froze some on put away adds a freezer leftover, and the same press sent twice adds one", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.setPlan("fixture-plain-rice", fixedNow), true);
   let response = await terminal.post();
@@ -843,16 +862,17 @@ test("froze it on put away adds a freezer leftover, and the same press sent twic
     response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
   }
   assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(response));
-  const frozePress = nextPress(response.headers.get(terminalHeaders.frameId), "0");
-  await terminal.post(frozePress);
-  assertMatchesGolden("home-rice-frozen", await frameOf(await terminal.post(frozePress)));
+  assert.equal(response.headers.get(terminalHeaders.moveStops)?.split(" ").length, 2);
+  const frozeSomePress = nextPress(response.headers.get(terminalHeaders.frameId), "1");
+  await terminal.post(frozeSomePress);
+  assertMatchesGolden("home-rice-frozen", await frameOf(await terminal.post(frozeSomePress)));
   assert.deepEqual(
     terminal.store.leftovers("2026-12-06").map((leftover) => leftover.frozenOn),
     [undefined, "2026-12-06"],
   );
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["plan set", "froze it"],
+    ["plan set", "froze some"],
   );
 });
 
@@ -1275,16 +1295,19 @@ test("undo after a word marked known answers the step with its gloss again", asy
   );
 });
 
-test("undo reverses froze it, thawed and finished: each answers home as it was before the press", async () => {
+test("undo reverses froze all, froze some, thawed and finished: each answers home as it was before the press", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);
   cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
   const fridgeHome = await terminal.post();
   const fridgeHomeFrame = await frameOf(fridgeHome);
-  const frozen = await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 1);
+  const frozenAll = await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 1);
+  assertMatchesGolden("home-frozen-all", await frameOf(frozenAll));
+  assert.deepEqual(await frameOf(await undo(terminal, frozenAll)), fridgeHomeFrame);
+  const frozen = await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 2);
   assertMatchesGolden("home-frozen", await frameOf(frozen));
   assert.deepEqual(await frameOf(await undo(terminal, frozen)), fridgeHomeFrame);
-  await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 1);
+  await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 2);
   now = new Date("2026-12-14T18:30:00Z");
   const freezerHome = await terminal.post();
   const freezerHomeFrame = await frameOf(freezerHome);
@@ -1303,7 +1326,19 @@ test("undo reverses froze it, thawed and finished: each answers home as it was b
   assertMatchesGolden("home-thawed", await frameOf(await undo(terminal, finished)));
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["plan set", "froze it", "undo", "froze it", "thawed", "undo", "thawed", "finished", "undo"],
+    [
+      "plan set",
+      "froze all",
+      "undo",
+      "froze some",
+      "undo",
+      "froze some",
+      "thawed",
+      "undo",
+      "thawed",
+      "finished",
+      "undo",
+    ],
   );
 });
 

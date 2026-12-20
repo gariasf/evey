@@ -8,13 +8,13 @@ export type Leftover = {
   ended?: { on: string; reason: "aged out" | LeftoverPress };
 };
 
-export const leftoverPresses = ["finished", "froze it", "thawed"] as const;
+export const leftoverPresses = ["finished", "froze all", "froze some", "thawed"] as const;
 export type LeftoverPress = (typeof leftoverPresses)[number];
 
-export const putAwayPresses: LeftoverPress[] = ["froze it"];
+export const putAwayPresses: LeftoverPress[] = ["froze all", "froze some"];
 
 export function pressesOffered({ frozenOn }: Leftover): LeftoverPress[] {
-  return frozenOn === undefined ? ["finished", "froze it"] : ["thawed", "finished"];
+  return frozenOn === undefined ? ["finished", ...putAwayPresses] : ["thawed", "finished"];
 }
 
 function noonOn(day: string, addedDays = 0, addedMonths = 0) {

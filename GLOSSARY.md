@@ -116,7 +116,7 @@ A walk-away step's timer has rung: its done-cue shows above the current step unt
 _Avoid_: alarm, timer screen
 
 **Put away**:
-The terminal's screen after a session's last step: the leftover it made, its eat-by date and "froze it".
+The terminal's screen after a session's last step: the leftover it made, its eat-by date, and its presses, froze all and froze some.
 _Avoid_: session end screen, summary
 
 **Undo**:
@@ -192,7 +192,7 @@ The last day a leftover should be eaten.
 _Avoid_: expiry, use-by
 
 **Leftover detail**:
-The terminal's screen for one leftover: its dates and its presses, finished and froze it, or thawed and finished.
+The terminal's screen for one leftover: its dates and its presses: finished, froze all and froze some, or thawed and finished.
 
 **Can cook now**:
 A recipe whose ingredients are all in the pantry.
