@@ -9,11 +9,14 @@ export function scaledQuantity(
 ): string | undefined {
   if (quantity === undefined) return undefined;
   if (fixed || multiplier === 1) return String(quantity);
-  const scaled = quantity * multiplier;
+  return roundedQuantity(quantity * multiplier, unit);
+}
+
+export function roundedQuantity(quantity: number, unit: string | undefined): string {
   if (metricUnits.has(unit ?? "")) {
-    return String(scaled > 50 ? Math.round(scaled / 5) * 5 : Math.round(scaled));
+    return String(quantity > 50 ? Math.round(quantity / 5) * 5 : Math.round(quantity));
   }
-  const quarters = Math.max(1, Math.round(scaled * 4));
+  const quarters = Math.max(1, Math.round(quantity * 4));
   const whole = Math.floor(quarters / 4);
   const fraction = quarterGlyphs[quarters % 4];
   return `${whole > 0 || fraction === "" ? whole : ""}${fraction}`;
