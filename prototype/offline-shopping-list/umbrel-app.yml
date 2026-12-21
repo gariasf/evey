@@ -1,0 +1,20 @@
+manifestVersion: 1
+id: guillem-evey-offline-list
+name: evey offline list prototype
+tagline: A throwaway shopping list for evey's offline check
+icon: https://cdn.jsdelivr.net/gh/gariasf/umbrel-community-app-store@8c6a77d0d0f98ce8343d9ff7f20d1eb1b7c4766d/guillem-evey/icon.svg
+category: utilities
+version: "1"
+port: 8174
+description: >-
+  A bare shopping list of made-up lines, to check on a phone whether it opens and keeps its ticks offline (gariasf/evey#174). It shares nothing with evey. Uninstall it once the check is done.
+developer: Guillem
+website: https://github.com/gariasf/evey/issues/174
+submitter: Guillem
+submission: https://github.com/gariasf/umbrel-community-app-store
+repo: https://github.com/gariasf/evey/tree/prototype/174-offline-shopping-list
+support: https://github.com/gariasf/evey/issues/174
+gallery: []
+releaseNotes: ""
+dependencies: []
+path: ""
