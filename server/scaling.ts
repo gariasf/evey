@@ -22,6 +22,10 @@ export function roundedQuantity(quantity: number, unit: string | undefined): str
   return `${whole > 0 || fraction === "" ? whole : ""}${fraction}`;
 }
 
+export function quantityWithUnit(quantity: string, unit: string | undefined): string {
+  return unit && unit !== "pc" ? `${quantity} ${unit}` : quantity;
+}
+
 export function roundCount({ roundCapacity }: Pick<Step, "roundCapacity">, multiplier: number) {
   return roundCapacity ? Math.ceil(multiplier / roundCapacity) : 1;
 }

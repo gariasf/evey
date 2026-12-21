@@ -23,7 +23,7 @@ function fixtureStore() {
   return openLiveOrFixtureStore(undefined, fixtureStorePath());
 }
 
-const shown = ({ shelfName, amounts }: ShoppingLine) =>
+const lineText = ({ shelfName, amounts }: ShoppingLine) =>
   amounts ? `${shelfName}: ${amounts}` : shelfName;
 
 function amountsOf(store: Store, ingredientKey: string) {
@@ -36,8 +36,8 @@ function amountsOf(store: Store, ingredientKey: string) {
 function listed(store: Store) {
   return shoppingList(store, saturdayMorning).map(({ shop, toBuy, onHand }) => ({
     shop: shop.name,
-    toBuy: toBuy.map(shown),
-    onHand: onHand.map(shown),
+    toBuy: toBuy.map(lineText),
+    onHand: onHand.map(lineText),
   }));
 }
 
@@ -112,14 +112,14 @@ test("a fixed line counts once per recipe, whatever the multiplier", () => {
 test("a unit with a bought-grams factor is summed in grams", () => {
   const store = fixtureStore();
   store.planRecipe("fixture-plain-rice", saturdayMorning, 3);
-  assert.deepEqual(amountsOf(store, "rice"), ["745 g"], "900 ml raw at 0.83 g each is 747 g");
+  assert.deepEqual(amountsOf(store, "rice"), ["745 g"], "747 g to the nearest 5");
   store.close();
 });
 
 test("an ingredient whose lines give no quantity is listed with no amount", () => {
   const store = fixtureStore();
   store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 2);
-  assert.deepEqual(amountsOf(store, "salt"), [""]);
+  assert.deepEqual(amountsOf(store, "salt"), [undefined]);
   store.close();
 });
 
@@ -142,7 +142,26 @@ test("a flagged-out staple is to buy, with an amount only when a planned recipe 
   store.takeOut("soy-sauce");
   assert.deepEqual(listed(store), [{ shop: "asian-grocer", toBuy: ["Soy sauce"], onHand: [] }]);
   store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 1);
-  assert.deepEqual(amountsOf(store, "soy-sauce"), ["2 tbsp"]);
+  assert.deepEqual(listed(store).at(-1), {
+    shop: "asian-grocer",
+    toBuy: ["Rice seasoning: 2 tbsp", "Soy sauce: 2 tbsp"],
+    onHand: [],
+  });
+  store.close();
+});
+
+test("a quantity with no unit is summed with the ingredient's pieces", () => {
+  const store = fixtureStore();
+  const pancake = store.recipe("fixture-chicken-cabbage-pancake") ?? assert.fail("no pancake");
+  const withUnitlessEggs = structuredClone(pancake);
+  withUnitlessEggs.id = "fixture-pancake-with-unitless-eggs";
+  for (const line of withUnitlessEggs.source.ingredients) {
+    if (line.ingredientKey === "egg") line.unit = undefined;
+  }
+  assert.deepEqual(store.importRecipe(withUnitlessEggs), []);
+  store.planRecipe(pancake.id, saturdayMorning, 1);
+  store.planRecipe(withUnitlessEggs.id, saturdayMorning, 1);
+  assert.deepEqual(amountsOf(store, "egg"), ["4"]);
   store.close();
 });
 

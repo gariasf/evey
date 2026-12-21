@@ -2,11 +2,14 @@
 // pantry.ts holds the on-hand rules and scaling.ts the rounding.
 import { dayOf } from "./leftovers.ts";
 import type { Ingredient } from "./recipe.ts";
-import { roundedQuantity } from "./scaling.ts";
+import { quantityWithUnit, roundedQuantity } from "./scaling.ts";
 import type { Shop, Store } from "./store.ts";
 
-// amounts is "" when no planned line gives the ingredient a quantity.
-export type ShoppingLine = { ingredient: Ingredient; shelfName: string; amounts: string };
+export type ShoppingLine = {
+  ingredient: Ingredient;
+  shelfName: string;
+  amounts: string | undefined;
+};
 export type ShopLines = { shop: Shop; toBuy: ShoppingLine[]; onHand: ShoppingLine[] };
 
 export function shoppingList(store: Store, now: Date): ShopLines[] {
@@ -20,7 +23,7 @@ export function shoppingList(store: Store, now: Date): ShopLines[] {
       const totalsByUnit = totalsByUnitByKey.get(line.ingredientKey) ?? new Map<string, number>();
       totalsByUnitByKey.set(line.ingredientKey, totalsByUnit);
       if (line.quantity === undefined) continue;
-      const lineUnit = line.unit ?? "";
+      const lineUnit = line.unit ?? "pc";
       const boughtGrams = store.ingredient(line.ingredientKey)?.units?.[lineUnit]?.boughtGrams;
       const unit = boughtGrams === undefined ? lineUnit : "g";
       const quantity = line.quantity * (line.fixed ? 1 : multiplier) * (boughtGrams ?? 1);
@@ -36,14 +39,11 @@ export function shoppingList(store: Store, now: Date): ShopLines[] {
     const shopLines = shopLinesById.get(ingredient?.owner?.shop ?? "");
     if (ingredient === undefined || shopLines === undefined) continue;
     const amounts = [...totalsByUnit]
-      .map(([unit, total]) => {
-        const quantity = roundedQuantity(total, unit);
-        return unit && unit !== "pc" ? `${quantity} ${unit}` : quantity;
-      })
+      .map(([unit, total]) => quantityWithUnit(roundedQuantity(total, unit), unit))
       .join(" + ");
     const shelfName = ingredient.owner?.shelfName ?? ingredient.name;
     const lines = store.onHand(key, today) ? shopLines.onHand : shopLines.toBuy;
-    lines.push({ ingredient, shelfName, amounts });
+    lines.push({ ingredient, shelfName, amounts: amounts || undefined });
   }
   return [...shopLinesById.values()]
     .filter(({ toBuy, onHand }) => toBuy.length + onHand.length > 0)

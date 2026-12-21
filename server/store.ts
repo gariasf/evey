@@ -139,21 +139,20 @@ export function openStore(path: string) {
   addColumnIfMissing("leftovers", "frozen_on", "TEXT");
   addColumnIfMissing("leftovers", "dish", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
-  database.exec(`
-    UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop')
-    WHERE json_extract(ingredient, '$.owner.shop') = '-';
-    INSERT INTO shops (id, name, position)
-    SELECT shop, shop, (SELECT coalesce(max(position), 0) FROM shops) + row_number() OVER (ORDER BY shop)
-    FROM (SELECT DISTINCT json_extract(ingredient, '$.owner.shop') AS shop FROM ingredients)
-    WHERE shop <> '' AND shop NOT IN (SELECT id FROM shops);
-  `);
+  database.exec(
+    "UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop') WHERE json_extract(ingredient, '$.owner.shop') = '-'",
+  );
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
   const selectIngredient = database.prepare("SELECT ingredient FROM ingredients WHERE key = ?");
-  const insertShopIfMissing = database.prepare(
-    "INSERT OR IGNORE INTO shops (id, name, position) VALUES (?1, ?1, (SELECT coalesce(max(position), 0) + 1 FROM shops))",
+  const addMissingShops = database.prepare(
+    `INSERT INTO shops (id, name, position)
+    SELECT shop, shop, (SELECT coalesce(max(position), 0) FROM shops) + row_number() OVER (ORDER BY shop)
+    FROM (SELECT DISTINCT json_extract(ingredient, '$.owner.shop') AS shop FROM ingredients)
+    WHERE shop <> '' AND shop NOT IN (SELECT id FROM shops)`,
   );
+  addMissingShops.run();
   const selectShops = database.prepare("SELECT id, name FROM shops ORDER BY position, id");
   const insertRecipe = database.prepare(
     "INSERT OR REPLACE INTO recipes (id, document) VALUES (?, ?)",
@@ -411,7 +410,7 @@ export function openStore(path: string) {
     putIngredient(ingredient: Ingredient) {
       inTransaction(() => {
         insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
-        if (ingredient.owner?.shop) insertShopIfMissing.run(ingredient.owner.shop);
+        addMissingShops.run();
       });
     },
     ingredient,
