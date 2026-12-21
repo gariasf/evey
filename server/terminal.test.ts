@@ -465,7 +465,12 @@ test("a wake keeps session start on screen, and put away gives way to home", asy
 
 test("home lists the leftovers soonest eat-by first under the plan, and +N more past what fits", async () => {
   const terminal = freshTerminal();
-  const recipeIds = terminal.store.recipes().map((recipe) => recipe.id);
+  const recipeIds = [
+    "fixture-chicken-cabbage-pancake",
+    "fixture-chicken-vegetable-curry",
+    "fixture-ginger-pork-bowl",
+    "fixture-plain-rice",
+  ];
   for (let count = 0; count < 12; count++) {
     const recipeId = recipeIds[count % recipeIds.length];
     assert.equal(terminal.store.planRecipe(recipeId, fixedNow), true);
@@ -505,19 +510,18 @@ const planOnPhone = async (terminal: ReturnType<typeof freshTerminal>) =>
     ),
   ].map(([, name, multiplier]) => `${name} ×${multiplier}`);
 
-test("with three recipes planned, home shows the first and Next opens its session start; its last Next makes its leftover and removes that recipe only, and home then shows the next one", async () => {
+test("with three recipes planned, Next with nothing highlighted opens the first's session start; its last Next makes its leftover and removes that recipe only, and home then lists the two left", async () => {
   const terminal = freshTerminal();
   const curryId = "fixture-chicken-vegetable-curry";
   assert.equal(terminal.store.planRecipe(curryId, fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
-  assertMatchesGolden(`home-${curryId}`, await frameOf(await terminal.post()));
   const { sessionStart, putAway } = await walkToPutAway(terminal, 6);
   assertMatchesGolden(`session-start-${curryId}`, await frameOf(sessionStart));
   assertMatchesGolden(`put-away-${curryId}`, await frameOf(putAway));
   assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1", "Ginger pork rice bowl ×2"]);
   const nextHome = await terminal.post();
-  assertMatchesGolden("home-fixture-plain-rice-leftover", await frameOf(nextHome.clone()));
+  assertMatchesGolden("home-two-planned", await frameOf(nextHome.clone()));
   const nextSessionStart = await terminal.post(
     nextPress(nextHome.headers.get(terminalHeaders.frameId)),
   );
@@ -582,7 +586,6 @@ test("a recipe removed after home showed it first: one Next naming that home ope
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   const home = await terminal.post();
-  assertMatchesGolden("home-fixture-plain-rice", await frameOf(home));
   terminal.store.removeFromPlan("fixture-plain-rice", fixedNow);
   const response = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
   assertMatchesGolden("session-start-fixture-ginger-pork-bowl", await frameOf(response));
@@ -931,7 +934,7 @@ test("Next with nothing picked on a leftover's detail goes home with a plan set,
   cookedOnSunday(terminal, "fixture-plain-rice");
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   const home = await terminal.post();
-  const detail = await pressStop(terminal, home, 0);
+  const detail = await pressStop(terminal, home, 1);
   const response = await terminal.post(nextPress(detail.headers.get(terminalHeaders.frameId)));
   assert.deepEqual(await frameOf(response), await frameOf(home));
 });
@@ -985,6 +988,65 @@ test("a stop past the frame's last, or a leftover ended meanwhile, changes nothi
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned", "finished"],
   );
+});
+
+test("home's Move stops are each planned recipe in the order planned, then each leftover; Next on the second recipe's stop opens its session start, and Next there starts its session at its multiplier", async () => {
+  const terminal = freshTerminal();
+  cookedOnSunday(terminal, "fixture-plain-rice");
+  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
+  assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow, 2), true);
+  const home = await terminal.post();
+  assert.equal(home.headers.get(terminalHeaders.moveStops)?.split(" ").length, 3);
+  const sessionStart = await pressStop(terminal, home, 1);
+  assertMatchesGolden(
+    "session-start-fixture-chicken-vegetable-curry-x2",
+    await frameOf(sessionStart.clone()),
+  );
+  const firstStep = await terminal.post(
+    nextPress(sessionStart.headers.get(terminalHeaders.frameId)),
+  );
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-x2-1", await frameOf(firstStep));
+});
+
+test("Next on the stop of a recipe that left the plan after home was drawn starts nothing and answers home as it now is", async () => {
+  const terminal = freshTerminal();
+  assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
+  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
+  const home = await terminal.post();
+  terminal.store.removeFromPlan("fixture-ginger-pork-bowl", fixedNow);
+  const response = await pressStop(terminal, home, 1);
+  assertMatchesGolden("home-fixture-plain-rice", await frameOf(response));
+  assert.equal(terminal.store.session(fixedNow), undefined);
+});
+
+test("a leftover's detail opens from its stop, after the planned recipes' stops", async () => {
+  const terminal = freshTerminal();
+  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
+  assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
+  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
+  const detail = await pressStop(terminal, await terminal.post(), 2);
+  assertMatchesGolden("leftover-detail-fridge", await frameOf(detail));
+});
+
+test("home lists four planned recipes as the first large and three rows, and six as the same four and +2 more, with the leftovers in the room left", async () => {
+  const terminal = freshTerminal();
+  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
+  cookedOnSunday(terminal, "fixture-plain-rice");
+  cookedOnSunday(terminal, "fixture-chicken-cabbage-pancake");
+  const plan = (recipeId: string, multiplier = 1) =>
+    assert.equal(terminal.store.planRecipe(recipeId, fixedNow, multiplier), true);
+  plan("fixture-ginger-pork-bowl");
+  plan("fixture-chicken-cabbage-pancake", 2);
+  plan("fixture-plain-rice");
+  plan("fixture-chicken-vegetable-curry", 3);
+  const fourPlanned = await terminal.post();
+  assert.equal(fourPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 7);
+  assertMatchesGolden("home-four-planned", await frameOf(fourPlanned));
+  plan("fixture-miso-soup");
+  plan("fixture-cucumber-pickle", 2);
+  const sixPlanned = await terminal.post();
+  assert.equal(sixPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 7);
+  assertMatchesGolden("home-six-planned", await frameOf(sixPlanned));
 });
 
 test("leftovers added by hand on the phone, from a recipe and as free text, show on home", async () => {

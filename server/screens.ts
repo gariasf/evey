@@ -51,12 +51,23 @@ function hideOverflowingRows(boxSelector: string, rowSelector: string, moreSelec
 </script>`);
 }
 
+export const mostPlannedOnHome = 4;
+
+function multiplierBadge(multiplier: number) {
+  return multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
+}
+
 export async function home(
-  plan: PlanEntry | undefined,
+  [firstPlanned, ...laterPlanned]: PlanEntry[],
+  plannedHiddenCount: number,
   leftovers: Leftover[],
   today: string,
   batteryLow: boolean,
 ): Promise<string> {
+  const plannedRows = laterPlanned.map(
+    ({ recipe, multiplier }) =>
+      html`<li data-stop><b>${recipe.source.name.romaji}</b>${multiplierBadge(multiplier)} · ${recipe.source.name.english}</li>`,
+  );
   const rows = leftovers.map(
     (leftover) =>
       html`<li class="leftover" data-stop><b>${leftover.dish}</b> · ${homeLine(leftover, today)}</li>`,
@@ -74,6 +85,7 @@ body { display: flex; flex-direction: column; }
 h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
 .english { font-size: 24px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan ul { margin-top: 3px; }
 .leftovers { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; }
 ul { list-style: none; font-size: 24px; line-height: 1.4; }
 li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -84,17 +96,20 @@ li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 <body>
 <div class="plan">
 ${
-  plan
+  firstPlanned
     ? html`<div class="label">Planned</div>
-<h1>${plan.recipe.source.name.romaji}${plan.multiplier > 1 && html` <span class="multiplier">×${plan.multiplier}</span>`}</h1>
-<div class="english">${plan.recipe.source.name.english}</div>`
+<div data-stop>
+<h1>${firstPlanned.recipe.source.name.romaji}${multiplierBadge(firstPlanned.multiplier)}</h1>
+<div class="english">${firstPlanned.recipe.source.name.english}</div>
+</div>
+${plannedRows.length > 0 && html`<ul>${plannedRows}${plannedHiddenCount > 0 && html`<li>+${plannedHiddenCount} more</li>`}</ul>`}`
     : html`<h1>Plan on the phone</h1>`
 }
 </div>
 <div class="leftovers">
 ${rows.length > 0 && html`<div class="label">Leftovers</div><ul>${rows}<li class="more" hidden></li></ul>`}
 </div>
-${(plan || batteryLow) && html`<div class="foot"><span>${batteryLow && html`<b class="battery">Low battery: charge me</b>`}</span>${plan && html`<b>Next: start</b>`}</div>`}
+${(firstPlanned || batteryLow) && html`<div class="foot"><span>${batteryLow && html`<b class="battery">Low battery: charge me</b>`}</span>${firstPlanned && html`<b>Next: start</b>`}</div>`}
 ${rows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
 </body>
 </html>
@@ -332,7 +347,6 @@ export async function sessionStart(
   const listItems = ingredients.map(
     (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier)}</li>`,
   );
-  const multiplierBadge = multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
   const credit = html`${reference.author} · ${reference.series}, day ${reference.day}`;
   const foot = html`<div class="foot"><span>${getOutLine(recipe)}</span><b>Next: start</b></div>`;
   return String(
@@ -363,13 +377,13 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </head>
 <body>
 <div class="start grid-start">
-<div class="head"><span><b>${name.romaji}</b>${multiplierBadge} · ${name.english}</span><span class="credit">${credit}</span></div>
+<div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)} · ${name.english}</span><span class="credit">${credit}</span></div>
 <div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier })}</div>
 ${foot}
 </div>
 <div class="start list-start">
 <div class="dish">
-<h1>${name.romaji}${multiplierBadge}</h1>
+<h1>${name.romaji}${multiplierBadge(multiplier)}</h1>
 <div class="english">${name.english}</div>
 <div class="credit">${credit}</div>
 </div>

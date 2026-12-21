@@ -6,6 +6,7 @@
   { "key": "chicken-stock", "name": "chicken stock granules", "owner": { "shelfName": "Stock granules", "shop": "supermarket", "staple": true } },
   { "key": "chicken-thigh", "name": "chicken thigh", "owner": { "shelfName": "Thigh fillets", "shop": "market", "staple": false } },
   { "key": "cooked-rice", "name": "cooked rice" },
+  { "key": "cucumber", "name": "cucumber", "owner": { "shelfName": "Mini cucumbers", "shop": "market", "staple": false } },
   { "key": "curry-roux", "name": "curry roux", "owner": { "shelfName": "Curry blocks", "shop": "asian-grocer", "staple": true } },
   { "key": "dark-chocolate", "name": "dark chocolate, 70% cocoa", "owner": { "shelfName": "Cooking chocolate", "shop": "supermarket", "staple": true } },
   { "key": "egg", "name": "egg", "owner": { "shelfName": "Eggs, free range", "shop": "supermarket", "staple": false } },
@@ -20,6 +21,7 @@
   { "key": "kombu", "name": "kombu", "owner": { "shelfName": "Dried kelp", "shop": "asian-grocer", "staple": true } },
   { "key": "mayonnaise", "name": "mayonnaise", "owner": { "shelfName": "Squeeze mayo", "shop": "asian-grocer", "staple": true } },
   { "key": "mirin", "name": "mirin", "owner": { "shelfName": "Rice seasoning", "shop": "asian-grocer", "staple": true } },
+  { "key": "miso", "name": "miso", "owner": { "shelfName": "White miso", "shop": "asian-grocer", "staple": true } },
   { "key": "mushroom", "name": "chestnut mushrooms", "owner": { "shelfName": "Chestnut mushrooms", "shop": "market", "staple": false } },
   { "key": "neutral-oil", "name": "neutral oil", "owner": { "shelfName": "Sunflower oil", "shop": "supermarket", "staple": true } },
   { "key": "okonomi-sauce", "name": "okonomi sauce", "owner": { "shelfName": "Pancake sauce", "shop": "asian-grocer", "staple": true } },
@@ -29,6 +31,7 @@
   { "key": "rice", "name": "short-grain rice", "units": { "mlraw": { "label": "ml raw", "boughtGrams": 0.83 } }, "owner": { "shelfName": "Sushi rice", "shop": "asian-grocer", "staple": true } },
   { "key": "salt", "name": "salt", "owner": { "shelfName": "Fine sea salt", "shop": "supermarket", "staple": true } },
   { "key": "soy-sauce", "name": "soy sauce", "owner": { "shelfName": "Soy sauce", "shop": "asian-grocer", "staple": true } },
+  { "key": "tofu", "name": "firm tofu", "owner": { "shelfName": "Firm tofu", "shop": "asian-grocer", "staple": false } },
   { "key": "water", "name": "water" },
   { "key": "worcestershire-sauce", "name": "Worcestershire sauce", "owner": { "shelfName": "Worcestershire sauce", "shop": "supermarket", "staple": true } }
 ]

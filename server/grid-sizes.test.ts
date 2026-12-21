@@ -28,12 +28,14 @@ test("the grid sizes report prints each recipe's id and session start grid size,
   assert.deepEqual(Object.keys(sizePxById).sort(), [
     "fixture-chicken-cabbage-pancake",
     "fixture-chicken-vegetable-curry",
+    "fixture-cucumber-pickle",
     "fixture-ginger-pork-bowl",
+    "fixture-miso-soup",
     "fixture-plain-rice",
   ]);
   assert.ok(sizePxById["fixture-chicken-vegetable-curry"] < 15, "the curry opens on its list");
   assert.ok(sizePxById["fixture-plain-rice"] >= 15, "the rice opens on its grid");
-  assert.equal(count, "×1: 3 of 4 fit at 3.1 mm (15 px) or larger; of the 1 on the list, 0 clip");
+  assert.equal(count, "×1: 5 of 6 fit at 3.1 mm (15 px) or larger; of the 1 on the list, 0 clip");
 });
 
 function pancakeGridPx(report: string) {

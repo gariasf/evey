@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "id": "fixture-cucumber-pickle",
+  "source": {
+    "name": { "romaji": "Kyūri no asazuke", "english": "Quick cucumber pickle" },
+    "reference": {
+      "author": "Fixture Cook",
+      "series": "Fixture Kitchen",
+      "day": 6,
+      "video": "https://example.com/fixture-kitchen/6"
+    },
+    "ingredients": [
+      { "id": "cucumber", "ingredientKey": "cucumber", "quantity": 2, "unit": "pc" },
+      { "id": "salt", "ingredientKey": "salt", "quantity": 1, "unit": "tsp" }
+    ],
+    "steps": [
+      { "id": "rub", "text": "Slice the cucumber thinly and rub it with the salt", "inputs": ["cucumber", "salt"] },
+      { "id": "press", "text": "Squeeze out the water and chill", "inputs": ["rub"], "timer": { "minutes": 10 } }
+    ],
+    "displayOrder": ["rub", "press"]
+  },
+  "additions": {
+    "category": "side",
+    "batchRating": "batch OK",
+    "keepTime": { "days": 2 },
+    "handsOnMinutes": 5
+  }
+}
