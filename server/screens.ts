@@ -68,7 +68,7 @@ export async function home(
     ({ recipe, multiplier }) =>
       html`<li data-stop><b>${recipe.source.name.romaji}</b>${multiplierBadge(multiplier)} · ${recipe.source.name.english}</li>`,
   );
-  const rows = leftovers.map(
+  const leftoverRows = leftovers.map(
     (leftover) =>
       html`<li class="leftover" data-stop><b>${leftover.dish}</b> · ${homeLine(leftover, today)}</li>`,
   );
@@ -107,10 +107,10 @@ ${plannedRows.length > 0 && html`<ul>${plannedRows}${plannedHiddenCount > 0 && h
 }
 </div>
 <div class="leftovers">
-${rows.length > 0 && html`<div class="label">Leftovers</div><ul>${rows}<li class="more" hidden></li></ul>`}
+${leftoverRows.length > 0 && html`<div class="label">Leftovers</div><ul>${leftoverRows}<li class="more" hidden></li></ul>`}
 </div>
 ${(firstPlanned || batteryLow) && html`<div class="foot"><span>${batteryLow && html`<b class="battery">Low battery: charge me</b>`}</span>${firstPlanned && html`<b>Next: start</b>`}</div>`}
-${rows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
+${leftoverRows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
 </body>
 </html>
 `,

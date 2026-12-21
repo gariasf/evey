@@ -990,13 +990,20 @@ test("a stop past the frame's last, or a leftover ended meanwhile, changes nothi
   );
 });
 
-test("home's Move stops are each planned recipe in the order planned, then each leftover; Next on the second recipe's stop opens its session start, and Next there starts its session at its multiplier", async () => {
+test("home's Move stops are each planned recipe in the order planned, then each leftover; Next on a recipe's stop opens that recipe's session start, and Next there starts its session at its multiplier", async () => {
   const terminal = freshTerminal();
   cookedOnSunday(terminal, "fixture-plain-rice");
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow, 2), true);
   const home = await terminal.post();
-  assert.equal(home.headers.get(terminalHeaders.moveStops)?.split(" ").length, 3);
+  assert.equal(
+    home.headers.get(terminalHeaders.moveStops),
+    "24,46,752,76 24,125,752,34 24,215,752,33",
+  );
+  assertMatchesGolden(
+    "session-start-fixture-ginger-pork-bowl",
+    await frameOf(await pressStop(terminal, home, 0)),
+  );
   const sessionStart = await pressStop(terminal, home, 1);
   assertMatchesGolden(
     "session-start-fixture-chicken-vegetable-curry-x2",

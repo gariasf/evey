@@ -51,14 +51,14 @@ export function pressNext(
   const shown = store.shownByFrame(frameId);
   if (shown === undefined) return;
   if (stop !== undefined) {
-    const recipeStops = shown.plannedRecipeIds ?? [];
-    if (stop < recipeStops.length) {
+    const plannedRecipeIds = shown.plannedRecipeIds ?? [];
+    if (stop < plannedRecipeIds.length) {
       const session = store.session(at);
-      const pickedEntry = planEntryFor(store.plan(at), recipeStops[stop]);
+      const pickedEntry = planEntryFor(store.plan(at), plannedRecipeIds[stop]);
       if (session !== undefined || pickedEntry === undefined) return;
       return { screen: "session start", recipeId: pickedEntry.recipe.id };
     }
-    const openedId = shown.leftoverIds?.[stop - recipeStops.length];
+    const openedId = shown.leftoverIds?.[stop - plannedRecipeIds.length];
     const opened = openedId === undefined ? undefined : store.openLeftover(openedId, dayOf(at));
     if (opened) return { screen: "leftover detail", leftover: opened };
     const press = shown.leftoverPresses?.[stop];
