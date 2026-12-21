@@ -11,6 +11,7 @@ import {
   type LeftoverPress,
   pressesOffered,
 } from "./leftovers.ts";
+import { freshIngredientKeys, isFlaggedOut, isOnHand, type PutOn } from "./pantry.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
@@ -52,6 +53,7 @@ type SessionEndTrailEntry = {
   leftoverId: number;
   plannedAt?: string | null;
   firstPlannedAt?: string | null;
+  usedUp?: { ingredientKey: string; putOn: string | null }[];
 } & SessionProgress;
 type SessionProgress = {
   recipeId: string;
@@ -113,7 +115,8 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
-    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2), ('plan age days', 7);
+    CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
+    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2), ('plan age days', 7), ('fresh shelf life days', 5);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
     const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
@@ -248,6 +251,25 @@ export function openStore(path: string) {
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
   );
 
+  const selectPutOn = database.prepare("SELECT put_on FROM pantry WHERE ingredient_key = ?");
+  const replacePantryRow = database.prepare(
+    "INSERT OR REPLACE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
+  );
+  const deletePantryRow = database.prepare(
+    "DELETE FROM pantry WHERE ingredient_key = ? RETURNING put_on",
+  );
+  const putBackPantryRow = database.prepare(
+    "INSERT OR IGNORE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
+  );
+  const selectPantry = database.prepare(
+    "SELECT ingredient_key, put_on FROM pantry ORDER BY ingredient_key",
+  );
+
+  function ingredient(key: string): Ingredient | undefined {
+    const row = selectIngredient.get(key);
+    return row && JSON.parse(row.ingredient as string);
+  }
+
   function defaultValue(name: string): number {
     return Number(selectDefault.get(name)?.value);
   }
@@ -317,6 +339,10 @@ export function openStore(path: string) {
         cookedOn,
         addDays(cookedOn, keepDays(document)),
       );
+      const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
+        const pantryRow = deletePantryRow.get(ingredientKey);
+        return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
+      });
       pushTrail({
         undoes: "session end",
         recipeId: document.id,
@@ -327,6 +353,7 @@ export function openStore(path: string) {
         leftoverId: leftover.id,
         plannedAt: planEntry?.planned_at as string | null | undefined,
         firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
+        usedUp,
       });
       return leftover;
     });
@@ -370,9 +397,27 @@ export function openStore(path: string) {
     putIngredient(ingredient: Ingredient) {
       insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
     },
-    ingredient(key: string): Ingredient | undefined {
-      const row = selectIngredient.get(key);
-      return row && JSON.parse(row.ingredient as string);
+    ingredient,
+    onHand(ingredientKey: string, today: string): boolean {
+      return isOnHand(
+        ingredient(ingredientKey),
+        selectPutOn.get(ingredientKey)?.put_on as PutOn,
+        today,
+        defaultValue("fresh shelf life days"),
+      );
+    },
+    putOnHand(ingredientKey: string, day: string) {
+      replacePantryRow.run(ingredientKey, day);
+    },
+    takeOut(ingredientKey: string) {
+      replacePantryRow.run(ingredientKey, null);
+    },
+    flaggedOut(): string[] {
+      return selectPantry
+        .all()
+        .map((row) => ({ key: row.ingredient_key as string, putOn: row.put_on as PutOn }))
+        .filter(({ key, putOn }) => isFlaggedOut(ingredient(key), putOn))
+        .map(({ key }) => key);
     },
     importRecipe(document: RecipeDocument): Rule[] {
       const broken = brokenRules(document, (key) => selectIngredient.get(key) !== undefined);
@@ -606,9 +651,13 @@ export function openStore(path: string) {
       leftoverId,
       plannedAt,
       firstPlannedAt,
+      usedUp,
     }: SessionEndTrailEntry) {
       deleteOpenLeftover.run(leftoverId);
       putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
+      for (const { ingredientKey, putOn } of usedUp ?? []) {
+        putBackPantryRow.run(ingredientKey, putOn);
+      }
     },
     mintToken(): string {
       const token = randomBytes(32).toString("base64url");
