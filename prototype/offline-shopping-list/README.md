@@ -10,7 +10,7 @@ On the Umbrel, as its own app, so umbrelOS puts the same HTTPS in front of it as
 cp -R prototype/offline-shopping-list/. <the app store's checkout>/guillem-evey-offline-list/
 ```
 
-Commit and push the store, then install "evey offline list prototype" from the Umbrel's App Store, under Community App Stores. The list is at `https://umbrel.local:8174/`, and the log at `/log`. Uninstall the app and delete its folder from the store when the check is done.
+Commit and push the store, then install "evey offline list prototype" from the Umbrel's App Store, under Community App Stores. The list is at port 8174 of the Umbrel's `.local` name, over `https://`, and the log at `/log`. Uninstall the app and delete its folder from the store when the check is done.
 
 On a Mac, for a browser that treats `127.0.0.1` as a secure context:
 
@@ -30,7 +30,7 @@ npm ci && node prototype/offline-shopping-list/app/serve.ts
 
 Run once per option, in Safari outside Private Browsing. Option A installs nothing and taps through Safari's certificate warning. Option B first trusts the Umbrel's certificate authority on the iPhone, from the Umbrel's Settings, HTTPS access.
 
-1. On the home Wi-Fi, open `https://umbrel.local:8174/`. The line under the list reads "secure context" and, after one reload, "worker in control".
+1. On the home Wi-Fi, open port 8174 of the Umbrel's `.local` name, over `https://`. The line under the list reads "secure context" and, after one reload, "worker in control".
 2. Turn on airplane mode, with Wi-Fi off too. Close Safari and open the list again: at once, after an hour with the phone locked, and the next morning.
 3. Tick five lines. Close Safari and open the list again: the five are ticked and "5 ticks waiting" shows.
 4. Turn airplane mode off at home and open Another page: "0 ticks waiting" shows, and `/log` holds five `tick` lines whose `at=` is the time each was tapped.
