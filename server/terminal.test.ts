@@ -1543,24 +1543,26 @@ test("undo after the session aged out changes nothing and logs no input", async 
 const porkBowlId = "fixture-ginger-pork-bowl";
 const pantryKeys = ["pork-shoulder", "ginger", "cabbage", "soy-sauce"];
 
-function stockedForPorkBowl(terminal: ReturnType<typeof freshTerminal>) {
+function putPantryKeysOnHand(terminal: ReturnType<typeof freshTerminal>) {
   terminal.store.putOnHand("pork-shoulder", "2026-12-05");
   terminal.store.putOnHand("ginger", "2026-12-03");
   terminal.store.putOnHand("cabbage", "2026-12-05");
   terminal.store.putOnHand("soy-sauce", "2026-12-05");
-  return (today = "2026-12-06") => pantryKeys.filter((key) => terminal.store.onHand(key, today));
 }
+
+const onHandOn = (terminal: ReturnType<typeof freshTerminal>, today = "2026-12-06") =>
+  pantryKeys.filter((key) => terminal.store.onHand(key, today));
 
 test("the last Next takes out the fresh ingredients its recipe used and leaves its staples and other fresh food; a long Move on put away puts them back with the days they had", async () => {
   const terminal = freshTerminal();
-  const onHand = stockedForPorkBowl(terminal);
+  putPantryKeysOnHand(terminal);
   assert.equal(terminal.store.planRecipe(porkBowlId, fixedNow), true);
   const { putAway } = await walkToPutAway(terminal, 4);
-  assert.deepEqual(onHand(), ["cabbage", "soy-sauce"]);
+  assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"]);
   await undo(terminal, putAway);
-  assert.deepEqual(onHand("2026-12-08"), pantryKeys);
+  assert.deepEqual(onHandOn(terminal, "2026-12-08"), pantryKeys);
   assert.deepEqual(
-    onHand("2026-12-09"),
+    onHandOn(terminal, "2026-12-09"),
     ["pork-shoulder", "cabbage", "soy-sauce"],
     "ginger was put on hand on the 3rd",
   );
@@ -1568,7 +1570,7 @@ test("the last Next takes out the fresh ingredients its recipe used and leaves i
 
 test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed with a step done takes out the fresh ingredients its recipe used and leaves its staples", async () => {
   let now = fixedNow;
-  const endings: [string, (terminal: ReturnType<typeof freshTerminal>) => unknown][] = [
+  const ways: [string, (terminal: ReturnType<typeof freshTerminal>) => unknown][] = [
     [
       "aged out",
       (terminal) => {
@@ -1582,13 +1584,13 @@ test("a session that ages out after 12 h, is ended from the phone, or has its re
       (terminal) => terminal.postFromPhone("/plan/remove", { recipe: porkBowlId }),
     ],
   ];
-  for (const [ending, end] of endings) {
+  for (const [way, endSession] of ways) {
     now = fixedNow;
     const terminal = freshTerminal(() => now);
-    const onHand = stockedForPorkBowl(terminal);
+    putPantryKeysOnHand(terminal);
     await openStep(terminal, porkBowlId, 2);
-    assert.deepEqual(onHand(), pantryKeys, ending);
-    await end(terminal);
-    assert.deepEqual(onHand(), ["cabbage", "soy-sauce"], ending);
+    assert.deepEqual(onHandOn(terminal), pantryKeys, way);
+    await endSession(terminal);
+    assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"], way);
   }
 });

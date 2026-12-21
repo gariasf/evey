@@ -11,7 +11,7 @@ import {
   type LeftoverPress,
   pressesOffered,
 } from "./leftovers.ts";
-import { isOnHand, usedUpBy } from "./pantry.ts";
+import { freshIngredientKeys, isFlaggedOut, isOnHand, type PutOn } from "./pantry.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
@@ -251,7 +251,6 @@ export function openStore(path: string) {
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
   );
 
-  // A pantry row's put_on is the day its ingredient was put on hand; NULL is a staple flagged out.
   const selectPutOn = database.prepare("SELECT put_on FROM pantry WHERE ingredient_key = ?");
   const replacePantryRow = database.prepare(
     "INSERT OR REPLACE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
@@ -262,8 +261,8 @@ export function openStore(path: string) {
   const putBackPantryRow = database.prepare(
     "INSERT OR IGNORE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
   );
-  const selectFlaggedOut = database.prepare(
-    "SELECT ingredient_key FROM pantry WHERE put_on IS NULL ORDER BY ingredient_key",
+  const selectPantry = database.prepare(
+    "SELECT ingredient_key, put_on FROM pantry ORDER BY ingredient_key",
   );
 
   function ingredient(key: string): Ingredient | undefined {
@@ -340,9 +339,9 @@ export function openStore(path: string) {
         cookedOn,
         addDays(cookedOn, keepDays(document)),
       );
-      const usedUp = usedUpBy(document, ingredient).flatMap((ingredientKey) => {
-        const row = deletePantryRow.get(ingredientKey);
-        return row ? [{ ingredientKey, putOn: row.put_on as string | null }] : [];
+      const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
+        const pantryRow = deletePantryRow.get(ingredientKey);
+        return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
       });
       pushTrail({
         undoes: "session end",
@@ -400,10 +399,9 @@ export function openStore(path: string) {
     },
     ingredient,
     onHand(ingredientKey: string, today: string): boolean {
-      const putOn = selectPutOn.get(ingredientKey)?.put_on as string | null | undefined;
       return isOnHand(
         ingredient(ingredientKey),
-        putOn ?? undefined,
+        selectPutOn.get(ingredientKey)?.put_on as PutOn,
         today,
         defaultValue("fresh shelf life days"),
       );
@@ -412,11 +410,14 @@ export function openStore(path: string) {
       replacePantryRow.run(ingredientKey, day);
     },
     takeOut(ingredientKey: string) {
-      if (ingredient(ingredientKey)?.owner?.staple) replacePantryRow.run(ingredientKey, null);
-      else deletePantryRow.run(ingredientKey);
+      replacePantryRow.run(ingredientKey, null);
     },
     flaggedOut(): string[] {
-      return selectFlaggedOut.all().map((row) => row.ingredient_key as string);
+      return selectPantry
+        .all()
+        .map((row) => ({ key: row.ingredient_key as string, putOn: row.put_on as PutOn }))
+        .filter(({ key, putOn }) => isFlaggedOut(ingredient(key), putOn))
+        .map(({ key }) => key);
     },
     importRecipe(document: RecipeDocument): Rule[] {
       const broken = brokenRules(document, (key) => selectIngredient.get(key) !== undefined);

@@ -29,6 +29,7 @@ test("in a new store nothing is on hand except an ingredient with no shop", () =
 test("a fresh ingredient put on hand on a Saturday is on hand through Thursday and gone on Friday", () => {
   const store = fixtureStore();
   store.putOnHand("cabbage", saturday);
+  assert.equal(store.onHand("cabbage", "2026-12-04"), false, "the day before");
   assert.equal(store.onHand("cabbage", saturday), true);
   assert.equal(store.onHand("cabbage", "2026-12-10"), true, "Thursday");
   assert.equal(store.onHand("cabbage", "2026-12-11"), false, "Friday");
@@ -83,6 +84,26 @@ test("a fresh ingredient taken out is not on hand, and nothing is flagged", () =
   store.putOnHand("cabbage", saturday);
   store.takeOut("cabbage");
   assert.equal(store.onHand("cabbage", saturday), false);
+  assert.deepEqual(store.flaggedOut(), []);
+  store.close();
+});
+
+test("a staple with no shop taken out stays on hand, and nothing is flagged", () => {
+  const store = fixtureStore();
+  store.putIngredient({ key: "tap-water", name: "tap water", owner: { staple: true } });
+  store.takeOut("tap-water");
+  assert.equal(store.onHand("tap-water", saturday), true);
+  assert.deepEqual(store.flaggedOut(), []);
+  store.close();
+});
+
+test("a flagged-out staple turned into a fresh ingredient is no longer flagged", () => {
+  const store = fixtureStore();
+  const soySauce = store.ingredient("soy-sauce") ?? assert.fail("no soy sauce");
+  store.takeOut("soy-sauce");
+  assert.deepEqual(store.flaggedOut(), ["soy-sauce"]);
+  store.putIngredient({ ...soySauce, owner: { ...soySauce.owner, staple: false } });
+  assert.equal(store.onHand("soy-sauce", saturday), false);
   assert.deepEqual(store.flaggedOut(), []);
   store.close();
 });

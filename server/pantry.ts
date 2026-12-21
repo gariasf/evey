@@ -1,22 +1,28 @@
-// ADR 0007's on-hand rules, as pure functions of an ingredient, its pantry row and a day.
+// The pantry's on-hand rules, as pure functions of an ingredient, its pantry row and a day.
 // The store keeps the rows; leftovers.ts holds the leftover rules.
 import { addDays } from "./leftovers.ts";
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 
+// The day a pantry row's ingredient was put on hand: null once taken out, undefined with no row.
+export type PutOn = string | null | undefined;
+
 export function isOnHand(
   ingredient: Ingredient | undefined,
-  putOn: string | undefined,
+  putOn: PutOn,
   today: string,
   freshShelfLifeDays: number,
 ): boolean {
   if (!ingredient?.owner?.shop) return true;
-  if (putOn === undefined) return false;
+  if (!putOn || today < putOn) return false;
   if (ingredient.owner.staple) return true;
   return today <= addDays(putOn, ingredient.owner.shelfLifeDays ?? freshShelfLifeDays);
 }
 
-// The keys of the fresh ingredients a recipe's lines name: what its session's end takes out.
-export function usedUpBy(
+export function isFlaggedOut(ingredient: Ingredient | undefined, putOn: PutOn): boolean {
+  return putOn === null && Boolean(ingredient?.owner?.shop && ingredient.owner.staple);
+}
+
+export function freshIngredientKeys(
   recipe: RecipeDocument,
   ingredientOf: (key: string) => Ingredient | undefined,
 ): string[] {

@@ -168,7 +168,7 @@ The ingredients on hand, wherever they are kept, each simply in or out, never co
 _Avoid_: inventory, stock
 
 **Staple**:
-A pantry ingredient assumed to be in stock until it is flagged out. Flagging it out puts it on the shopping list.
+A pantry ingredient that, once put on hand, stays until it is flagged out. Flagging it out puts it on the shopping list.
 _Avoid_: basic, essential
 
 **Fresh ingredient**:

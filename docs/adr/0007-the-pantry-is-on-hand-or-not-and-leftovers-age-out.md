@@ -20,10 +20,12 @@ People stop tracking food mainly because every entry costs effort, and a missed 
 
 - **On hand or not.** No quantities anywhere. Can cook now compares presence, with [ADR 0003](0003-the-backoffice-is-built-not-adopted.md)'s allowed-missing count unchanged.
 - **Two kinds of ingredient.**
-  - A **staple** is in stock until it is flagged out.
+  - A **staple** is in stock from the day something puts it in until it is flagged out.
   - A **fresh** ingredient is in stock only once something puts it in, and leaves after its shelf life.
 
   A new ingredient starts as fresh: wrongly fresh hides a dish, while wrongly staple offers one that cannot be cooked. The staple flag and the shelf life are owner data on the ingredient, in the private store, beside the ingredient identity that [Recipe data model](https://github.com/gariasf/evey/issues/16) defines.
+
+  Amended 2026-12-12 ([M2 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7649211984)): a staple was in stock from the start. Nothing starts on hand now, so evey never promises a staple the owner does not own, and one tick puts each in. The one exception is an ingredient with no shop: it is never bought and always counts as on hand.
 - **What puts food in.** Ticking a fresh ingredient on the shopping list puts it in, dated that day; ticking a staple brings it back. An optional "have it" toggle on the phone covers food bought off the list. evey never assumes the list was bought.
 - **What takes food out.**
   - When a session ends, every fresh ingredient its recipes used leaves the pantry; staples stay.
@@ -49,7 +51,7 @@ People stop tracking food mainly because every entry costs effort, and a missed 
 ## Consequences
 
 - **The test case.** Six portions of a curry with a 4-day keep time are cooked on Sunday, and nothing is pressed all week. On Thursday, home shows "Curry · cooked Sun · eat by Thu · eat today", plus "Curry · frozen Sun" if some was frozen.
-  - Can cook now counts every staple not flagged out, and the fresh food ticked at the weekend that the session did not use and whose shelf life has not run out.
+  - Can cook now counts every staple put in and not flagged out, and the fresh food ticked at the weekend that the session did not use and whose shelf life has not run out.
   - Without a keep time, the curry would have left on Thursday as aged out.
 - **Errors are bounded.**
   - A leftover finished early shows until its eat-by date.
