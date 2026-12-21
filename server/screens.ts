@@ -8,7 +8,7 @@ import {
   weekday,
 } from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
-import { roundCount, scaledQuantity } from "./scaling.ts";
+import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
 import type { PlanEntry, Session, SessionTimer } from "./store.ts";
 import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
 
@@ -158,8 +158,7 @@ function quantityLabel(
 ) {
   const quantity = scaledQuantity(line, multiplier);
   if (quantity === undefined) return "";
-  const unit = ingredient?.units?.[line.unit ?? ""]?.label ?? line.unit;
-  return unit && unit !== "pc" ? `${quantity} ${unit}` : quantity;
+  return quantityWithUnit(quantity, ingredient?.units?.[line.unit ?? ""]?.label ?? line.unit);
 }
 
 function shownIngredient(

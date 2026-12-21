@@ -182,7 +182,7 @@ test("every dictionary ingredient arrives with its owner half, and rice with its
     {
       key: "water",
       name: "Water",
-      owner: { shelfName: "Fixture shelf: water", shop: "-", staple: true },
+      owner: { shelfName: "Fixture shelf: water", staple: true },
     },
     {
       key: "spring-onion",

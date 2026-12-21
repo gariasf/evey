@@ -85,6 +85,7 @@ export const inputKinds = [
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
+export type Shop = { id: string; name: string };
 export type Opened =
   | { screen: "session start"; recipeId: string }
   | { screen: "put away" | "leftover detail"; leftover: Leftover }
@@ -116,6 +117,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
+    CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2), ('plan age days', 7), ('fresh shelf life days', 5);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
@@ -137,10 +139,21 @@ export function openStore(path: string) {
   addColumnIfMissing("leftovers", "frozen_on", "TEXT");
   addColumnIfMissing("leftovers", "dish", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
+  database.exec(
+    "UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop') WHERE json_extract(ingredient, '$.owner.shop') = '-'",
+  );
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
   const selectIngredient = database.prepare("SELECT ingredient FROM ingredients WHERE key = ?");
+  const addMissingShops = database.prepare(
+    `INSERT INTO shops (id, name, position)
+    SELECT shop, shop, (SELECT coalesce(max(position), 0) FROM shops) + row_number() OVER (ORDER BY shop)
+    FROM (SELECT DISTINCT json_extract(ingredient, '$.owner.shop') AS shop FROM ingredients)
+    WHERE shop <> '' AND shop NOT IN (SELECT id FROM shops)`,
+  );
+  addMissingShops.run();
+  const selectShops = database.prepare("SELECT id, name FROM shops ORDER BY position, id");
   const insertRecipe = database.prepare(
     "INSERT OR REPLACE INTO recipes (id, document) VALUES (?, ?)",
   );
@@ -395,9 +408,15 @@ export function openStore(path: string) {
 
   return {
     putIngredient(ingredient: Ingredient) {
-      insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
+      inTransaction(() => {
+        insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
+        addMissingShops.run();
+      });
     },
     ingredient,
+    shops(): Shop[] {
+      return selectShops.all().map((row) => ({ id: row.id as string, name: row.name as string }));
+    },
     onHand(ingredientKey: string, today: string): boolean {
       return isOnHand(
         ingredient(ingredientKey),
