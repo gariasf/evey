@@ -67,7 +67,14 @@ export type Ingredient = {
   key: string;
   name: string;
   units?: Record<string, { label: string; boughtGrams: number }>;
-  owner?: { shelfName?: string; shop?: string; staple: boolean; shelfLifeDays?: number };
+  owner?: OwnerHalf;
+};
+
+export type OwnerHalf = {
+  shelfName?: string;
+  shop?: string;
+  staple: boolean;
+  shelfLifeDays?: number;
 };
 
 function feedsInto(upstream: string, downstream: string, stepsById: Map<string, Step>) {

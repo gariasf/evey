@@ -202,6 +202,19 @@ test("re-running the import replaces recipes by source reference and keeps their
   assert.deepEqual(recipesByDay(liveStorePath), firstRun);
 });
 
+test("re-running the import keeps what the owner changed on an ingredient", () => {
+  const liveStorePath = join(temporaryDirectory, "owner-half.sqlite");
+  runImport(liveStorePath);
+  const owner = { shelfName: "Fixture block", staple: true, shelfLifeDays: 14 };
+  const edited = openStore(liveStorePath);
+  edited.editIngredient("tofu", owner, new Date("2026-12-06T12:00:00Z"));
+  edited.close();
+  runImport(liveStorePath);
+  const store = openStore(liveStorePath);
+  assert.deepEqual(store.ingredient("tofu"), { key: "tofu", name: "Firm tofu", owner });
+  store.close();
+});
+
 test("without the live store's path the import refuses and writes nothing", () => {
   assert.throws(() => runImport(undefined), /EVEY_LIVE_STORE_PATH/);
 });
