@@ -329,7 +329,7 @@ async function openFirstStep(
 
 test("End session on the plan page makes the leftover and logs it; the terminal's next frame is home", async () => {
   const terminal = freshTerminal();
-  const planPage = async () => (await terminal.backoffice.request("/")).text();
+  const planPage = async () => (await terminal.backoffice.request("/week")).text();
   const endSession = (origin: string) =>
     terminal.backoffice.request("/session/end", { method: "POST", headers: { Origin: origin } });
   assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow), true);
@@ -339,7 +339,7 @@ test("End session on the plan page makes the leftover and logs it; the terminal'
   assert.equal((await endSession("https://elsewhere.example")).status, 403);
   const response = await endSession("http://localhost");
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), "/");
+  assert.equal(response.headers.get("location"), "/week");
   assert.ok(!(await planPage()).includes("End session"));
   assertMatchesGolden("home-leftover", await frameOf(await terminal.post()));
   await endSession("http://localhost");
@@ -505,8 +505,8 @@ async function walkToPutAway(terminal: ReturnType<typeof freshTerminal>, stepCou
 
 const planOnPhone = async (terminal: ReturnType<typeof freshTerminal>) =>
   [
-    ...(await (await terminal.backoffice.request("/")).text()).matchAll(
-      /<li class="planned"><b>(.*?)<\/b> ×(\d)/g,
+    ...(await (await terminal.backoffice.request("/week")).text()).matchAll(
+      /<li class="planned">.*?<span class="name">(.*?)<\/span>[\s\S]*?<output>×(\d)</g,
     ),
   ].map(([, name, multiplier]) => `${name} ×${multiplier}`);
 
@@ -1076,7 +1076,7 @@ test("leftovers added by hand on the phone, from a recipe and as free text, show
 test("a battery below 3490 mV shows low battery on home and in the backoffice until it reads above", async () => {
   const terminal = freshTerminal();
   const backofficeWarns = async () =>
-    (await (await terminal.backoffice.request("/")).text()).includes("Low battery");
+    (await (await terminal.backoffice.request("/week")).text()).includes("Low battery");
   const battery = (millivolts: string) => ({ [terminalHeaders.batteryMillivolts]: millivolts });
   assertMatchesGolden("home-empty", await frameOf(await terminal.post(undefined, battery("3490"))));
   assert.equal(await backofficeWarns(), false);
@@ -1607,4 +1607,59 @@ test("undo after the session aged out changes nothing and logs no input", async 
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned"],
   );
+});
+
+const porkBowlId = "fixture-ginger-pork-bowl";
+const pantryKeys = ["pork-shoulder", "ginger", "cabbage", "soy-sauce"];
+
+function putPantryKeysOnHand(terminal: ReturnType<typeof freshTerminal>) {
+  terminal.store.putOnHand("pork-shoulder", "2026-12-05");
+  terminal.store.putOnHand("ginger", "2026-12-03");
+  terminal.store.putOnHand("cabbage", "2026-12-05");
+  terminal.store.putOnHand("soy-sauce", "2026-12-05");
+}
+
+const onHandOn = (terminal: ReturnType<typeof freshTerminal>, today = "2026-12-06") =>
+  pantryKeys.filter((key) => terminal.store.onHand(key, today));
+
+test("the last Next takes out the fresh ingredients its recipe used and leaves its staples and other fresh food; a long Move on put away puts them back with the days they had", async () => {
+  const terminal = freshTerminal();
+  putPantryKeysOnHand(terminal);
+  assert.equal(terminal.store.planRecipe(porkBowlId, fixedNow), true);
+  const { putAway } = await walkToPutAway(terminal, 4);
+  assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"]);
+  await undo(terminal, putAway);
+  assert.deepEqual(onHandOn(terminal, "2026-12-08"), pantryKeys);
+  assert.deepEqual(
+    onHandOn(terminal, "2026-12-09"),
+    ["pork-shoulder", "cabbage", "soy-sauce"],
+    "ginger was put on hand on the 3rd",
+  );
+});
+
+test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed with a step done takes out the fresh ingredients its recipe used and leaves its staples", async () => {
+  let now = fixedNow;
+  const ways: [string, (terminal: ReturnType<typeof freshTerminal>) => unknown][] = [
+    [
+      "aged out",
+      (terminal) => {
+        now = new Date(fixedNow.getTime() + 12 * hourMs);
+        return terminal.post();
+      },
+    ],
+    ["ended from the phone", (terminal) => terminal.postFromPhone("/session/end")],
+    [
+      "recipe removed",
+      (terminal) => terminal.postFromPhone("/plan/remove", { recipe: porkBowlId }),
+    ],
+  ];
+  for (const [way, endSession] of ways) {
+    now = fixedNow;
+    const terminal = freshTerminal(() => now);
+    putPantryKeysOnHand(terminal);
+    await openStep(terminal, porkBowlId, 2);
+    assert.deepEqual(onHandOn(terminal), pantryKeys, way);
+    await endSession(terminal);
+    assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"], way);
+  }
 });

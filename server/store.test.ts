@@ -272,6 +272,28 @@ test("a store that holds M1's single plan opens with that recipe as the plan's o
   store.close();
 });
 
+test("a store brought up from M1 has one shop per shop code in use, named and ordered by the code, and - has become no shop", () => {
+  const storePath = join(temporaryDirectory, "m1-shops.sqlite");
+  const seeded = openStore(storePath);
+  const shopCodeByKey = { tofu: "S", water: "-", "soy-sauce": "J", salt: "S", "spring-onion": "F" };
+  for (const [key, shop] of Object.entries(shopCodeByKey)) {
+    seeded.putIngredient({ key, name: key, owner: { shelfName: key, shop, staple: false } });
+  }
+  seeded.putIngredient({ key: "ice", name: "ice" });
+  seeded.close();
+  execFileSync("sqlite3", [storePath, "DROP TABLE shops"]);
+
+  const store = openStore(storePath);
+  assert.deepEqual(store.shops(), [
+    { id: "F", name: "F" },
+    { id: "J", name: "J" },
+    { id: "S", name: "S" },
+  ]);
+  assert.deepEqual(store.ingredient("water")?.owner, { shelfName: "water", staple: false });
+  assert.equal(store.ingredient("tofu")?.owner?.shop, "S");
+  store.close();
+});
+
 test("the first load fills the vocabulary, and a second load is refused and changes nothing", () => {
   const store = openStore(join(temporaryDirectory, "first-load.sqlite"));
   const entries = [

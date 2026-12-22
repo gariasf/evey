@@ -1,0 +1,159 @@
+// What the backoffice sections share: the page shell (style, section bar, the script that redraws
+// in place), the name filter, the plan's stepper and the way to Week's picker. A section's own page
+// and routes are in the file named after it.
+import { html } from "hono/html";
+import type { RecipeDocument } from "../recipe.ts";
+import { multipliers } from "../store.ts";
+
+export const sectionTitles = {
+  week: "Week",
+  shopping: "Shopping",
+  kitchen: "Kitchen",
+  recipes: "Recipes",
+} as const;
+export type Section = keyof typeof sectionTitles;
+
+export function page(section: Section, body: unknown) {
+  const links = Object.entries(sectionTitles).map(([name, title]) =>
+    name === section
+      ? html`<a href="/${name}" aria-current="page">${title}</a>`
+      : html`<a href="/${name}">${title}</a>`,
+  );
+  return html`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>evey · ${sectionTitles[section]}</title>
+<style>
+:root { --tap-target: 44px; --accent: #0b6b58; --rule: #d9d9d9; --quiet: #5c5c5c; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 40rem; font: 17px/1.35 system-ui, sans-serif; color: #111; background: #fff; -webkit-text-size-adjust: 100%; }
+main { padding: 0 1rem calc(var(--tap-target) + 3rem + env(safe-area-inset-bottom)); }
+h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
+h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
+a { color: var(--accent); }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+button, input, select { font: inherit; color: inherit; }
+.quiet { color: var(--quiet); font-size: 0.9rem; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
+nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
+nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
+.lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; border-bottom: 1px solid var(--rule); }
+.line-text { flex: 1; min-width: 0; min-height: var(--tap-target); display: flex; flex-direction: column; justify-content: center; padding: 0.55rem 0; }
+a.line-text, .line-link { color: inherit; text-decoration: none; }
+.line-link { flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.4rem; }
+.chevron { width: 1.5rem; text-align: center; font-size: 1.5rem; color: var(--quiet); }
+.text-link { display: inline-flex; align-items: center; min-height: var(--tap-target); }
+.plan-control { display: flex; align-items: center; gap: 0.6rem; }
+.read li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid var(--rule); }
+.amount { flex: none; width: 5.5rem; }
+.number { flex: none; width: 1.6rem; color: var(--quiet); }
+.detail { display: block; }
+.on-hand { flex: none; margin-left: auto; color: var(--accent); font-size: 0.9rem; }
+.ours { background: #f3f3f3; border-radius: 0.5rem; padding: 0.1rem 0.8rem; margin-top: 1.5rem; }
+.below-line { flex-basis: 100%; display: flex; gap: 0.3rem; padding-bottom: 0.5rem; }
+button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
+button:disabled { opacity: 0.35; }
+.control { display: grid; place-items: center; text-decoration: none; color: inherit; }
+.chips { display: flex; gap: 0.3rem; margin: 0.5rem 0; }
+.chips a { flex: 1; }
+.chips [aria-current] { border-color: var(--accent); color: var(--accent); }
+.stepper { display: flex; align-items: center; }
+.stepper button { padding: 0; font-size: 1.3rem; }
+output { min-width: 2.4rem; text-align: center; font-weight: 600; }
+input, select { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
+[role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
+.cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
+.cooking span { flex: 1; }
+summary { line-height: var(--tap-target); color: var(--quiet); cursor: pointer; }
+form.stacked { display: grid; gap: 0.9rem; }
+form.stacked label { display: grid; gap: 0.25rem; }
+</style>
+</head>
+<body>
+<nav>${links}</nav>
+<main>
+${body}
+</main>
+<script>
+function applyFilter() {
+  const search = document.querySelector("[data-filter]");
+  if (!search) return;
+  const text = sessionStorage.getItem(location.pathname) ?? "";
+  if (search.value !== text) search.value = text;
+  for (const line of document.querySelectorAll("[data-name]")) {
+    line.hidden = !line.dataset.name.includes(text.toLowerCase());
+  }
+}
+document.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-filter]")) return;
+  sessionStorage.setItem(location.pathname, event.target.value);
+  applyFilter();
+});
+document.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  let redrawn = null;
+  try {
+    const response = await fetch(event.submitter?.getAttribute("formaction") ?? form.action, {
+      method: "POST",
+      body: new URLSearchParams(new FormData(form, event.submitter)),
+      redirect: "manual",
+    });
+    // A saved post redraws the page it was made on, never the page its redirect names.
+    const drawn = response.type === "opaqueredirect" ? await fetch(location.href) : response;
+    redrawn = new DOMParser().parseFromString(await drawn.text(), "text/html").querySelector("main");
+  } catch {}
+  if (!redrawn) return location.reload();
+  const openIds = [...document.querySelectorAll("main details[open]")].map((details) => details.id);
+  document.querySelector("main").replaceWith(redrawn);
+  for (const id of openIds) document.getElementById(id)?.setAttribute("open", "");
+  applyFilter();
+});
+// Going back restores the page as it was left, with a plan another page may have changed since.
+addEventListener("pageshow", (event) => {
+  const [navigation] = performance.getEntriesByType("navigation");
+  if (event.persisted || navigation?.type === "back_forward") location.reload();
+});
+applyFilter();
+</script>
+</body>
+</html>
+`;
+}
+
+export function refused(section: Section, title: string, message: string) {
+  return page(
+    section,
+    html`<h1>${title}</h1>
+<p>${message}</p>
+<p><a class="control" href="/${section}">Back to ${sectionTitles[section]}</a></p>`,
+  );
+}
+
+export function byEnglishName(first: RecipeDocument, second: RecipeDocument) {
+  return first.source.name.english.localeCompare(second.source.name.english);
+}
+
+export const nameFilter = html`<input type="search" data-filter aria-label="Filter recipes by name" placeholder="Filter by name">`;
+
+export function filterableNames({ source: { name } }: RecipeDocument) {
+  return `${name.english} ${name.romaji}`.toLowerCase();
+}
+
+// The − ×N + control of one recipe; a multiplier of 0 is a recipe that is not planned.
+export function stepper(recipeId: string, multiplier: number) {
+  const fewer =
+    multiplier === 1
+      ? html`<button formaction="/plan/remove" aria-label="Remove from the plan">−</button>`
+      : html`<button name="multiplier" value="${multiplier - 1}" aria-label="Once fewer">−</button>`;
+  return html`<form method="post" action="/plan" class="stepper"><input type="hidden" name="recipe" value="${recipeId}">
+${multiplier > 0 && html`${fewer}<output>×${multiplier}</output>`}
+<button name="multiplier" value="${multiplier + 1}" aria-label="${multiplier > 0 ? "Once more" : "Plan"}"${multipliers.includes(multiplier + 1) ? "" : " disabled"}>+</button></form>`;
+}
+
+export function weekPickerPath(withinMinutes: number | undefined) {
+  return `/week${withinMinutes === undefined ? "" : `?within=${withinMinutes}`}#pick`;
+}

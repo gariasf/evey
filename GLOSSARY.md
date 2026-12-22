@@ -168,7 +168,7 @@ The ingredients on hand, wherever they are kept, each simply in or out, never co
 _Avoid_: inventory, stock
 
 **Staple**:
-A pantry ingredient assumed to be in stock until it is flagged out. Flagging it out puts it on the shopping list.
+A pantry ingredient that, once put on hand, stays until it is flagged out. Flagging it out puts it on the shopping list.
 _Avoid_: basic, essential
 
 **Fresh ingredient**:
@@ -212,6 +212,10 @@ What proposes a plan and its shopping list.
 
 **Batch multiplier**:
 How many times over a plan cooks a recipe's quantities.
+
+**Time to eating**:
+An estimate of how long a recipe takes before it is on the table: its hands-on minutes plus every walk-away step's timer at its upper end, at ×1, rounded up to the next 5. Week's chips filter the picker by it.
+_Avoid_: total time, cook time, prep time
 
 **Shop routing**:
 Which shop each ingredient is bought at.
