@@ -39,20 +39,50 @@ function planned() {
     .map(({ recipe, multiplier }) => ({ recipeId: recipe.id, multiplier }));
 }
 
+const plannedLine =
+  /<li class="planned">.*?<span class="name">(.*?)<\/span>[\s\S]*?<output>×(\d)</g;
+
 function planListed(page: string) {
-  return [...page.matchAll(/<li class="planned"><b>(.*?)<\/b> ×(\d)/g)].map(
-    ([, name, multiplier]) => `${name} ×${multiplier}`,
-  );
+  return [...page.matchAll(plannedLine)].map(([, name, multiplier]) => `${name} ×${multiplier}`);
 }
 
-test("the backoffice app answers its home page at /", async () => {
-  const response = await backoffice.request("/");
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+const sectionPaths = ["/week", "/shopping", "/kitchen", "/recipes"];
+
+test("every section shows the four sections in order, with its own marked as current", async () => {
+  for (const path of sectionPaths) {
+    const response = await backoffice.request(path);
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+    const [, bar] = (await response.text()).match(/<nav>(.*?)<\/nav>/) ?? [];
+    assert.deepEqual(
+      [...(bar ?? "").matchAll(/<a href="(.*?)"( aria-current="page")?>/g)].map(
+        ([, href, current]) => (current ? `${href} current` : href),
+      ),
+      sectionPaths.map((sectionPath) => (sectionPath === path ? `${path} current` : sectionPath)),
+      path,
+    );
+  }
 });
 
-test("GET / lists every recipe by name, with its batch rating and source link", async () => {
-  const page = await (await backoffice.request("/")).text();
+test("M1's addresses redirect to the section that holds their content", async () => {
+  for (const [path, section] of [
+    ["/", "/week"],
+    ["/?filter=rice", "/week"],
+    ["/leftovers", "/week#leftovers"],
+  ]) {
+    const response = await backoffice.request(path);
+    assert.equal(response.status, 302, path);
+    assert.equal(response.headers.get("location"), section, path);
+  }
+  assert.ok((await (await backoffice.request("/week")).text()).includes('id="leftovers"'));
+});
+
+test("Shopping says nothing is to buy yet", async () => {
+  assert.ok((await (await backoffice.request("/shopping")).text()).includes("Nothing to buy yet."));
+});
+
+test("GET /recipes lists every recipe by name, with its batch rating and source link", async () => {
+  const page = await (await backoffice.request("/recipes")).text();
   const recipes = store
     .recipes()
     .sort((first, second) => first.source.name.english.localeCompare(second.source.name.english));
@@ -68,9 +98,9 @@ test("GET / lists every recipe by name, with its batch rating and source link", 
   }
 });
 
-test("GET / shows an adapted recipe's adaptation note beside its source link, and none on the others", async () => {
-  const page = await (await backoffice.request("/")).text();
-  const adaptedItems = page.split("<li>").filter((item) => item.includes("Adapted:"));
+test("GET /recipes shows an adapted recipe's adaptation note beside its source link, and none on the others", async () => {
+  const page = await (await backoffice.request("/recipes")).text();
+  const adaptedItems = page.split("<li ").filter((item) => item.includes("Adapted:"));
   assert.equal(adaptedItems.length, 1);
   assert.ok(adaptedItems[0].includes('href="https://example.com/fixture-kitchen/4"'));
   assert.ok(
@@ -80,10 +110,43 @@ test("GET / shows an adapted recipe's adaptation note beside its source link, an
   );
 });
 
-test("GET /?filter= lists only the recipes whose name contains it, case ignored", async () => {
-  const page = await (await backoffice.request("/?filter=PLAIN")).text();
-  assert.ok(page.includes("Plain rice"));
-  assert.ok(!page.includes("Ginger pork rice bowl"));
+test("Week's picker and Recipes each have the name filter, and every recipe's line carries its names in lower case for it", async () => {
+  for (const path of ["/week", "/recipes"]) {
+    const page = await (await backoffice.request(path)).text();
+    assert.match(page, /<input type="search" data-filter /, path);
+    for (const { source } of store.recipes()) {
+      const names = `${source.name.english} ${source.name.romaji}`.toLowerCase();
+      assert.ok(page.includes(`<li data-name="${names}">`), `${path} ${names}`);
+    }
+  }
+});
+
+test("Week's picker offers + alone on a recipe that is not planned, and − ×N + on a planned one; − at ×1 removes it and + stops at ×6", async () => {
+  const backofficeApp = freshBackoffice();
+  const stepperOf = async (recipeId: string) => {
+    const [, picker] = (await backofficeApp.page("/week")).split("Pick recipes");
+    const stepper = picker
+      .split("</form>")
+      .find((form) => form.includes(`name="recipe" value="${recipeId}"`));
+    return [...(stepper ?? "").matchAll(/<(?:button|output)[^>]*>[^<]*/g)].map(([control]) =>
+      control.replace(/ aria-label="[^"]*"/, ""),
+    );
+  };
+  const plus = (multiplier: number) => `<button name="multiplier" value="${multiplier}">+`;
+  assert.deepEqual(await stepperOf("fixture-plain-rice"), [plus(1)]);
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
+  assert.deepEqual(await stepperOf("fixture-plain-rice"), [
+    '<button formaction="/plan/remove">−',
+    "<output>×1",
+    plus(2),
+  ]);
+  assert.deepEqual(await stepperOf("fixture-ginger-pork-bowl"), [plus(1)]);
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "6" });
+  assert.deepEqual(await stepperOf("fixture-plain-rice"), [
+    '<button name="multiplier" value="5">−',
+    "<output>×6",
+    '<button name="multiplier" value="7" disabled>+',
+  ]);
 });
 
 test("a multiplier outside 1–6, a fractional one or an unknown recipe is refused and leaves the plan as it was", async () => {
@@ -131,14 +194,15 @@ test("a plan posted from the same host over the Umbrel's HTTPS is saved", async 
 });
 
 test("the backoffice app answers 404 for /terminal", async () => {
-  assert.equal((await backoffice.request("/terminal", { method: "POST" })).status, 404);
+  const post = { method: "POST", headers: { Origin: "http://localhost" } };
+  assert.equal((await backoffice.request("/terminal", post)).status, 404);
   assert.equal((await backoffice.request("/terminal")).status, 404);
 });
 
-test("GET / warns once the last backup is 3 days old", async () => {
+test("Week warns once the last backup is 3 days old", async () => {
   const warned = async (ageMs: number | undefined) => {
     lastBackup = ageMs === undefined ? undefined : new Date(fixedNow.getTime() - ageMs);
-    return (await (await backoffice.request("/")).text()).includes('role="alert"');
+    return (await (await backoffice.request("/week")).text()).includes('<p role="alert"');
   };
   assert.equal(await warned(2 * dayMs), false);
   assert.equal(await warned(3 * dayMs), true);
@@ -165,7 +229,7 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
 
 test("three recipes planned from the backoffice are listed in the order planned, each with its multiplier; planning one again changes only its multiplier, and Remove takes one out", async () => {
   const backofficeApp = freshBackoffice();
-  assert.deepEqual(planListed(await backofficeApp.page("/")), []);
+  assert.deepEqual(planListed(await backofficeApp.page("/week")), []);
   const plans = [
     { recipe: "fixture-plain-rice", multiplier: "1" },
     { recipe: "fixture-ginger-pork-bowl", multiplier: "2" },
@@ -174,23 +238,23 @@ test("three recipes planned from the backoffice are listed in the order planned,
   for (const fields of plans) {
     const response = await backofficeApp.post("/plan", fields);
     assert.equal(response.status, 303);
-    assert.equal(response.headers.get("location"), "/");
+    assert.equal(response.headers.get("location"), "/week");
   }
-  assert.deepEqual(planListed(await backofficeApp.page("/")), [
+  assert.deepEqual(planListed(await backofficeApp.page("/week")), [
     "Plain rice ×1",
     "Ginger pork rice bowl ×2",
     "Chicken and vegetable curry ×3",
   ]);
   await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "4" });
-  assert.deepEqual(planListed(await backofficeApp.page("/")), [
+  assert.deepEqual(planListed(await backofficeApp.page("/week")), [
     "Plain rice ×4",
     "Ginger pork rice bowl ×2",
     "Chicken and vegetable curry ×3",
   ]);
   const removal = await backofficeApp.post("/plan/remove", { recipe: "fixture-ginger-pork-bowl" });
   assert.equal(removal.status, 303);
-  assert.equal(removal.headers.get("location"), "/");
-  assert.deepEqual(planListed(await backofficeApp.page("/")), [
+  assert.equal(removal.headers.get("location"), "/week");
+  assert.deepEqual(planListed(await backofficeApp.page("/week")), [
     "Plain rice ×4",
     "Chicken and vegetable curry ×3",
   ]);
@@ -209,7 +273,7 @@ test("a recipe leaves the plan 7 days after it was planned and makes no leftover
   const backofficeApp = freshBackoffice(() => now);
   const listedAfter = (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
-    return backofficeApp.page("/").then(planListed);
+    return backofficeApp.page("/week").then(planListed);
   };
   await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
   now = new Date(fixedNow.getTime() + dayMs);
@@ -237,18 +301,17 @@ function inputKindsLogged(freshStore: Store) {
   return freshStore.inputsSince(new Date(0)).map((input) => input.kind);
 }
 
-test("GET /leftovers lists fridge and freezer leftovers with their dates; its presses change them as on the terminal", async () => {
+test("Week lists fridge leftovers, then freezer ones, with their dates; its presses change them as on the terminal", async () => {
   let now = fixedNow;
   const backofficeApp = freshBackoffice(() => now);
   const curry = cookedOn(backofficeApp.store, "fixture-chicken-vegetable-curry", fixedNow);
-  let page = await backofficeApp.page("/leftovers");
-  assert.match(page, /Fridge[\s\S]*Chikin yasai karē[\s\S]*eat by Thu 10 Dec/);
-  assert.equal(
-    (await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze some" })).status,
-    303,
-  );
-  page = await backofficeApp.page("/leftovers");
-  assert.match(page, /Freezer[\s\S]*Chikin yasai karē[\s\S]*frozen Sun 6 Dec/);
+  let page = await backofficeApp.page("/week");
+  assert.match(page, /Leftovers[\s\S]*Chikin yasai karē[\s\S]*eat by Thu 10 Dec/);
+  const frozen = await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze some" });
+  assert.equal(frozen.status, 303);
+  assert.equal(frozen.headers.get("location"), "/week");
+  page = await backofficeApp.page("/week");
+  assert.match(page, /eat by Thu 10 Dec[\s\S]*Chikin yasai karē[\s\S]*frozen Sun 6 Dec/);
   const freezer = backofficeApp.store.leftovers("2026-12-06")[1] ?? assert.fail("no freezer");
   now = new Date("2026-12-14T18:30:00Z");
   await backofficeApp.post(`/leftovers/${freezer.id}`, { press: "thawed" });
@@ -264,20 +327,18 @@ test("GET /leftovers lists fridge and freezer leftovers with their dates; its pr
   ]);
 });
 
-test("the leftovers page offers froze all and froze some on a fridge leftover; froze all leaves it in the freezer only", async () => {
+test("Week offers froze all and froze some on a fridge leftover; froze all leaves it in the freezer only", async () => {
   const backofficeApp = freshBackoffice();
   const curry = cookedOn(backofficeApp.store, "fixture-chicken-vegetable-curry", fixedNow);
-  let page = await backofficeApp.page("/leftovers");
+  let page = await backofficeApp.page("/week");
   assert.match(page, /value="froze all">Froze all<[\s\S]*value="froze some">Froze some</);
   assert.equal(
     (await backofficeApp.post(`/leftovers/${curry.id}`, { press: "froze all" })).status,
     303,
   );
-  page = await backofficeApp.page("/leftovers");
-  assert.match(
-    page,
-    /Nothing in the fridge\.[\s\S]*Freezer[\s\S]*Chikin yasai karē[\s\S]*frozen Sun 6 Dec/,
-  );
+  page = await backofficeApp.page("/week");
+  assert.match(page, /Chikin yasai karē[\s\S]*frozen Sun 6 Dec/);
+  assert.ok(!page.includes("eat by"));
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe planned", "froze all"]);
 });
 
@@ -295,15 +356,12 @@ test("a press the leftover doesn't offer changes nothing, and an unknown press i
 
 test("a leftover added by hand from a recipe takes its keep time, and as free text the fallback", async () => {
   const backofficeApp = freshBackoffice();
-  assert.equal(
-    (
-      await backofficeApp.post("/leftovers", {
-        recipe: "fixture-chicken-vegetable-curry",
-        dish: "",
-      })
-    ).status,
-    303,
-  );
+  const added = await backofficeApp.post("/leftovers", {
+    recipe: "fixture-chicken-vegetable-curry",
+    dish: "",
+  });
+  assert.equal(added.status, 303);
+  assert.equal(added.headers.get("location"), "/week");
   await backofficeApp.post("/leftovers", { recipe: "", dish: "  Extra tare " });
   assert.deepEqual(
     backofficeApp.store
@@ -348,7 +406,7 @@ test("adding a leftover with no dish or an unknown recipe is refused and adds no
   assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
 });
 
-test("a changed default changes the next eat-by date it governs", async () => {
+test("a default changed on Kitchen changes the next eat-by date it governs", async () => {
   const backofficeApp = freshBackoffice();
   const changed = await backofficeApp.post("/defaults", {
     "fallback keep days": "5",
@@ -356,6 +414,7 @@ test("a changed default changes the next eat-by date it governs", async () => {
     "thawed keep days": "1",
   });
   assert.equal(changed.status, 303);
+  assert.equal(changed.headers.get("location"), "/kitchen");
   assert.equal(
     cookedOn(backofficeApp.store, "fixture-chicken-cabbage-pancake", fixedNow).eatBy,
     "2026-12-11",
@@ -370,7 +429,7 @@ test("a changed default changes the next eat-by date it governs", async () => {
       .leftovers("2026-12-06")
       .some((leftover) => leftover.cookedOn === "2026-12-06" && leftover.eatBy === "2026-12-07"),
   );
-  assert.match(await backofficeApp.page("/leftovers"), /name="fallback keep days"[^>]*value="5"/);
+  assert.match(await backofficeApp.page("/kitchen"), /name="fallback keep days"[^>]*value="5"/);
   assert.deepEqual(
     inputKindsLogged(backofficeApp.store).filter((kind) => kind === "default changed"),
     ["default changed", "default changed", "default changed"],

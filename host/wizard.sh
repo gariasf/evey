@@ -41,7 +41,7 @@ http_status() {
   curl --silent --output /dev/null --max-time 3 --write-out '%{http_code}' "$@" || true
 }
 evey_running() {
-  [[ "$(http_status "http://$umbrel_name:$backoffice_port/")" == 200 ]]
+  [[ "$(http_status --location "http://$umbrel_name:$backoffice_port/")" == 200 ]]
 }
 
 printf '\n%s%sMove the evey server to the Umbrel%s\n' "$bold" "$blue" "$reset"
