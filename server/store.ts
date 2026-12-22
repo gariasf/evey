@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { dayOf } from "./days.ts";
 import { freshIngredientKeys, isFlaggedOut, isOnHand, type PutOn } from "./pantry.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
@@ -70,9 +71,13 @@ export const inputKinds = [
   "undo",
   "default changed",
   "session ended from the phone",
+  "tick",
+  "untick",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
+export const tapKinds = ["tick", "untick"] as const satisfies InputKind[];
+export type Tap = { kind: (typeof tapKinds)[number]; ingredientKey: string; at: Date };
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
@@ -102,6 +107,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
+    CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
   `);
@@ -229,6 +235,12 @@ export function openStore(path: string) {
   const replacePantryRow = database.prepare(
     "INSERT OR REPLACE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
   );
+  const replaceLatestChange = database.prepare(
+    "INSERT OR REPLACE INTO pantry_changes (ingredient_key, at) VALUES (?, ?)",
+  );
+  const selectLaterChange = database.prepare(
+    "SELECT 1 FROM pantry_changes WHERE ingredient_key = ? AND at > ?",
+  );
   const deletePantryRow = database.prepare(
     "DELETE FROM pantry WHERE ingredient_key = ? RETURNING put_on",
   );
@@ -266,7 +278,7 @@ export function openStore(path: string) {
     trimTrail.run(trailLength);
   }
 
-  function endSession(): boolean {
+  function endSession(at: Date): boolean {
     return inTransaction(() => {
       const row = selectSession.get();
       const recipe = row && selectRecipe.get(row.recipe_id as string);
@@ -276,6 +288,7 @@ export function openStore(path: string) {
       deletePlanEntry.run(row.recipe_id as string);
       const document: RecipeDocument = JSON.parse(recipe.document as string);
       const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
+        replaceLatestChange.run(ingredientKey, at.toISOString());
         const pantryRow = deletePantryRow.get(ingredientKey);
         return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
       });
@@ -309,7 +322,7 @@ export function openStore(path: string) {
     }
     const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
     if (now.getTime() - idleFrom.getTime() >= sessionAgeOutMs) {
-      endSession();
+      endSession(now);
       return undefined;
     }
     return {
@@ -328,6 +341,30 @@ export function openStore(path: string) {
     ageOutPlanEntries.run(new Date(now.getTime() - planAgeMs).toISOString());
   }
 
+  function onHand(ingredientKey: string, today: string): boolean {
+    return isOnHand(
+      ingredient(ingredientKey),
+      selectPutOn.get(ingredientKey)?.put_on as PutOn,
+      today,
+      defaultValue("fresh shelf life days"),
+    );
+  }
+
+  function changePantry(ingredientKey: string, putOn: string | null, at: Date) {
+    inTransaction(() => {
+      replacePantryRow.run(ingredientKey, putOn);
+      replaceLatestChange.run(ingredientKey, at.toISOString());
+    });
+  }
+
+  function putOnHand(ingredientKey: string, at: Date) {
+    changePantry(ingredientKey, dayOf(at), at);
+  }
+
+  function takeOut(ingredientKey: string, at: Date) {
+    changePantry(ingredientKey, null, at);
+  }
+
   return {
     putIngredient(ingredient: Ingredient) {
       inTransaction(() => {
@@ -339,19 +376,24 @@ export function openStore(path: string) {
     shops(): Shop[] {
       return selectShops.all().map((row) => ({ id: row.id as string, name: row.name as string }));
     },
-    onHand(ingredientKey: string, today: string): boolean {
-      return isOnHand(
-        ingredient(ingredientKey),
-        selectPutOn.get(ingredientKey)?.put_on as PutOn,
-        today,
-        defaultValue("fresh shelf life days"),
-      );
-    },
-    putOnHand(ingredientKey: string, day: string) {
-      replacePantryRow.run(ingredientKey, day);
-    },
-    takeOut(ingredientKey: string) {
-      replacePantryRow.run(ingredientKey, null);
+    onHand,
+    putOnHand,
+    takeOut,
+    // Applies taps in the order made; one older than its ingredient's latest change is ignored.
+    applyTaps(taps: Tap[]) {
+      inTransaction(() => {
+        const inOrderTapped = taps.toSorted(
+          (first, second) => first.at.getTime() - second.at.getTime(),
+        );
+        for (const { kind, ingredientKey, at } of inOrderTapped) {
+          if (!ingredient(ingredientKey)?.owner?.shop) continue;
+          if (selectLaterChange.get(ingredientKey, at.toISOString())) continue;
+          if (onHand(ingredientKey, dayOf(at)) === (kind === "tick")) continue;
+          if (kind === "tick") putOnHand(ingredientKey, at);
+          else takeOut(ingredientKey, at);
+          insertInput.run(kind, at.toISOString());
+        }
+      });
     },
     flaggedOut(): string[] {
       return selectPantry
@@ -389,7 +431,7 @@ export function openStore(path: string) {
         const openSession = session(at);
         if (selectPlanEntry.get(recipeId) === undefined) return;
         if (openSession?.recipeId === recipeId) {
-          if (openSession.stepsDone.length > 0) endSession();
+          if (openSession.stepsDone.length > 0) endSession(at);
           deleteSession.run();
           deleteTrail.run();
         }
@@ -418,7 +460,7 @@ export function openStore(path: string) {
     endSession,
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
-        if (session(at) && endSession())
+        if (session(at) && endSession(at))
           insertInput.run("session ended from the phone", at.toISOString());
       });
     },

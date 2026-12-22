@@ -323,7 +323,7 @@ test("a recipe added mid-session leaves the session as it was; removing the reci
 
 test("removing the recipe being cooked with no step done drops the session and takes nothing out of the pantry", async () => {
   const terminal = freshTerminal();
-  terminal.store.putOnHand("carrot", "2026-12-06");
+  terminal.store.putOnHand("carrot", new Date("2026-12-06T10:00:00"));
   await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   await terminal.postFromPhone("/plan", planRice);
   assert.equal((await terminal.postFromPhone("/plan/remove", removeCurry)).status, 303);
@@ -1327,10 +1327,10 @@ const porkBowlId = "fixture-ginger-pork-bowl";
 const pantryKeys = ["pork-shoulder", "ginger", "cabbage", "soy-sauce"];
 
 function putPantryKeysOnHand(terminal: ReturnType<typeof freshTerminal>) {
-  terminal.store.putOnHand("pork-shoulder", "2026-12-05");
-  terminal.store.putOnHand("ginger", "2026-12-03");
-  terminal.store.putOnHand("cabbage", "2026-12-05");
-  terminal.store.putOnHand("soy-sauce", "2026-12-05");
+  terminal.store.putOnHand("pork-shoulder", new Date("2026-12-05T10:00:00"));
+  terminal.store.putOnHand("ginger", new Date("2026-12-03T10:00:00"));
+  terminal.store.putOnHand("cabbage", new Date("2026-12-05T10:00:00"));
+  terminal.store.putOnHand("soy-sauce", new Date("2026-12-05T10:00:00"));
 }
 
 const onHandOn = (terminal: ReturnType<typeof freshTerminal>, today = "2026-12-06") =>

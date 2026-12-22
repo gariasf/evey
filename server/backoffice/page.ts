@@ -67,6 +67,11 @@ input { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1
 [role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
 .cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
 .cooking span { flex: 1; }
+h2.shop { position: sticky; top: 0; z-index: 1; background: #fff; margin-bottom: 0; padding: 0.4rem 0; border-bottom: 2px solid #111; }
+.tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0; border: 0; text-align: left; font-weight: inherit; }
+.mark { flex: none; width: 1.5rem; height: 1.5rem; border: 2px solid var(--quiet); border-radius: 50%; display: grid; place-items: center; font-size: 0.85rem; color: #fff; }
+[aria-pressed="true"] .mark { background: var(--accent); border-color: var(--accent); }
+summary { min-height: var(--tap-target); display: flex; align-items: center; color: var(--quiet); cursor: pointer; }
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
 </style>
@@ -106,6 +111,9 @@ document.addEventListener("submit", async (event) => {
     redrawn = new DOMParser().parseFromString(await drawn.text(), "text/html").querySelector("main");
   } catch {}
   if (!redrawn) return location.reload();
+  for (const { id } of document.querySelectorAll("main details[open]")) {
+    redrawn.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
+  }
   document.querySelector("main").replaceWith(redrawn);
   applyFilter();
 });

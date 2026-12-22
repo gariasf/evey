@@ -126,8 +126,8 @@ test("an ingredient whose lines give no quantity is listed with no amount", () =
 test("an ingredient the pantry holds is in its shop's on-hand lines, and the rest are to buy", () => {
   const store = fixtureStore();
   store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 1);
-  store.putOnHand("soy-sauce", saturday);
-  store.putOnHand("ginger", saturday);
+  store.putOnHand("soy-sauce", saturdayMorning);
+  store.putOnHand("ginger", saturdayMorning);
   assert.deepEqual(listed(store), [
     { shop: "supermarket", toBuy: ["Fine sea salt", "Sunflower oil: 1 tsp"], onHand: [] },
     { shop: "market", toBuy: ["Shoulder, sliced: 250 g"], onHand: ["Root ginger: 1 knob"] },
@@ -138,8 +138,8 @@ test("an ingredient the pantry holds is in its shop's on-hand lines, and the res
 
 test("a flagged-out staple is to buy, with an amount only when a planned recipe needs it", () => {
   const store = fixtureStore();
-  store.putOnHand("soy-sauce", saturday);
-  store.takeOut("soy-sauce");
+  store.putOnHand("soy-sauce", saturdayMorning);
+  store.takeOut("soy-sauce", saturdayMorning);
   assert.deepEqual(listed(store), [{ shop: "asian-grocer", toBuy: ["Soy sauce"], onHand: [] }]);
   store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 1);
   assert.deepEqual(listed(store).at(-1), {
