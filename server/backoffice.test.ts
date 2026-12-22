@@ -800,6 +800,7 @@ test("with nothing planned and nothing flagged out, Shopping says there is nothi
   const page = await freshBackoffice().page("/shopping");
   assert.deepEqual(shopsShown(page), []);
   assert.deepEqual(linesUnder("Shopping", page), [
+    "as of Sun 18:30",
     "Nothing to buy. What the recipes planned on Week need shows here, and any staple flagged out.",
   ]);
 });

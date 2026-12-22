@@ -11,6 +11,7 @@ export type Frame = Bitmap & {
 };
 export type Renderer = { render(screen: string): Promise<Frame>; close(): Promise<void> };
 
+export const chromiumPath = "/usr/lib/chromium/chromium-headless-shell";
 const frameWidthPixels = 800;
 const frameHeightPixels = 480;
 const frameTimeoutMs = 2_000;
@@ -22,7 +23,7 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
 
   async function launch(): Promise<Page> {
     const browser = await puppeteer.launch({
-      executablePath: "/usr/lib/chromium/chromium-headless-shell",
+      executablePath: chromiumPath,
       headless: "shell",
       args: [
         "--no-sandbox",

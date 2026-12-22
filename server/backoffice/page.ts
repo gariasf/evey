@@ -1,7 +1,7 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place), the name filter, the button that puts an ingredient on hand or takes it out, the
-// plan's stepper and the way to Week's picker. A section's own page and routes are in the file
-// named after it.
+// in place and queues taps), the name filter, the button that puts an ingredient on hand or takes
+// it out, the plan's stepper and the way to Week's picker. A section's own page and routes are in
+// the file named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
@@ -78,6 +78,7 @@ form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
 .shop-fields { display: flex; gap: 0.3rem; }
 .shown-last { order: 1; }
+html:not([data-unreachable]) .as-of { display: none; }
 </style>
 </head>
 <body>
@@ -95,16 +96,98 @@ function applyFilter() {
     line.hidden = !line.dataset.name.includes(text.toLowerCase());
   }
 }
+let fieldEdited = false;
 document.addEventListener("input", (event) => {
-  if (!event.target.matches("[data-filter]")) return;
+  if (!event.target.matches("[data-filter]")) {
+    fieldEdited = true;
+    return;
+  }
   sessionStorage.setItem(location.pathname, event.target.value);
   applyFilter();
 });
+function redrawFrom(drawnText) {
+  const drawn = new DOMParser().parseFromString(drawnText, "text/html");
+  const main = drawn.querySelector("main");
+  if (!main) return false;
+  for (const { id } of document.querySelectorAll("main details[open]")) {
+    main.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
+  }
+  document.querySelector("main").replaceWith(main);
+  queuedTaps().forEach(showTap);
+  applyFilter();
+  return true;
+}
+// Queued taps are kept on the phone, as /shopping/taps takes them, until the server has answered them.
+const tapQueueKey = "evey-queued-taps";
+const answerWaitMs = 5000;
+const onShoppingList = location.pathname === "/shopping";
+const queuedTaps = () => JSON.parse(localStorage.getItem(tapQueueKey) ?? "[]");
+const queueTaps = (taps) => localStorage.setItem(tapQueueKey, JSON.stringify(taps));
+const unreachableMark = "data-unreachable";
+function showTap(tap) {
+  const [kind, ingredientKey] = tap.split(" ");
+  const button = [...document.querySelectorAll('[name="tap"]')].find(
+    ({ value }) => value === kind + " " + ingredientKey,
+  );
+  if (!button) return;
+  const ticked = kind === "tick";
+  button.value = (ticked ? "untick " : "tick ") + ingredientKey;
+  button.setAttribute("aria-pressed", ticked);
+  button.querySelector(".mark").textContent = ticked ? "✓" : "";
+}
+async function pageText(path) {
+  const response = await fetch(path, { signal: AbortSignal.timeout(answerWaitMs) });
+  if (!response.ok) throw new Error(path + " answered " + response.status);
+  return response.text();
+}
+async function sendTapsAndRedraw() {
+  const taps = queuedTaps();
+  if (taps.length === 0 && !onShoppingList) return;
+  try {
+    if (taps.length > 0) {
+      const response = await fetch("/shopping/taps", {
+        method: "POST",
+        body: new URLSearchParams(taps.map((tap) => ["tap", tap])),
+        redirect: "manual",
+        signal: AbortSignal.timeout(answerWaitMs),
+      });
+      if (response.type !== "opaqueredirect") throw new Error("the taps were not taken");
+    }
+    // The worker's kept list lacks these taps until it has read the list again, so they stay queued.
+    const list = await pageText("/shopping");
+    if (list.includes("<html " + unreachableMark)) throw new Error("the list is a kept copy");
+    queueTaps(queuedTaps().filter((tap) => !taps.includes(tap)));
+    document.documentElement.removeAttribute(unreachableMark);
+    if (onShoppingList) redrawFrom(list);
+    else if (!fieldEdited) redrawFrom(await pageText(location.href));
+  } catch {
+    document.documentElement.setAttribute(unreachableMark, "");
+  }
+}
+let syncing = false;
+let syncAgain = false;
+async function syncTaps() {
+  syncAgain = true;
+  if (syncing) return;
+  syncing = true;
+  while (syncAgain) {
+    syncAgain = false;
+    await sendTapsAndRedraw();
+  }
+  syncing = false;
+}
 document.addEventListener("submit", async (event) => {
   const form = event.target;
   if (form.matches("[data-opens-next-page]")) return;
   event.preventDefault();
-  let redrawn = null;
+  if (form.matches("[data-queues-taps]")) {
+    const tap = event.submitter.value + " " + Date.now();
+    queueTaps([...queuedTaps(), tap]);
+    showTap(tap);
+    syncTaps();
+    return;
+  }
+  let redrawn = false;
   try {
     const response = await fetch(event.submitter?.getAttribute("formaction") ?? form.action, {
       method: "POST",
@@ -113,21 +196,26 @@ document.addEventListener("submit", async (event) => {
     });
     // A saved post redraws the page it was made on, never the page its redirect names.
     const drawn = response.type === "opaqueredirect" ? await fetch(location.href) : response;
-    redrawn = new DOMParser().parseFromString(await drawn.text(), "text/html").querySelector("main");
+    redrawn = redrawFrom(await drawn.text());
   } catch {}
-  if (!redrawn) return location.reload();
-  for (const { id } of document.querySelectorAll("main details[open]")) {
-    redrawn.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
-  }
-  document.querySelector("main").replaceWith(redrawn);
-  applyFilter();
+  if (!redrawn) location.reload();
 });
 // Going back restores the page as it was left, with a plan another page may have changed since.
 addEventListener("pageshow", (event) => {
   const [navigation] = performance.getEntriesByType("navigation");
   if (event.persisted || navigation?.type === "back_forward") location.reload();
 });
+if (onShoppingList) {
+  addEventListener("online", syncTaps);
+  addEventListener("offline", syncTaps);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") syncTaps();
+  });
+}
 applyFilter();
+queuedTaps().forEach(showTap);
+if (queuedTaps().length > 0 || document.documentElement.hasAttribute(unreachableMark)) syncTaps();
+navigator.serviceWorker?.register("/worker.js").catch(() => {});
 </script>
 </body>
 </html>
