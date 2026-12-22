@@ -15,12 +15,12 @@ after(() => {
 
 test("the time to eating report counts the recipes each chip lists, and none of the fixtures' hands-on timers exceed their hands-on minutes", () => {
   assert.deepEqual(timeToEatingReport(store).split("\n"), [
-    "20 min: 2",
-    "30 min: 2",
-    "45 min: 3",
-    "60 min: 4",
-    "Any: 4",
-    "hands-on timers exceed hands-on minutes: 0 of 4",
+    "20 min: 4",
+    "30 min: 4",
+    "45 min: 5",
+    "60 min: 6",
+    "Any: 6",
+    "hands-on timers exceed hands-on minutes: 0 of 6",
   ]);
 });
 

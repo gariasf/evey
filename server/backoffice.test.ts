@@ -92,6 +92,8 @@ test("GET /recipes lists every recipe by name, with its time to eating and batch
       "Chicken and vegetable curry: about 50 min · 30 hands-on · batch hero",
       "Ginger pork rice bowl: about 15 min · 15 hands-on · batch OK",
       "Plain rice: about 45 min · 5 hands-on · batch hero",
+      "Quick cucumber pickle: about 5 min · 5 hands-on · batch OK",
+      "Tofu miso soup: about 5 min · 5 hands-on · cook fresh",
     ],
   );
 });
@@ -102,7 +104,7 @@ test("Recipes shows a planned recipe's multiplier on its line, and none on the o
   const lines = (await backofficeApp.page("/recipes")).split("<li ").slice(1);
   assert.deepEqual(
     lines.map((line) => line.match(/<b>(×\d)<\/b>/)?.[1]),
-    [undefined, undefined, undefined, "×3"],
+    [undefined, undefined, undefined, "×3", undefined, undefined],
   );
 });
 
@@ -147,6 +149,8 @@ test("Week's picker has the five time chips, and Any lists every recipe with its
     "Chicken and vegetable curry: about 50 min · 30 hands-on",
     "Ginger pork rice bowl: about 15 min · 15 hands-on",
     "Plain rice: about 45 min · 5 hands-on",
+    "Quick cucumber pickle: about 5 min · 5 hands-on",
+    "Tofu miso soup: about 5 min · 5 hands-on",
   ]);
 });
 
@@ -159,18 +163,24 @@ test("a chip lists exactly the recipes whose time to eating fits, marks itself c
   assert.deepEqual(pickerListed(await backofficeApp.page("/week?within=30")), [
     "Chicken and cabbage pancake: about 20 min · 20 hands-on",
     "Ginger pork rice bowl: about 15 min · 15 hands-on",
+    "Quick cucumber pickle: about 5 min · 5 hands-on",
+    "Tofu miso soup: about 5 min · 5 hands-on",
   ]);
   assert.deepEqual(await namesUnder("20"), [
     "Chicken and cabbage pancake",
     "Ginger pork rice bowl",
+    "Quick cucumber pickle",
+    "Tofu miso soup",
   ]);
   assert.deepEqual(await namesUnder("45"), [
     "Chicken and cabbage pancake",
     "Ginger pork rice bowl",
     "Plain rice",
+    "Quick cucumber pickle",
+    "Tofu miso soup",
   ]);
-  assert.equal((await namesUnder("60")).length, 4);
-  assert.equal((await namesUnder("25")).length, 4);
+  assert.equal((await namesUnder("60")).length, 6);
+  assert.equal((await namesUnder("25")).length, 6);
   assert.deepEqual(
     chipsShown(await backofficeApp.page("/week?within=30")).filter((chip) =>
       chip.endsWith(" current"),
@@ -252,7 +262,12 @@ test("a chip leaves the name filter on the page, over the lines the chip lists",
   assert.match(page, /<input type="search" data-filter /);
   assert.deepEqual(
     [...page.matchAll(/<li data-name="(.*?)">/g)].map(([, names]) => names),
-    ["chicken and cabbage pancake chikin okonomiyaki", "ginger pork rice bowl shōga-yaki don"],
+    [
+      "chicken and cabbage pancake chikin okonomiyaki",
+      "ginger pork rice bowl shōga-yaki don",
+      "quick cucumber pickle kyūri no asazuke",
+      "tofu miso soup tōfu no misoshiru",
+    ],
   );
 });
 

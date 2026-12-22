@@ -21,7 +21,7 @@ test("the step sizes report prints the worst step and how many steps settled at 
     "fixture-chicken-vegetable-curry  brown   20 px",
     "fixture-chicken-vegetable-curry  season  26 px",
     "worst: fixture-chicken-vegetable-curry brown 20 px",
-    "39 px: 17",
+    "39 px: 21",
     "26 px: 1",
     "20 px: 1",
   ]);
@@ -47,7 +47,7 @@ test("a step that doesn't fit at the smallest type is reported, and the steps af
   assert.ok(lines.includes("fixture-overflowing-step         batter  under 18 px"));
   assert.deepEqual(lines.slice(-5), [
     "worst: fixture-overflowing-step batter under 18 px",
-    "39 px: 21",
+    "39 px: 25",
     "26 px: 1",
     "20 px: 1",
     "under 18 px: 1",

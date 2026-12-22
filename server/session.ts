@@ -1,7 +1,15 @@
 import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
-import { gridScreen, home, leftoverDetail, putAway, sessionStart, stepScreen } from "./screens.ts";
+import {
+  gridScreen,
+  home,
+  leftoverDetail,
+  mostPlannedOnHome,
+  putAway,
+  sessionStart,
+  stepScreen,
+} from "./screens.ts";
 import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
 
 export function walkAwaySeconds(step: Step): number {
@@ -43,7 +51,14 @@ export function pressNext(
   const shown = store.shownByFrame(frameId);
   if (shown === undefined) return;
   if (stop !== undefined) {
-    const openedId = shown.leftoverIds?.[stop];
+    const plannedRecipeIds = shown.plannedRecipeIds ?? [];
+    if (stop < plannedRecipeIds.length) {
+      const session = store.session(at);
+      const pickedEntry = planEntryFor(store.plan(at), plannedRecipeIds[stop]);
+      if (session !== undefined || pickedEntry === undefined) return;
+      return { screen: "session start", recipeId: pickedEntry.recipe.id };
+    }
+    const openedId = shown.leftoverIds?.[stop - plannedRecipeIds.length];
     const opened = openedId === undefined ? undefined : store.openLeftover(openedId, dayOf(at));
     if (opened) return { screen: "leftover detail", leftover: opened };
     const press = shown.leftoverPresses?.[stop];
@@ -243,12 +258,19 @@ export async function currentScreen(
     };
   }
   const leftovers = store.leftovers(today);
+  const plannedShown = plan.slice(0, mostPlannedOnHome);
   return {
-    screen: await home(plan[0], leftovers, today, store.batteryLow()),
+    screen: await home(
+      plannedShown,
+      plan.length - plannedShown.length,
+      leftovers,
+      today,
+      store.batteryLow(),
+    ),
     refreshKind: "full",
     shown: {
       home: true,
-      recipeId: plan[0]?.recipe.id,
+      plannedRecipeIds: plannedShown.map(({ recipe }) => recipe.id),
       leftoverIds: leftovers.map((leftover) => leftover.id),
     },
   };
