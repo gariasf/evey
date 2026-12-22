@@ -404,7 +404,7 @@ export function openStore(path: string) {
     },
     putOnHand,
     takeOut,
-    // Applies taps in the order made; one older than its ingredient's latest change is ignored.
+    // Applies taps in the order made; one older than its ingredient's latest change or tap is ignored.
     applyTaps(taps: Tap[]) {
       inTransaction(() => {
         const tapsOldestFirst = taps.toSorted(
@@ -413,6 +413,7 @@ export function openStore(path: string) {
         for (const { kind, ingredientKey, at } of tapsOldestFirst) {
           if (!ingredient(ingredientKey)?.owner?.shop) continue;
           if (selectLaterChange.get(ingredientKey, at.toISOString())) continue;
+          replaceLatestChange.run(ingredientKey, at.toISOString());
           const putsOnHand = putsOnHandByTapKind[kind];
           if (onHand(ingredientKey, dayOf(at)) === putsOnHand) continue;
           if (putsOnHand) putOnHand(ingredientKey, at);

@@ -10,7 +10,7 @@ export function addDays(day: string, days: number): string {
   return dayOf(new Date(year, month - 1, dayOfMonth + days, 12));
 }
 
-// "Thu" up to 6 days ahead, "Sat 19 Dec" from there on, where the weekday alone would be ambiguous.
+// "Thu" up to 6 days ahead, "Sat 19 Dec" from there on.
 export function comingDay(day: string, today: string): string {
   return new Date(`${day}T12:00:00`).toLocaleDateString("en-GB", {
     weekday: "short",

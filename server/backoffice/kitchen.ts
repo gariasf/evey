@@ -1,4 +1,4 @@
-// Kitchen: what is on hand and what is not, one tap to flip each, and the defaults form.
+// Kitchen: what is on hand and what is not, one tap to change each, and the defaults form.
 import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
@@ -45,8 +45,8 @@ function kitchenPage(store: Store, now: Date) {
     ]
       .filter(Boolean)
       .join(" · ");
-    const filterableNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
-    return html`<li data-name="${filterableNames}">${onHandButton({ tap: `${onHand ? "take-out" : "put-on"} ${key}`, onHand, name, detail })}</li>`;
+    const lowerCaseNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
+    return html`<li data-name="${lowerCaseNames}">${onHandButton({ tap: `${onHand ? "take-out" : "put-on"} ${key}`, onHand, name, detail })}</li>`;
   };
   const ingredients = listedIngredients(store);
   const onHand = ingredients.filter(({ key }) => store.onHand(key, today));
@@ -74,11 +74,11 @@ ${defaultFields}
 }
 
 // A tap is posted as "put-on <ingredient key>" or "take-out <ingredient key>".
-function tapsFrom(tapText: string, store: Store, at: Date): Tap[] {
-  const [press, ingredientKey] = tapText.split(" ");
+function tapFrom(tapText: string, store: Store, at: Date): Tap[] {
+  const [change, ingredientKey] = tapText.split(" ");
   if (ingredientKey === undefined) return [];
-  if (press === "put-on") return [{ kind: "marked on hand", ingredientKey, at }];
-  if (press !== "take-out") return [];
+  if (change === "put-on") return [{ kind: "marked on hand", ingredientKey, at }];
+  if (change !== "take-out") return [];
   const staple = store.ingredient(ingredientKey)?.owner?.staple;
   return [{ kind: staple ? "flagged out" : "marked not on hand", ingredientKey, at }];
 }
@@ -88,7 +88,7 @@ export function kitchen(store: Store, clock: Clock) {
     .get("/kitchen", (context) => context.html(kitchenPage(store, clock())))
     .post("/kitchen/taps", async (context) => {
       const { tap } = await context.req.parseBody();
-      store.applyTaps(tapsFrom(String(tap), store, clock()));
+      store.applyTaps(tapFrom(String(tap), store, clock()));
       return context.redirect("/kitchen", 303);
     })
     .post("/defaults", async (context) => {

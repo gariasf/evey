@@ -18,7 +18,8 @@ export function isOnHand(
   return lastDay === undefined || today <= lastDay;
 }
 
-// The day a fresh ingredient's shelf life ends; undefined for one that never leaves on its own.
+// The last day of a fresh ingredient's shelf life, past ones included; undefined for one not put on
+// hand, a staple and one with no shop.
 export function lastDayOnHand(
   ingredient: Ingredient | undefined,
   putOn: PutOn,

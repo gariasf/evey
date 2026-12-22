@@ -15,6 +15,11 @@ export function createBackoffice(store: Store, clock: Clock, lastBackup: () => D
         origin: (origin, context) => URL.parse(origin)?.host === new URL(context.req.url).host,
       }),
     )
+    .use(async (_context, next) => {
+      // A lapsed session takes out the food it used only once the store is asked for it.
+      store.session(clock());
+      await next();
+    })
     .get("/", (context) => context.redirect("/week"))
     .route("/", week(store, clock, lastBackup))
     .route("/", shopping(store, clock))

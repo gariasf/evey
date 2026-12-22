@@ -1,6 +1,7 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place), the name filter, the line one tap puts on hand or takes off, the plan's stepper and the
-// way to Week's picker. A section's own page and routes are in the file named after it.
+// in place), the name filter, the button that puts an ingredient on hand or takes it out, the
+// plan's stepper and the way to Week's picker. A section's own page and routes are in the file
+// named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";

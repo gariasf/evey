@@ -380,8 +380,8 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
     });
   const page = async (path: string) => (await app.request(path)).text();
   const tapOnKitchen = async (ingredientKey: string) => {
-    const buttonOf = new RegExp(`<button [^>]*name="tap" value="([^"]* ${ingredientKey})"`);
-    const [, tap] = (await page("/kitchen")).match(buttonOf) ?? assert.fail(ingredientKey);
+    const buttonPattern = new RegExp(`<button [^>]*name="tap" value="([^"]* ${ingredientKey})"`);
+    const [, tap] = (await page("/kitchen")).match(buttonPattern) ?? assert.fail(ingredientKey);
     return post("/kitchen/taps", { tap });
   };
   return { store: freshStore, post, postTaps, page, tapOnKitchen };
@@ -994,11 +994,11 @@ test("in a new store Kitchen lists every fixture ingredient that has a shop as n
 
 function kitchenGroups(page: string) {
   const [onHand, notOnHand] = [/^# (On hand \(\d+\))$/, /^# (Not on hand \(\d+\))$/].map(
-    (heading) => {
+    (headingPattern) => {
       const [, title] =
         linesShown(page)
-          .map((line) => line.match(heading))
-          .find(Boolean) ?? assert.fail(String(heading));
+          .map((line) => line.match(headingPattern))
+          .find(Boolean) ?? assert.fail(String(headingPattern));
       return linesUnder(title, page);
     },
   );
@@ -1097,6 +1097,31 @@ test("a tick made at the shop before a tap on Kitchen does not override it when 
   await backofficeApp.tapOnKitchen("cabbage");
   await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(1)));
   assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), false);
+});
+
+test("a tap on Kitchen that changes nothing still outdates an older tap sent later from the shop", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(3)));
+  await backofficeApp.post("/kitchen/taps", { tap: "put-on cabbage" });
+  await backofficeApp.postTaps(tapAt("untick cabbage", hoursAgo(1)));
+  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
+});
+
+test("Kitchen and Shopping no longer have on hand what a session used that lapsed with no one looking", async () => {
+  for (const path of ["/kitchen", "/shopping"]) {
+    const backofficeApp = freshBackoffice();
+    await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+    await backofficeApp.postTaps(tapAt("tick ginger", hoursAgo(20)));
+    backofficeApp.store.saveSession({
+      recipeId: "fixture-ginger-pork-bowl",
+      stepsDone: [],
+      roundsDone: 0,
+      idleFrom: hoursAgo(14),
+    });
+    const page = await backofficeApp.page(path);
+    assert.doesNotMatch(page, /<button [^>]*aria-pressed="true"/, path);
+  }
 });
 
 test("a tap on Kitchen posted from another site is refused", async () => {
