@@ -131,6 +131,145 @@ test("Week's picker and Recipes each have the name filter, and every recipe's li
   }
 });
 
+function chipsShown(page: string) {
+  return [
+    ...page.matchAll(/<a class="control" href="(\/week[^"]*)"( aria-current="true")?>(.*?)</g),
+  ].map(([, href, current, label]) => `${label} ${href}${current ? " current" : ""}`);
+}
+
+function pickerListed(page: string) {
+  const [, picker] = page.split("Pick recipes");
+  return [
+    ...picker.matchAll(
+      /<li data-name=.*?<span class="name">(.*?)<\/span><span class="quiet">(.*?)</g,
+    ),
+  ].map(([, name, estimate]) => `${name}: ${estimate}`);
+}
+
+test("Week's picker has the five time chips, and Any lists every recipe with its time to eating", async () => {
+  const page = await (await backoffice.request("/week")).text();
+  assert.deepEqual(chipsShown(page), [
+    "20 /week?within=20#pick",
+    "30 /week?within=30#pick",
+    "45 /week?within=45#pick",
+    "60 /week?within=60#pick",
+    "Any /week#pick current",
+  ]);
+  assert.ok(page.includes('id="pick"'));
+  assert.deepEqual(pickerListed(page), [
+    "Chicken and cabbage pancake: about 20 min · 20 hands-on",
+    "Chicken and vegetable curry: about 50 min · 30 hands-on",
+    "Ginger pork rice bowl: about 15 min · 15 hands-on",
+    "Plain rice: about 45 min · 5 hands-on",
+  ]);
+});
+
+test("a chip lists exactly the recipes whose time to eating fits, marks itself current and logs nothing; a value that is no chip lists every recipe", async () => {
+  const backofficeApp = freshBackoffice();
+  const namesUnder = async (within: string) =>
+    pickerListed(await backofficeApp.page(`/week?within=${within}`)).map(
+      (line) => line.split(":")[0],
+    );
+  assert.deepEqual(pickerListed(await backofficeApp.page("/week?within=30")), [
+    "Chicken and cabbage pancake: about 20 min · 20 hands-on",
+    "Ginger pork rice bowl: about 15 min · 15 hands-on",
+  ]);
+  assert.deepEqual(await namesUnder("20"), [
+    "Chicken and cabbage pancake",
+    "Ginger pork rice bowl",
+  ]);
+  assert.deepEqual(await namesUnder("45"), [
+    "Chicken and cabbage pancake",
+    "Ginger pork rice bowl",
+    "Plain rice",
+  ]);
+  assert.equal((await namesUnder("60")).length, 4);
+  assert.equal((await namesUnder("25")).length, 4);
+  assert.deepEqual(
+    chipsShown(await backofficeApp.page("/week?within=30")).filter((chip) =>
+      chip.endsWith(" current"),
+    ),
+    ["30 /week?within=30#pick current"],
+  );
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+});
+
+function weekWithWalkAwayTimer(recipeId: string, timer: { minutes: number; upToMinutes?: number }) {
+  const { store: freshStore } = freshBackoffice();
+  const recipe = freshStore.recipe(recipeId) ?? assert.fail(recipeId);
+  const [firstStep, ...laterSteps] = recipe.source.steps;
+  const timed = {
+    ...recipe,
+    source: {
+      ...recipe.source,
+      steps: [
+        { ...firstStep, timer: { ...timer, attention: "walk-away" as const } },
+        ...laterSteps,
+      ],
+    },
+  };
+  const app = createApp(renderer, { ...freshStore, recipes: () => [timed] }, () => fixedNow);
+  return async (within: string) =>
+    pickerListed(await (await app.backoffice.request(`/week?within=${within}`)).text());
+}
+
+test("a walk-away timer's range counts at its upper end, and the time to eating is rounded up to the next 5", async () => {
+  const listedUnder = weekWithWalkAwayTimer("fixture-ginger-pork-bowl", {
+    minutes: 8,
+    upToMinutes: 11,
+  });
+  assert.deepEqual(await listedUnder("30"), ["Ginger pork rice bowl: about 30 min · 15 hands-on"]);
+  assert.deepEqual(await listedUnder("20"), []);
+});
+
+test("a recipe with a walk-away timer of 2 hours or more shows its time to eating in whole hours, to the nearest, and is listed only under Any", async () => {
+  const porkListedWaiting = (minutes: number) =>
+    weekWithWalkAwayTimer("fixture-ginger-pork-bowl", { minutes });
+  const listedAtTwoHours = porkListedWaiting(120);
+  assert.deepEqual(await listedAtTwoHours("any"), [
+    "Ginger pork rice bowl: about 2 h · 15 min hands-on",
+  ]);
+  assert.deepEqual(await listedAtTwoHours("60"), []);
+  assert.deepEqual(await porkListedWaiting(140)("any"), [
+    "Ginger pork rice bowl: about 3 h · 15 min hands-on",
+  ]);
+  assert.deepEqual(await porkListedWaiting(12 * 60 + 50)("any"), [
+    "Ginger pork rice bowl: about 13 h · 15 min hands-on",
+  ]);
+  const listedUnderTwoHours = porkListedWaiting(100);
+  assert.deepEqual(await listedUnderTwoHours("any"), [
+    "Ginger pork rice bowl: about 115 min · 15 hands-on",
+  ]);
+  assert.deepEqual(await listedUnderTwoHours("60"), []);
+});
+
+test("each planned recipe on Week shows the estimate its picker line shows", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-chicken-vegetable-curry", multiplier: "3" });
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
+  const page = await backofficeApp.page("/week?within=20");
+  assert.deepEqual(
+    [
+      ...page.matchAll(
+        /<li class="planned">.*?<span class="name">(.*?)<\/span><span class="quiet">(.*?)</g,
+      ),
+    ].map(([, name, estimate]) => `${name}: ${estimate}`),
+    [
+      "Chicken and vegetable curry: about 50 min · 30 hands-on",
+      "Plain rice: about 45 min · 5 hands-on",
+    ],
+  );
+});
+
+test("a chip leaves the name filter on the page, over the lines the chip lists", async () => {
+  const page = await (await backoffice.request("/week?within=30")).text();
+  assert.match(page, /<input type="search" data-filter /);
+  assert.deepEqual(
+    [...page.matchAll(/<li data-name="(.*?)">/g)].map(([, names]) => names),
+    ["chicken and cabbage pancake chikin okonomiyaki", "ginger pork rice bowl shōga-yaki don"],
+  );
+});
+
 test("Week's picker offers + alone on a recipe that is not planned, and − ×N + on a planned one; − at ×1 removes it and + stops at ×6", async () => {
   const backofficeApp = freshBackoffice();
   const stepperOf = async (recipeId: string) => {

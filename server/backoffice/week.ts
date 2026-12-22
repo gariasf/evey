@@ -5,6 +5,7 @@ import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf, type Leftover, leftoverPresses, phoneDate, pressesOffered } from "../leftovers.ts";
 import { multipliers, type Store } from "../store.ts";
+import { chipMinutes, timeToEatingLabel, timeToEatingMinutes } from "../time-to-eating.ts";
 import { byEnglishName, filterableNames, nameFilter, page, refused } from "./page.ts";
 
 const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
@@ -33,7 +34,12 @@ function leftoverLine(leftover: Leftover) {
 <form method="post" action="/leftovers/${leftover.id}" class="below-line">${presses}</form></li>`;
 }
 
-function weekPage(store: Store, now: Date, lastBackup: Date | undefined) {
+function weekPage(
+  store: Store,
+  now: Date,
+  lastBackup: Date | undefined,
+  withinMinutes: number | undefined,
+) {
   const recipes = store.recipes().toSorted(byEnglishName);
   const plan = store.plan(now);
   const leftovers = store.leftovers(dayOf(now));
@@ -42,14 +48,20 @@ function weekPage(store: Store, now: Date, lastBackup: Date | undefined) {
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
   const planLines = plan.map(
     ({ recipe, multiplier }) =>
-      html`<li class="planned"><span class="line-text"><span class="name">${recipe.source.name.english}</span></span>
+      html`<li class="planned"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></span>
 <form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form>
 <div class="below-line">${stepper(recipe.id, multiplier)}</div></li>`,
   );
-  const pickerLines = recipes.map(
-    (recipe) =>
-      html`<li data-name="${filterableNames(recipe)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipe.additions.batchRating}</span></span>
+  const pickerLines = recipes
+    .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
+    .map(
+      (recipe) =>
+        html`<li data-name="${filterableNames(recipe)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span><span class="quiet">${recipe.additions.batchRating}</span></span>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0)}</li>`,
+    );
+  const chips = [...chipMinutes, undefined].map(
+    (minutes) =>
+      html`<a class="control" href="/week${minutes === undefined ? "" : `?within=${minutes}`}#pick"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes ?? "Any"}</a>`,
   );
   return page(
     "week",
@@ -71,7 +83,8 @@ ${
 <input name="dish" aria-label="Or as free text" placeholder="Or as free text">
 <button>Add</button>
 </form></details>
-<h2>Pick recipes</h2>
+<h2 id="pick">Pick recipes</h2>
+<p class="chips">${chips}</p>
 ${nameFilter}
 <ul class="lines">${pickerLines}</ul>
 ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
@@ -80,7 +93,11 @@ ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
 
 export function week(store: Store, clock: Clock, lastBackup: () => Date | undefined) {
   return new Hono()
-    .get("/week", (context) => context.html(weekPage(store, clock(), lastBackup())))
+    .get("/week", (context) => {
+      const within = context.req.query("within");
+      const withinMinutes = chipMinutes.find((minutes) => String(minutes) === within);
+      return context.html(weekPage(store, clock(), lastBackup(), withinMinutes));
+    })
     .post("/plan", async (context) => {
       const { recipe, multiplier } = await context.req.parseBody();
       if (!store.planRecipe(String(recipe), clock(), Number(multiplier))) {
