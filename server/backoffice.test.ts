@@ -81,32 +81,18 @@ test("Shopping says nothing is to buy yet", async () => {
   assert.ok((await (await backoffice.request("/shopping")).text()).includes("Nothing to buy yet."));
 });
 
-test("GET /recipes lists every recipe by name, with its batch rating and source link", async () => {
+test("GET /recipes lists every recipe by name, with its time to eating and batch rating", async () => {
   const page = await (await backoffice.request("/recipes")).text();
-  const recipes = store
-    .recipes()
-    .sort((first, second) => first.source.name.english.localeCompare(second.source.name.english));
-  const positions = recipes.map((recipe) => page.indexOf(recipe.source.name.english));
-  assert.ok(
-    positions.every((position, index) => position > (positions[index - 1] ?? 0)),
-    "sorted by name",
-  );
-  for (const { source, additions } of recipes) {
-    assert.ok(page.includes(source.name.romaji), source.name.romaji);
-    assert.ok(page.includes(`href="${source.reference.video}"`), source.reference.video);
-    assert.ok(additions.batchRating && page.includes(additions.batchRating), source.name.english);
-  }
-});
-
-test("GET /recipes shows an adapted recipe's adaptation note beside its source link, and none on the others", async () => {
-  const page = await (await backoffice.request("/recipes")).text();
-  const adaptedItems = page.split("<li ").filter((item) => item.includes("Adapted:"));
-  assert.equal(adaptedItems.length, 1);
-  assert.ok(adaptedItems[0].includes('href="https://example.com/fixture-kitchen/4"'));
-  assert.ok(
-    adaptedItems[0].includes(
-      "Adapted: Prawns swapped for chicken thigh, keeping the no-shellfish rule.",
+  assert.deepEqual(
+    [...page.matchAll(/<span class="name">(.*?)<\/span><span class="quiet">(.*?)</g)].map(
+      ([, name, detail]) => `${name}: ${detail}`,
     ),
+    [
+      "Chicken and cabbage pancake: about 20 min · 20 hands-on · cook fresh",
+      "Chicken and vegetable curry: about 50 min · 30 hands-on · batch hero",
+      "Ginger pork rice bowl: about 15 min · 15 hands-on · batch OK",
+      "Plain rice: about 45 min · 5 hands-on · batch hero",
+    ],
   );
 });
 
@@ -640,4 +626,223 @@ test("a leftover press, an addition or a default posted from another site is ref
   }
   assert.deepEqual(backofficeApp.store.leftovers("2026-12-06"), [rice]);
   assert.equal(backofficeApp.store.fallbackKeepDays(), 3);
+});
+
+// What a page shows as text: a line per list item, paragraph or form, and "# " before a heading.
+function linesShown(page: string) {
+  const [, main] = page.match(/<main>([\s\S]*)<\/main>/) ?? [];
+  return (main ?? "")
+    .replaceAll("\n", " ")
+    .replaceAll(/<h[12][^>]*>/g, "\n# ")
+    .replaceAll(/<\/(?:li|h1|h2|p|form)>/g, "\n")
+    .replaceAll(/<[^>]*>/g, " ")
+    .split("\n")
+    .map((line) => line.replaceAll(/\s+/g, " ").trim())
+    .filter((line) => line !== "");
+}
+
+function linesUnder(heading: string, page: string) {
+  const lines = linesShown(page);
+  const start = lines.indexOf(`# ${heading}`) + 1;
+  assert.ok(start > 0, `no heading ${heading}`);
+  const end = lines.findIndex((line, index) => index >= start && line.startsWith("# "));
+  return lines.slice(start, end < 0 ? undefined : end);
+}
+
+test("a recipe's page lists each ingredient under its shelf name with its amount, at ×1 when it is not planned and at the plan's multiplier when it is", async () => {
+  const backofficeApp = freshBackoffice();
+  const ingredients = async () =>
+    linesUnder("Ingredients", await backofficeApp.page("/recipes/fixture-ginger-pork-bowl"));
+  assert.deepEqual(await ingredients(), [
+    "250 g Shoulder, sliced thinly sliced",
+    "1 knob Root ginger",
+    "2 tbsp soy sauce",
+    "2 tbsp Rice seasoning",
+    "1 tsp Sunflower oil",
+    "Fine sea salt to taste",
+    "300 g cooked rice ✓ on hand",
+  ]);
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "2" });
+  assert.deepEqual(await ingredients(), [
+    "500 g Shoulder, sliced thinly sliced",
+    "2 knob Root ginger",
+    "4 tbsp soy sauce",
+    "4 tbsp Rice seasoning",
+    "2 tsp Sunflower oil",
+    "Fine sea salt to taste",
+    "600 g cooked rice ✓ on hand",
+  ]);
+});
+
+test("on a recipe's page a fixed line and a line with no amount read as written at any multiplier", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "3" });
+  assert.deepEqual(
+    linesUnder("Ingredients", await backofficeApp.page("/recipes/fixture-plain-rice")),
+    ["900 ml raw Sushi rice", "990 ml water ✓ on hand", "1 piece Dried kelp"],
+  );
+  await backofficeApp.post("/plan", {
+    recipe: "fixture-chicken-cabbage-pancake",
+    multiplier: "6",
+  });
+  assert.equal(
+    linesUnder(
+      "Ingredients",
+      await backofficeApp.page("/recipes/fixture-chicken-cabbage-pancake"),
+    ).at(-1),
+    "Squeeze mayo to finish",
+  );
+});
+
+test("an ingredient put on hand carries the on-hand mark on a recipe's page through its shelf life, and loses it the day after", async () => {
+  let now = new Date("2026-12-05T18:30:00Z");
+  const backofficeApp = freshBackoffice(() => now);
+  const cabbageLine = async () =>
+    linesUnder(
+      "Ingredients",
+      await backofficeApp.page("/recipes/fixture-chicken-cabbage-pancake"),
+    ).find((line) => line.includes("cabbage"));
+  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded");
+  backofficeApp.store.putOnHand("cabbage", "2026-12-05");
+  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded ✓ on hand");
+  now = new Date("2026-12-10T18:30:00Z");
+  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded ✓ on hand");
+  now = new Date("2026-12-11T18:30:00Z");
+  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded");
+});
+
+test("a recipe's page lists the steps in display order, each with the timer, done-cue and equipment it has", async () => {
+  const backofficeApp = freshBackoffice();
+  assert.deepEqual(
+    linesUnder("Steps", await backofficeApp.page("/recipes/fixture-ginger-pork-bowl")),
+    [
+      "1 Grate the ginger into the soy sauce and mirin",
+      "2 Fry the pork in the oil over high heat 3–4 min hands-on · until no pink remains · frying pan",
+      "3 Pour in the ginger sauce and toss 1 min hands-on · until the sauce clings · frying pan",
+      "4 Season with salt and spoon over the rice",
+    ],
+  );
+  const rice = backofficeApp.store.recipe("fixture-plain-rice") ?? assert.fail("no rice");
+  backofficeApp.store.importRecipe({
+    ...rice,
+    source: { ...rice.source, steps: rice.source.steps.toReversed() },
+  });
+  assert.deepEqual(linesUnder("Steps", await backofficeApp.page("/recipes/fixture-plain-rice")), [
+    "1 Rinse the rice until the water runs clear",
+    "2 Soak the rice in the water 30 min",
+    "3 Lay the kombu on top and cook 40 min walk-away · rice cooker",
+    "4 Lift out the kombu and fluff the rice",
+  ]);
+});
+
+test("a recipe's page shows the dish's names, its source link, its adaptation and the source's notes, and no heading for notes it lacks", async () => {
+  const pork = await (await backoffice.request("/recipes/fixture-ginger-pork-bowl")).text();
+  assert.deepEqual(linesShown(pork).slice(0, 4), [
+    "‹ Recipes",
+    "# Ginger pork rice bowl",
+    "Shōga-yaki don",
+    "Source: Fixture Kitchen, day 1 , by Fixture Cook",
+  ]);
+  assert.ok(pork.includes('href="https://example.com/fixture-kitchen/1"'));
+  assert.deepEqual(linesUnder("Notes from the source", pork), ["Half-frozen pork slices thinner."]);
+  const pancake = await (
+    await backoffice.request("/recipes/fixture-chicken-cabbage-pancake")
+  ).text();
+  assert.ok(
+    linesShown(pancake).includes(
+      "Adapted: Prawns swapped for chicken thigh, keeping the no-shellfish rule.",
+    ),
+  );
+  assert.ok(!pancake.includes("Notes from the source"));
+  assert.ok(!pork.includes("Adapted:"));
+});
+
+test("a recipe's page shows our additions under a heading that says they are ours", async () => {
+  const oursOn = async (recipeId: string) =>
+    linesUnder(
+      "Added by evey, not the source",
+      await (await backoffice.request(`/recipes/${recipeId}`)).text(),
+    );
+  const italics = "In the steps, what is in italics is evey's too.";
+  assert.deepEqual(await oursOn("fixture-chicken-vegetable-curry"), [
+    "Batch rating: batch hero",
+    "Keeps: 4 days. Freezes well in portions.",
+    "Servings: 4 at ×1",
+    "Traditional version: Grate in half an apple instead of the honey.",
+    "Utensils: wooden spatula, grater",
+    italics,
+  ]);
+  assert.deepEqual(await oursOn("fixture-chicken-cabbage-pancake"), [
+    "Batch rating: cook fresh",
+    "Servings: 2 at ×1",
+    "Air fryer: Reheat at 180 °C for 4 minutes.",
+    italics,
+  ]);
+  assert.deepEqual(await oursOn("fixture-plain-rice"), [
+    "Batch rating: batch hero",
+    "Keeps: 1 day.",
+    italics,
+  ]);
+  assert.ok(
+    (await oursOn("fixture-ginger-pork-bowl")).includes(
+      "Tip: Let the pan smoke before the pork goes in.",
+    ),
+  );
+});
+
+test("the Plan control on a recipe's page plans it, changes its multiplier and takes it off the plan", async () => {
+  const backofficeApp = freshBackoffice();
+  const planLine = async () =>
+    linesShown(await backofficeApp.page("/recipes/fixture-plain-rice")).find((line) =>
+      line.endsWith("+"),
+    );
+  assert.equal(await planLine(), "Not planned +");
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
+  assert.equal(await planLine(), "Planned − ×1 +");
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "2" });
+  assert.equal(await planLine(), "Planned − ×2 +");
+  assert.match(
+    await backofficeApp.page("/recipes/fixture-plain-rice"),
+    /<form method="post" action="\/plan" class="stepper"><input type="hidden" name="recipe" value="fixture-plain-rice">/,
+  );
+  await backofficeApp.post("/plan/remove", { recipe: "fixture-plain-rice" });
+  assert.equal(await planLine(), "Not planned +");
+});
+
+test("a recipe's page has no process grid and no gloss, where the terminal glosses the same words", async () => {
+  const page = await (await backoffice.request("/recipes/fixture-chicken-cabbage-pancake")).text();
+  assert.ok(!page.includes("<table"));
+  for (const help of ["local word", "local phrase", "squeeze thin lines", "about a tablespoon"]) {
+    assert.ok(!page.includes(help), help);
+  }
+});
+
+test("a recipe opens on its page from Recipes, from Week's picker and from the plan, and its way back keeps the time chip", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  const opened = async (listPath: string) => {
+    const hrefs = [
+      ...(await backofficeApp.page(listPath)).matchAll(
+        /<a [^>]*href="(\/recipes\/fixture-ginger-pork-bowl[^"]*)"/g,
+      ),
+    ].map(([, href]) => href.replaceAll("&amp;", "&"));
+    const pages = await Promise.all(hrefs.map(backofficeApp.page));
+    return pages.map((page) => {
+      const [, current] = page.match(/<a href="([^"]*)" aria-current="page">/) ?? [];
+      const [, back] = page.match(/<main>\s*<p><a [^>]*href="([^"]*)"/) ?? [];
+      assert.ok(page.includes("<h1>Ginger pork rice bowl</h1>"));
+      return { current, back };
+    });
+  };
+  assert.deepEqual(await opened("/recipes"), [{ current: "/recipes", back: "/recipes" }]);
+  const fromWeek = { current: "/week", back: "/week#pick" };
+  assert.deepEqual(await opened("/week"), [fromWeek, fromWeek]);
+  const fromChip = { current: "/week", back: "/week?within=30#pick" };
+  assert.deepEqual(await opened("/week?within=30"), [fromChip, fromChip]);
+});
+
+test("a recipe evey doesn't know answers 404 with the way back to Recipes", async () => {
+  const response = await backoffice.request("/recipes/no-such-recipe");
+  assert.equal(response.status, 404);
+  assert.match(await response.text(), /<a class="control" href="\/recipes">Back to Recipes</);
 });
