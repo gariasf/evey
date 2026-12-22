@@ -110,6 +110,16 @@ test("GET /recipes shows an adapted recipe's adaptation note beside its source l
   );
 });
 
+test("Recipes shows a planned recipe's multiplier on its line, and none on the others", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "3" });
+  const lines = (await backofficeApp.page("/recipes")).split("<li ").slice(1);
+  assert.deepEqual(
+    lines.map((line) => line.match(/<b>(×\d)<\/b>/)?.[1]),
+    [undefined, undefined, undefined, "×3"],
+  );
+});
+
 test("Week's picker and Recipes each have the name filter, and every recipe's line carries its names in lower case for it", async () => {
   for (const path of ["/week", "/recipes"]) {
     const page = await (await backoffice.request(path)).text();
@@ -161,7 +171,9 @@ test("a multiplier outside 1–6, a fractional one or an unknown recipe is refus
     { recipe: "no-such-recipe", multiplier: "2" },
   ];
   for (const fields of refused) {
-    assert.equal((await postPlan(fields)).status, 400, JSON.stringify(fields));
+    const response = await postPlan(fields);
+    assert.equal(response.status, 400, JSON.stringify(fields));
+    assert.match(await response.text(), /<nav>.*<a href="\/week" aria-current="page">/);
     assert.deepEqual(planned(), plannedBefore);
   }
 });
@@ -194,8 +206,8 @@ test("a plan posted from the same host over the Umbrel's HTTPS is saved", async 
 });
 
 test("the backoffice app answers 404 for /terminal", async () => {
-  const post = { method: "POST", headers: { Origin: "http://localhost" } };
-  assert.equal((await backoffice.request("/terminal", post)).status, 404);
+  const sameHostPost = { method: "POST", headers: { Origin: "http://localhost" } };
+  assert.equal((await backoffice.request("/terminal", sameHostPost)).status, 404);
   assert.equal((await backoffice.request("/terminal")).status, 404);
 });
 
@@ -245,6 +257,10 @@ test("three recipes planned from the backoffice are listed in the order planned,
     "Ginger pork rice bowl ×2",
     "Chicken and vegetable curry ×3",
   ]);
+  assert.match(
+    await backofficeApp.page("/week"),
+    /<form method="post" action="\/plan\/remove"><input type="hidden" name="recipe" value="fixture-plain-rice"><button>Remove</,
+  );
   await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "4" });
   assert.deepEqual(planListed(await backofficeApp.page("/week")), [
     "Plain rice ×4",
@@ -356,6 +372,10 @@ test("a press the leftover doesn't offer changes nothing, and an unknown press i
 
 test("a leftover added by hand from a recipe takes its keep time, and as free text the fallback", async () => {
   const backofficeApp = freshBackoffice();
+  assert.match(
+    await backofficeApp.page("/week"),
+    /<form method="post" action="\/leftovers"[\s\S]*?<select name="recipe"[\s\S]*?<input name="dish"/,
+  );
   const added = await backofficeApp.post("/leftovers", {
     recipe: "fixture-chicken-vegetable-curry",
     dish: "",

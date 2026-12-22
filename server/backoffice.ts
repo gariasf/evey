@@ -20,5 +20,5 @@ export function createBackoffice(store: Store, clock: Clock, lastBackup: () => D
     .route("/", week(store, clock, lastBackup))
     .route("/", shopping())
     .route("/", kitchen(store, clock))
-    .route("/", recipes(store));
+    .route("/", recipes(store, clock));
 }

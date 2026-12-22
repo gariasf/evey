@@ -1,5 +1,5 @@
-// The shell every backoffice page shares: its style, the section bar and the script that redraws a
-// page in place. A section's own page and routes are in the file named after it.
+// What every backoffice section shares: the page shell (style, section bar, the script that redraws
+// in place) and the name filter. A section's own page and routes are in the file named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
 
@@ -24,11 +24,11 @@ export function page(section: Section, body: unknown) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>evey · ${sectionTitles[section]}</title>
 <style>
-:root { --tap: 44px; --accent: #0b6b58; --rule: #d9d9d9; --quiet: #5c5c5c; }
+:root { --tap-target: 44px; --accent: #0b6b58; --rule: #d9d9d9; --quiet: #5c5c5c; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0 auto; max-width: 40rem; font: 17px/1.35 system-ui, sans-serif; color: #111; background: #fff; -webkit-text-size-adjust: 100%; }
-main { padding: 0 1rem calc(var(--tap) + 3rem + env(safe-area-inset-bottom)); }
+main { padding: 0 1rem calc(var(--tap-target) + 3rem + env(safe-area-inset-bottom)); }
 h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
 a { color: var(--accent); }
@@ -36,22 +36,22 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 button, input, select { font: inherit; color: inherit; }
 .quiet { color: var(--quiet); font-size: 0.9rem; }
 nav { position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
-nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
+nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
 nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
 .lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; border-bottom: 1px solid var(--rule); }
-.words { flex: 1; min-width: 0; min-height: var(--tap); display: flex; flex-direction: column; justify-content: center; padding: 0.55rem 0; }
-.under { flex-basis: 100%; display: flex; gap: 0.3rem; padding-bottom: 0.5rem; }
-button, .control { min-width: var(--tap); min-height: var(--tap); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
+.line-text { flex: 1; min-width: 0; min-height: var(--tap-target); display: flex; flex-direction: column; justify-content: center; padding: 0.55rem 0; }
+.below-line { flex-basis: 100%; display: flex; gap: 0.3rem; padding-bottom: 0.5rem; }
+button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
 button:disabled { opacity: 0.35; }
 .control { display: grid; place-items: center; text-decoration: none; color: inherit; }
 .stepper { display: flex; align-items: center; }
 .stepper button { padding: 0; font-size: 1.3rem; }
 output { min-width: 2.4rem; text-align: center; font-weight: 600; }
-input, select { width: 100%; min-height: var(--tap); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
+input, select { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
 [role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
 .cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
 .cooking span { flex: 1; }
-summary { line-height: var(--tap); color: var(--quiet); cursor: pointer; }
+summary { line-height: var(--tap-target); color: var(--quiet); cursor: pointer; }
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
 </style>
@@ -105,7 +105,7 @@ export function refused(section: Section, title: string, message: string) {
     section,
     html`<h1>${title}</h1>
 <p>${message}</p>
-<p><a href="/${section}">Back to ${sectionTitles[section]}</a></p>`,
+<p><a class="control" href="/${section}">Back to ${sectionTitles[section]}</a></p>`,
   );
 }
 
@@ -113,7 +113,8 @@ export function byEnglishName(first: RecipeDocument, second: RecipeDocument) {
   return first.source.name.english.localeCompare(second.source.name.english);
 }
 
-// What the name filter matches a recipe's line against, as its data-name.
-export function filterName({ source: { name } }: RecipeDocument) {
+export const nameFilter = html`<input type="search" data-filter aria-label="Filter recipes by name" placeholder="Filter by name">`;
+
+export function filterableNames({ source: { name } }: RecipeDocument) {
   return `${name.english} ${name.romaji}`.toLowerCase();
 }

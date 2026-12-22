@@ -5,7 +5,7 @@ import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf, type Leftover, leftoverPresses, phoneDate, pressesOffered } from "../leftovers.ts";
 import { multipliers, type Store } from "../store.ts";
-import { byEnglishName, filterName, page, refused } from "./page.ts";
+import { byEnglishName, filterableNames, nameFilter, page, refused } from "./page.ts";
 
 const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
 
@@ -29,8 +29,8 @@ function leftoverLine(leftover: Leftover) {
     (press) =>
       html`<button name="press" value="${press}">${press[0].toUpperCase()}${press.slice(1)}</button>`,
   );
-  return html`<li><span class="words"><span class="name">${leftover.dish}</span><span class="quiet">${dates}</span></span>
-<form method="post" action="/leftovers/${leftover.id}" class="under">${presses}</form></li>`;
+  return html`<li><span class="line-text"><span class="name">${leftover.dish}</span><span class="quiet">${dates}</span></span>
+<form method="post" action="/leftovers/${leftover.id}" class="below-line">${presses}</form></li>`;
 }
 
 function weekPage(store: Store, now: Date, lastBackup: Date | undefined) {
@@ -42,13 +42,13 @@ function weekPage(store: Store, now: Date, lastBackup: Date | undefined) {
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
   const planLines = plan.map(
     ({ recipe, multiplier }) =>
-      html`<li class="planned"><span class="words"><span class="name">${recipe.source.name.english}</span></span>
+      html`<li class="planned"><span class="line-text"><span class="name">${recipe.source.name.english}</span></span>
 <form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form>
-<div class="under">${stepper(recipe.id, multiplier)}</div></li>`,
+<div class="below-line">${stepper(recipe.id, multiplier)}</div></li>`,
   );
   const pickerLines = recipes.map(
     (recipe) =>
-      html`<li data-name="${filterName(recipe)}"><span class="words"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipe.additions.batchRating}</span></span>
+      html`<li data-name="${filterableNames(recipe)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipe.additions.batchRating}</span></span>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0)}</li>`,
   );
   return page(
@@ -62,7 +62,7 @@ ${plan.length > 0 ? html`<ol class="lines">${planLines}</ol>` : html`<p class="q
 <h2 id="leftovers">Leftovers</h2>
 ${
   leftovers.length > 0
-    ? html`<ul class="lines">${leftovers.filter((leftover) => leftover.frozenOn === undefined).map(leftoverLine)}${leftovers.filter((leftover) => leftover.frozenOn !== undefined).map(leftoverLine)}</ul>`
+    ? html`<ul class="lines">${leftovers.map(leftoverLine)}</ul>`
     : html`<p class="quiet">Nothing in the fridge or the freezer.</p>`
 }
 <details id="add-leftover"><summary>Add a leftover</summary>
@@ -72,7 +72,7 @@ ${
 <button>Add</button>
 </form></details>
 <h2>Pick recipes</h2>
-<input type="search" data-filter aria-label="Filter recipes by name" placeholder="Filter by name">
+${nameFilter}
 <ul class="lines">${pickerLines}</ul>
 ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
   );
