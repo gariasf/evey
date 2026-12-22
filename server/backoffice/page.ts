@@ -36,7 +36,7 @@ h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
 a { color: var(--accent); }
 ul, ol { list-style: none; margin: 0; padding: 0; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 .quiet { color: var(--quiet); font-size: 0.9rem; }
 nav { position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
 nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
@@ -46,6 +46,7 @@ nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent
 a.line-text, .line-link { color: inherit; text-decoration: none; }
 .line-link { flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.4rem; }
 .chevron { width: 1.5rem; text-align: center; font-size: 1.5rem; color: var(--quiet); }
+a.chevron { width: var(--tap-target); line-height: var(--tap-target); text-decoration: none; }
 .text-link { display: inline-flex; align-items: center; min-height: var(--tap-target); }
 .plan-control { display: flex; align-items: center; gap: 0.6rem; }
 .read li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid var(--rule); }
@@ -64,7 +65,7 @@ button:disabled { opacity: 0.35; }
 .stepper { display: flex; align-items: center; }
 .stepper button { padding: 0; font-size: 1.3rem; }
 output { min-width: 2.4rem; text-align: center; font-weight: 600; }
-input { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
+input, select { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
 [role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
 .cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
 .cooking span { flex: 1; }
@@ -75,6 +76,8 @@ h2.shop { position: sticky; top: 0; z-index: 1; background: #fff; margin-bottom:
 summary { min-height: var(--tap-target); display: flex; align-items: center; color: var(--quiet); cursor: pointer; }
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
+.shop-fields { display: flex; gap: 0.3rem; }
+.last { order: 1; }
 </style>
 </head>
 <body>
@@ -98,8 +101,9 @@ document.addEventListener("input", (event) => {
   applyFilter();
 });
 document.addEventListener("submit", async (event) => {
-  event.preventDefault();
   const form = event.target;
+  if (form.matches("[data-opens-next-page]")) return;
+  event.preventDefault();
   let redrawn = null;
   try {
     const response = await fetch(event.submitter?.getAttribute("formaction") ?? form.action, {

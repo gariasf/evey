@@ -1,4 +1,6 @@
-// Kitchen: what is on hand and what is not, one tap to change each, and the defaults form.
+// Kitchen: what is on hand and what is not, one tap to change each, a form per ingredient, the shops
+// and the defaults.
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
@@ -9,6 +11,7 @@ import {
   type Defaults,
   defaultNames,
   largestDefault,
+  type Shop,
   type Store,
   type Tap,
 } from "../store.ts";
@@ -19,14 +22,40 @@ const defaultLabels: Record<DefaultName, string> = {
   "fresh shelf life days": "Days fresh food stays on hand, unless its ingredient says otherwise",
 };
 
-function listedIngredients(store: Store): Ingredient[] {
+const kindLabels = {
+  staple: "Staple: on hand until flagged out",
+  fresh: "Fresh: on hand until its shelf life ends or a session uses it",
+};
+
+const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
+
+const isDayCount = (days: number) =>
+  Number.isSafeInteger(days) && days >= 1 && days <= largestDefault;
+
+function usedIngredients(store: Store): Ingredient[] {
   const usedKeys = store
     .recipes()
     .flatMap(({ source }) => source.ingredients.map((line) => line.ingredientKey));
   return [...new Set(usedKeys)]
     .flatMap((key) => store.ingredient(key) ?? [])
-    .filter((ingredient) => ingredient.owner?.shop)
     .sort((first, second) => first.name.localeCompare(second.name));
+}
+
+function shopFields({ id, name }: Shop, index: number) {
+  return html`<div class="shop-fields"><input type="text" name="name ${id}" value="${name}" aria-label="Name of shop ${index + 1}" required><button name="move up" value="${id}" aria-label="Move ${name} up"${index === 0 && " disabled"}>↑</button></div>`;
+}
+
+// The shops as the form leaves them, in order; undefined when one has no name.
+function shopsFrom(fields: Record<string, unknown>, held: Shop[]): Shop[] | undefined {
+  const shops = held.map(({ id, name }) => ({
+    id,
+    name: String(fields[`name ${id}`] ?? name).trim(),
+  }));
+  if (shops.some(({ name }) => name === "")) return undefined;
+  const movedIndex = shops.findIndex(({ id }) => id === fields["move up"]);
+  if (movedIndex > 0) shops.splice(movedIndex - 1, 0, ...shops.splice(movedIndex, 1));
+  const newName = String(fields["new shop"] ?? "").trim();
+  return newName === "" ? shops : [...shops, { id: randomUUID(), name: newName }];
 }
 
 function kitchenPage(store: Store, now: Date) {
@@ -34,7 +63,12 @@ function kitchenPage(store: Store, now: Date) {
   const today = dayOf(now);
   const shopNames = new Map(store.shops().map(({ id, name }) => [id, name]));
   const flaggedOutKeys = store.flaggedOut();
-  const ingredientLine = ({ key, name, owner }: Ingredient, onHand: boolean) => {
+  const lineOf = ({ key, name, owner }: Ingredient, content: unknown) => {
+    const lowerCaseNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
+    return html`<li data-name="${lowerCaseNames}">${content}<a class="chevron" href="${ingredientPath(key)}" aria-label="Edit ${name}">›</a></li>`;
+  };
+  const ingredientLine = (ingredient: Ingredient, onHand: boolean) => {
+    const { key, name, owner } = ingredient;
     const lastDay = onHand ? store.lastDayOnHand(key) : undefined;
     const detail = [
       owner?.staple ? "staple" : "fresh",
@@ -45,10 +79,19 @@ function kitchenPage(store: Store, now: Date) {
     ]
       .filter(Boolean)
       .join(" · ");
-    const lowerCaseNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
-    return html`<li data-name="${lowerCaseNames}">${onHandButton({ tap: `${onHand ? "take-out" : "put-on"} ${key}`, onHand, name, detail })}</li>`;
+    const tap = `${onHand ? "take-out" : "put-on"} ${key}`;
+    return lineOf(ingredient, onHandButton({ tap, onHand, name, detail }));
   };
-  const ingredients = listedIngredients(store);
+  const noShopLine = (ingredient: Ingredient) => {
+    const detail = ["always on hand", ingredient.owner?.shelfName].filter(Boolean).join(" · ");
+    return lineOf(
+      ingredient,
+      html`<span class="line-text"><span class="name">${ingredient.name}</span> <span class="quiet">${detail}</span></span>`,
+    );
+  };
+  const used = usedIngredients(store);
+  const noShop = used.filter(({ owner }) => !owner?.shop);
+  const ingredients = used.filter(({ owner }) => owner?.shop);
   const onHand = ingredients.filter(({ key }) => store.onHand(key, today));
   const notOnHand = ingredients.filter(({ key }) => !store.onHand(key, today));
   const defaultFields = defaultNames.map(
@@ -65,6 +108,14 @@ ${nameFilter("ingredients")}
 <h2>Not on hand (${notOnHand.length})</h2>
 <ul class="lines">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul>
 </form>
+<h2>No shop (${noShop.length})</h2>
+<ul class="lines">${noShop.map(noShopLine)}</ul>
+<h2>Shops</h2>
+<form method="post" action="/shops" class="stacked">
+<button class="last">Save</button>
+${store.shops().map(shopFields)}
+<label>Add a shop <input type="text" name="new shop"></label>
+</form>
 <h2>Defaults</h2>
 <form method="post" action="/defaults" class="stacked">
 ${defaultFields}
@@ -72,6 +123,46 @@ ${defaultFields}
 </form>`,
   );
 }
+
+function ingredientPage(store: Store, { key, name, owner }: Ingredient) {
+  const option = (value: string, label: string, selected: boolean) =>
+    html`<option value="${value}"${selected && " selected"}>${label}</option>`;
+  const kind = owner?.staple ? "staple" : "fresh";
+  return page(
+    "kitchen",
+    html`<p><a class="text-link" href="/kitchen">‹ Kitchen</a></p>
+<h1>${name}</h1>
+<form method="post" action="${ingredientPath(key)}" class="stacked" data-opens-next-page>
+<label>Kind <select name="kind">${Object.entries(kindLabels).map(([value, label]) => option(value, label, value === kind))}</select></label>
+<label>Shelf life in days, when fresh <input type="number" name="shelfLifeDays" value="${owner?.shelfLifeDays}" min="1" max="${largestDefault}" step="1" placeholder="${store.defaults()["fresh shelf life days"]}, the default"></label>
+<label>Shop <select name="shop">${option("", "No shop: never bought, always on hand", !owner?.shop)}${store.shops().map((shop) => option(shop.id, shop.name, shop.id === owner?.shop))}</select></label>
+<label>Shelf name <input type="text" name="shelfName" value="${owner?.shelfName}"></label>
+<button>Save</button>
+</form>`,
+  );
+}
+
+function ownerHalfFrom(
+  fields: Record<string, unknown>,
+  shops: Shop[],
+): NonNullable<Ingredient["owner"]> | undefined {
+  const [kind, shelfLifeText, shop, shelfName] = ["kind", "shelfLifeDays", "shop", "shelfName"].map(
+    (name) => String(fields[name] ?? "").trim(),
+  );
+  const shelfLifeDays = Number(shelfLifeText);
+  if (!Object.hasOwn(kindLabels, kind)) return undefined;
+  if (shelfLifeText !== "" && !isDayCount(shelfLifeDays)) return undefined;
+  if (shop !== "" && !shops.some(({ id }) => id === shop)) return undefined;
+  return {
+    staple: kind === "staple",
+    ...(shelfLifeText !== "" && { shelfLifeDays }),
+    ...(shop !== "" && { shop }),
+    ...(shelfName !== "" && { shelfName }),
+  };
+}
+
+const noSuchIngredient = () =>
+  refused("kitchen", "No such ingredient", "That ingredient isn't one evey knows.");
 
 // A tap is posted as "put-on <ingredient key>" or "take-out <ingredient key>".
 function tapFrom(tapText: string, store: Store, at: Date): Tap[] {
@@ -91,19 +182,42 @@ export function kitchen(store: Store, clock: Clock) {
       store.applyTaps(tapFrom(String(tap), store, clock()));
       return context.redirect("/kitchen", 303);
     })
+    .get("/kitchen/ingredients/:key", (context) => {
+      const ingredient = store.ingredient(context.req.param("key"));
+      if (ingredient === undefined) return context.html(noSuchIngredient(), 404);
+      return context.html(ingredientPage(store, ingredient));
+    })
+    .post("/kitchen/ingredients/:key", async (context) => {
+      const key = context.req.param("key");
+      if (store.ingredient(key) === undefined) return context.html(noSuchIngredient(), 404);
+      const owner = ownerHalfFrom(await context.req.parseBody(), store.shops());
+      if (owner === undefined) {
+        return context.html(
+          refused(
+            "kitchen",
+            "Not changed",
+            `An ingredient is staple or fresh, its shelf life is empty or a whole number of days from 1 to ${largestDefault}, and its shop is one of yours or none.`,
+          ),
+          400,
+        );
+      }
+      store.editIngredient(key, owner, clock());
+      return context.redirect("/kitchen", 303);
+    })
+    .post("/shops", async (context) => {
+      const shops = shopsFrom(await context.req.parseBody(), store.shops());
+      if (shops === undefined) {
+        return context.html(refused("kitchen", "Not changed", "Each shop needs a name."), 400);
+      }
+      store.saveShops(shops);
+      return context.redirect("/kitchen", 303);
+    })
     .post("/defaults", async (context) => {
       const fields = await context.req.parseBody();
       const defaults = Object.fromEntries(
         defaultNames.map((name) => [name, Number(fields[name] || NaN)]),
       ) as Defaults;
-      if (
-        !defaultNames.every(
-          (name) =>
-            Number.isSafeInteger(defaults[name]) &&
-            defaults[name] >= 1 &&
-            defaults[name] <= largestDefault,
-        )
-      ) {
+      if (!defaultNames.every((name) => isDayCount(defaults[name]))) {
         return context.html(
           refused(
             "kitchen",

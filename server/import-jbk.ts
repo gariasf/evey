@@ -215,7 +215,11 @@ for (const [key, [name, shelfName, shop, buyCode]] of Object.entries(shippedSet.
     key: ingredientKey(key),
     name,
     units: unitsByIngredientKey[key],
-    owner: { shelfName, ...(shop !== "-" && { shop }), staple: stapleByBuyCode[buyCode] },
+    owner: store.ingredient(ingredientKey(key))?.owner ?? {
+      shelfName,
+      ...(shop !== "-" && { shop }),
+      staple: stapleByBuyCode[buyCode],
+    },
   });
 }
 const idsByDay = new Map(

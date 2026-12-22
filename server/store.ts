@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { dayOf } from "./days.ts";
 import {
   freshIngredientKeys,
@@ -82,6 +83,7 @@ export const inputKinds = [
   "marked on hand",
   "marked not on hand",
   "flagged out",
+  "ingredient edited",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -163,6 +165,9 @@ export function openStore(path: string) {
   );
   addMissingShops.run();
   const selectShops = database.prepare("SELECT id, name FROM shops ORDER BY position, id");
+  const replaceShop = database.prepare(
+    "INSERT OR REPLACE INTO shops (id, name, position) VALUES (?, ?, ?)",
+  );
   const insertRecipe = database.prepare(
     "INSERT OR REPLACE INTO recipes (id, document) VALUES (?, ?)",
   );
@@ -391,8 +396,27 @@ export function openStore(path: string) {
       });
     },
     ingredient,
+    editIngredient(key: string, owner: NonNullable<Ingredient["owner"]>, at: Date) {
+      inTransaction(() => {
+        const held = ingredient(key);
+        if (held === undefined) return;
+        if (isDeepStrictEqual({ staple: false, ...held.owner }, owner)) return;
+        // A fresh ingredient not on hand would come back, or read as flagged out, as a staple.
+        if (owner.staple && !held.owner?.staple && !onHand(key, dayOf(at))) {
+          deletePantryRow.get(key);
+        }
+        insertIngredient.run(key, JSON.stringify({ ...held, owner }));
+        insertInput.run("ingredient edited", at.toISOString());
+      });
+    },
     shops(): Shop[] {
       return selectShops.all().map((row) => ({ id: row.id as string, name: row.name as string }));
+    },
+    // Takes every shop, in the owner's order, new ones included.
+    saveShops(shops: Shop[]) {
+      inTransaction(() => {
+        for (const [index, { id, name }] of shops.entries()) replaceShop.run(id, name, index + 1);
+      });
     },
     onHand,
     lastDayOnHand(ingredientKey: string): string | undefined {
