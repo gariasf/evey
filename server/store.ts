@@ -472,7 +472,7 @@ export function openStore(path: string) {
     isOwned(name: string): boolean {
       return selectNotOwned.get(name) === undefined;
     },
-    markOwned(name: string, owned: boolean, at: Date) {
+    setOwned(name: string, owned: boolean, at: Date) {
       inTransaction(() => {
         const { changes } = (owned ? deleteNotOwned : insertNotOwned).run(name);
         if (changes > 0)

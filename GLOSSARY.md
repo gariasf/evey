@@ -144,7 +144,7 @@ An item a recipe needs that no step occupies, such as a grater or a mortar.
 _Avoid_: tool, gadget
 
 **Owned**:
-Whether the owner has an equipment kind or a utensil. Everything is owned until the owner says otherwise on Kitchen, and a recipe says what it needs that is not. A recipe that fries and carries an air-fryer note needs the fryer or the air fryer.
+Whether the owner has an equipment kind or a utensil. Everything is owned until the owner says otherwise on Kitchen, and a recipe says what it needs that is not. A recipe whose steps use the fryer and that carries an air-fryer note needs the fryer or the air fryer.
 _Avoid_: available, on hand (that is the pantry's)
 
 ### Words

@@ -13,7 +13,7 @@ const oldestTapAgeMs = 30 * 24 * 60 * 60 * 1000;
 function listLine({ ingredient, shelfName, amounts }: ShoppingLine, onHand: boolean) {
   const detail = amounts ? `${amounts} · ${ingredient.name}` : ingredient.name;
   const tap = `${onHand ? "untick" : "tick"} ${ingredient.key}`;
-  return html`<li>${tapButton({ tap, marked: onHand, name: shelfName, detail })}</li>`;
+  return html`<li>${tapButton({ tap, pressed: onHand, name: shelfName, detail })}</li>`;
 }
 
 function shoppingPage(store: Store, now: Date) {

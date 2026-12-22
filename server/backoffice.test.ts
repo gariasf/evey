@@ -1127,7 +1127,7 @@ test("Kitchen and Shopping no longer have on hand what a session used that lapse
       idleFrom: hoursAgo(14),
     });
     const page = await backofficeApp.page(path);
-    assert.doesNotMatch(page, /<button [^>]*value="(?:untick|take-out) /, path);
+    assert.doesNotMatch(page, /On hand \([1-9]/, path);
   }
 });
 
@@ -1180,7 +1180,6 @@ test("a tap marks an item not owned and a second tap marks it owned again, each 
   ]);
 });
 
-// The recipes that say what they need, as "<name>: <needs>": on Week's picker, then on their own pages.
 async function needsShown(app: { page: (path: string) => Promise<string> }, freshStore: Store) {
   const [, picker] = (await app.page("/week")).split("Pick recipes");
   const onPicker = picker.split("<li ").flatMap((line) => {

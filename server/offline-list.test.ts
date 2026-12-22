@@ -100,8 +100,9 @@ test("a list opened at home opens again away from home, and says when it is from
   assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /Root ginger/);
 });
 
+const tickedLine = 'main form:not([action="/kitchen/equipment"]) [aria-pressed="true"]';
 const linesTicked = (page: Page) =>
-  page.$$eval('main [aria-pressed="true"] .name', (names) => names.map((name) => name.textContent));
+  page.$$eval(`${tickedLine} .name`, (names) => names.map((name) => name.textContent));
 
 async function tapLine(page: Page, name: string) {
   for (const line of await page.$$("main [name=tap]")) {
@@ -136,7 +137,9 @@ test("ticks made away from home show as ticked, survive closing the page, and re
   await comeHome();
   const kitchen = await open("/kitchen");
   await kitchen.waitForFunction(
-    "document.querySelectorAll('main [aria-pressed=true]').length === 2",
+    (selector) => document.querySelectorAll(selector).length === 2,
+    {},
+    tickedLine,
   );
   assert.deepEqual(await linesTicked(kitchen), ["ginger", "soy sauce"]);
   assert.deepEqual(

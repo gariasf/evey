@@ -1,5 +1,5 @@
-// Kitchen: what is on hand and what is not, and which equipment is owned, one tap to change each; a
-// form per ingredient, the shops and the defaults.
+// Kitchen: what is on hand and what is not, and which equipment and utensils are owned, one tap to
+// change each; a form per ingredient, the shops and the defaults.
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { html } from "hono/html";
@@ -80,7 +80,7 @@ function kitchenPage(store: Store, now: Date) {
       .filter(Boolean)
       .join(" · ");
     const tap = `${onHand ? "take-out" : "put-on"} ${key}`;
-    return editableLine(ingredient, tapButton({ tap, marked: onHand, name, detail }));
+    return editableLine(ingredient, tapButton({ tap, pressed: onHand, name, detail }));
   };
   const noShopLine = (ingredient: Ingredient) => {
     const detail = ["always on hand", ingredient.owner?.shelfName].filter(Boolean).join(" · ");
@@ -89,12 +89,12 @@ function kitchenPage(store: Store, now: Date) {
       html`<span class="line-text"><span class="name">${ingredient.name}</span> <span class="quiet">${detail}</span></span>`,
     );
   };
-  const equipmentLine = (name: string) => {
+  const ownableLine = (name: string) => {
     const owned = store.isOwned(name);
     const tap = `${owned ? "not-owned" : "owned"} ${name}`;
-    return html`<li>${tapButton({ tap, marked: owned, name, detail: owned ? "owned" : "not owned" })}</li>`;
+    return html`<li>${tapButton({ tap, pressed: owned, name, detail: owned ? "owned" : "not owned" })}</li>`;
   };
-  const equipmentNames = ownableNames(store);
+  const ownable = ownableNames(store);
   const used = usedIngredients(store);
   const noShop = used.filter(({ owner }) => !owner?.shop);
   const ingredients = used.filter(({ owner }) => owner?.shop);
@@ -117,9 +117,9 @@ ${nameFilter("ingredients")}
 </form>
 <h2>No shop (${noShop.length})</h2>
 <ul class="lines">${noShop.map(noShopLine)}</ul>
-<h2>Equipment and utensils (${equipmentNames.length})</h2>
+<h2>Equipment and utensils (${ownable.length})</h2>
 <form method="post" action="/kitchen/equipment">
-<ul class="lines">${equipmentNames.map(equipmentLine)}</ul>
+<ul class="lines">${ownable.map(ownableLine)}</ul>
 </form>
 <h2>Shops</h2>
 <form method="post" action="/shops" class="stacked">
@@ -186,9 +186,9 @@ function tapFrom(tapText: string, store: Store, at: Date): Tap[] {
 }
 
 // A tap is posted as "owned <name>" or "not-owned <name>".
-function markOwnedFrom(tapText: string, store: Store, at: Date) {
+function applyOwnedTap(tapText: string, store: Store, at: Date) {
   const [, change, name] = tapText.match(/^(owned|not-owned) (.+)$/) ?? [];
-  if (ownableNames(store).includes(name)) store.markOwned(name, change === "owned", at);
+  if (ownableNames(store).includes(name)) store.setOwned(name, change === "owned", at);
 }
 
 export function kitchen(store: Store, clock: Clock) {
@@ -201,7 +201,7 @@ export function kitchen(store: Store, clock: Clock) {
     })
     .post("/kitchen/equipment", async (context) => {
       const { tap } = await context.req.parseBody();
-      markOwnedFrom(String(tap), store, clock());
+      applyOwnedTap(String(tap), store, clock());
       return context.redirect("/kitchen", 303);
     })
     .get("/kitchen/ingredients/:key", (context) => {
