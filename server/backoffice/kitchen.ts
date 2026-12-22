@@ -12,9 +12,8 @@ import {
 import { page, refused } from "./page.ts";
 
 const defaultLabels: Record<DefaultName, string> = {
-  "fallback keep days": "Days a leftover keeps when its recipe gives no keep time",
-  "freezer keep months": "Months a freezer leftover keeps",
-  "thawed keep days": "Days a thawed leftover keeps",
+  "plan age days": "Days a recipe stays in the plan",
+  "fresh shelf life days": "Days fresh food stays on hand, unless its ingredient says otherwise",
 };
 
 function kitchenPage(defaults: Defaults) {

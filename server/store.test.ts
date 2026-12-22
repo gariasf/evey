@@ -272,6 +272,27 @@ test("a store that holds M1's single plan opens with that recipe as the plan's o
   store.close();
 });
 
+test("a store that kept leftovers and was left on put away opens with nothing to undo, and its leftover rows are still there", () => {
+  const storePath = join(temporaryDirectory, "kept-leftovers.sqlite");
+  openStore(storePath).close();
+  execFileSync("sqlite3", [
+    storePath,
+    `CREATE TABLE leftovers (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_on TEXT NOT NULL, eat_by TEXT NOT NULL, ended_on TEXT, end_reason TEXT, frozen_on TEXT, dish TEXT);
+    INSERT INTO leftovers (id, recipe_id, cooked_on, eat_by) VALUES (1, 'fixture-toast', '2026-12-06', '2026-12-09');
+    ALTER TABLE opened ADD COLUMN leftover_id INTEGER;
+    INSERT INTO opened (id, screen, leftover_id) VALUES (1, 'put away', 1);
+    INSERT INTO trail (entry) VALUES ('{"undoes":"session end","recipeId":"fixture-toast","stepsDone":["toast"],"roundsDone":0,"timers":[],"multiplier":1,"leftoverId":1}'), ('{"undoes":"froze all","leftoverId":1}');`,
+  ]);
+  const store = openStore(storePath);
+  assert.equal(store.opened(), undefined);
+  assert.equal(store.popTrail(), undefined);
+  store.close();
+  const leftoverRows = execFileSync("sqlite3", [storePath, "SELECT * FROM leftovers"], {
+    encoding: "utf8",
+  });
+  assert.equal(leftoverRows, "1|fixture-toast|2026-12-06|2026-12-09||||\n");
+});
+
 test("a store brought up from M1 has one shop per shop code in use, named and ordered by the code, and - has become no shop", () => {
   const storePath = join(temporaryDirectory, "m1-shops.sqlite");
   const seeded = openStore(storePath);

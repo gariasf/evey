@@ -162,14 +162,14 @@ test("POST /terminal with the token answers home's empty state as a 1-bit frame"
 });
 
 for (const recipe of store.recipes()) {
-  test(`after planning ${recipe.id}, Next walks from home through session start and each step screen to put away`, async (context: TestContext) => {
+  test(`after planning ${recipe.id}, Next walks from home through session start and each step screen, and back to home`, async (context: TestContext) => {
     const terminal = freshTerminal();
     assert.equal(terminal.store.planRecipe(recipe.id, fixedNow), true);
     const expectedFrames = [
       `home-${recipe.id}`,
       `session-start-${recipe.id}`,
       ...recipe.source.steps.map((_, index) => `step-${recipe.id}-${index + 1}`),
-      `put-away-${recipe.id}`,
+      "home-empty",
     ];
     let body: string | undefined;
     for (const frameName of expectedFrames) {
@@ -183,7 +183,6 @@ for (const recipe of store.recipes()) {
       });
       body = nextPress(response.headers.get(terminalHeaders.frameId));
     }
-    assert.equal(terminal.store.leftovers("2026-12-06").length, 1);
     assert.deepEqual(terminal.store.plan(fixedNow), []);
   });
 }
@@ -200,37 +199,9 @@ test("each reply carries the offset of the server's local time from UTC, in minu
   }
 });
 
-test("a session ended after midnight in the server's time zone dates its leftover that day, though it is still the day before in UTC", async () => {
-  const halfPastMidnightInTokyo = new Date("2026-12-06T15:30:00Z");
-  const terminal = freshTerminal(() => halfPastMidnightInTokyo);
-  const zoneBefore = process.env.TZ;
-  process.env.TZ = "Asia/Tokyo";
-  try {
-    await openFirstStep(terminal, "fixture-chicken-vegetable-curry", halfPastMidnightInTokyo);
-    await terminal.backoffice.request("/session/end", {
-      method: "POST",
-      headers: { Origin: "http://localhost" },
-    });
-    assert.deepEqual(
-      terminal.store.leftovers("2026-12-07").map(({ cookedOn }) => cookedOn),
-      ["2026-12-07"],
-    );
-  } finally {
-    if (zoneBefore === undefined) delete process.env.TZ;
-    else process.env.TZ = zoneBefore;
-  }
-});
-
-test("each reply names the next wake: home's next change at midnight, at most 1 h ahead", async () => {
-  const nextWakeSecondsAt = async (localTime: string) => {
-    const terminal = freshTerminal(() => new Date(localTime));
-    return (await terminal.post()).headers.get(terminalHeaders.nextWakeSeconds);
-  };
-  assert.equal(await nextWakeSecondsAt("2026-12-06T12:00:00"), "3600");
-  assert.equal(await nextWakeSecondsAt("2026-12-06T23:00:00"), "3600");
-  assert.equal(await nextWakeSecondsAt("2026-12-06T23:40:00"), "1200");
-  assert.equal(await nextWakeSecondsAt("2026-12-06T23:59:59.500"), "1");
-  assert.equal(await nextWakeSecondsAt("2026-12-07T00:00:00"), "3600");
+test("each reply names the next wake, 1 h ahead", async () => {
+  const home = await freshTerminal().post();
+  assert.equal(home.headers.get(terminalHeaders.nextWakeSeconds), "3600");
 });
 
 test("each reply says how long a press keeps the terminal awake: 30 s, and 10 min in a session", async () => {
@@ -241,27 +212,9 @@ test("each reply says how long a press keeps the terminal awake: 30 s, and 10 mi
   assert.equal(firstStep.headers.get(terminalHeaders.stayAwakeSeconds), "600");
 });
 
-test("put away gives way to home, which lists the leftover until the day after its eat-by date", async () => {
-  let now = fixedNow;
-  const terminal = freshTerminal(() => now);
-  assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow), true);
-  const curry = terminal.store.recipe("fixture-chicken-vegetable-curry");
-  let response = await terminal.post();
-  for (let pressCount = 0; pressCount < (curry?.source.steps.length ?? 0) + 2; pressCount++) {
-    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
-  }
-  assertMatchesGolden("put-away-fixture-chicken-vegetable-curry", await frameOf(response));
-  assertMatchesGolden("home-leftover", await frameOf(await terminal.post()));
-  now = new Date("2026-12-10T18:30:00Z");
-  assertMatchesGolden("home-eat-today", await frameOf(await terminal.post()));
-  now = new Date("2026-12-11T18:30:00Z");
-  assertMatchesGolden("home-empty", await frameOf(await terminal.post()));
-  assert.equal(terminal.store.endedLeftovers()[0]?.ended?.reason, "aged out");
-});
-
 const hourMs = 60 * 60 * 1000;
 
-test("a session with no press for 12 h ages out: the next frame is home, listing its leftover as cooked on the day of the last press", async () => {
+test("a session with no press for 12 h ages out: the next frame is home, without its recipe", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);
   await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
@@ -271,7 +224,7 @@ test("a session with no press for 12 h ages out: the next frame is home, listing
     await frameOf(await terminal.post()),
   );
   now = new Date(fixedNow.getTime() + 12 * hourMs);
-  assertMatchesGolden("home-leftover", await frameOf(await terminal.post()));
+  assertMatchesGolden("home-empty", await frameOf(await terminal.post()));
 });
 
 test("a running walk-away timer keeps the session open past 12 h; it ages out 12 h after the timer ends", async () => {
@@ -309,10 +262,7 @@ test("a running walk-away timer keeps the session open past 12 h; it ages out 12
   assert.equal(await refreshKindAfter(12 * hourMs + 60_000), "partial", "timer still running");
   assert.equal(await refreshKindAfter(25 * hourMs - 60_000), "partial", "timer ended 11 h 59 ago");
   assert.equal(await refreshKindAfter(25 * hourMs), "full");
-  assert.deepEqual(
-    terminal.store.leftovers("2026-12-07").map(({ recipeId, cookedOn }) => [recipeId, cookedOn]),
-    [[overnight.id, "2026-12-07"]],
-  );
+  assert.deepEqual(terminal.store.plan(now), []);
 });
 
 async function openFirstStep(
@@ -327,7 +277,7 @@ async function openFirstStep(
   return terminal.post(nextPress(sessionStart.headers.get(terminalHeaders.frameId), "", pressedAt));
 }
 
-test("End session on the plan page makes the leftover and logs it; the terminal's next frame is home", async () => {
+test("End session on the plan page ends the session and logs it once; the terminal's next frame is home, without its recipe", async () => {
   const terminal = freshTerminal();
   const planPage = async () => (await terminal.backoffice.request("/week")).text();
   const endSession = (origin: string) =>
@@ -341,9 +291,8 @@ test("End session on the plan page makes the leftover and logs it; the terminal'
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("location"), "/week");
   assert.ok(!(await planPage()).includes("End session"));
-  assertMatchesGolden("home-leftover", await frameOf(await terminal.post()));
+  assertMatchesGolden("home-empty", await frameOf(await terminal.post()));
   await endSession("http://localhost");
-  assert.equal(terminal.store.leftovers("2026-12-06").length, 1);
   assert.deepEqual(
     terminal.store.inputsSince(new Date(0)).map(({ kind }) => kind),
     ["recipe planned", "recipe planned", "session ended from the phone"],
@@ -353,23 +302,15 @@ test("End session on the plan page makes the leftover and logs it; the terminal'
 const planRice = { recipe: "fixture-plain-rice", multiplier: "1" };
 const removeCurry = { recipe: "fixture-chicken-vegetable-curry" };
 
-test("a recipe added mid-session leaves the session as it was; removing the recipe being cooked the morning after ends its session with a leftover cooked on the day of the last press", async () => {
-  let now = fixedNow;
-  const terminal = freshTerminal(() => now);
+test("a recipe added mid-session leaves the session as it was; removing the recipe being cooked ends its session, and home shows the one added", async () => {
+  const terminal = freshTerminal();
   const firstStep = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   const secondStep = await terminal.post(nextPress(firstStep.headers.get(terminalHeaders.frameId)));
   const secondStepFrame = await frameOf(secondStep);
   assert.equal((await terminal.postFromPhone("/plan", planRice)).status, 303);
   assert.deepEqual(await frameOf(await terminal.post()), secondStepFrame);
-  now = new Date(fixedNow.getTime() + 11 * hourMs);
   assert.equal((await terminal.postFromPhone("/plan/remove", removeCurry)).status, 303);
-  assertMatchesGolden("home-fixture-plain-rice-leftover", await frameOf(await terminal.post()));
-  assert.deepEqual(
-    terminal.store
-      .leftovers("2026-12-06")
-      .map(({ recipeId, cookedOn, eatBy }) => ({ recipeId, cookedOn, eatBy })),
-    [{ recipeId: "fixture-chicken-vegetable-curry", cookedOn: "2026-12-06", eatBy: "2026-12-10" }],
-  );
+  assertMatchesGolden("home-fixture-plain-rice", await frameOf(await terminal.post()));
   assert.deepEqual(
     terminal.store.inputsSince(new Date(0)).map(({ kind }) => kind),
     ["recipe planned", "recipe planned", "recipe removed"],
@@ -380,13 +321,14 @@ test("a recipe added mid-session leaves the session as it was; removing the reci
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(sessionStart));
 });
 
-test("removing the recipe being cooked with no step done drops the session and makes no leftover", async () => {
+test("removing the recipe being cooked with no step done drops the session and takes nothing out of the pantry", async () => {
   const terminal = freshTerminal();
+  terminal.store.putOnHand("carrot", "2026-12-06");
   await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   await terminal.postFromPhone("/plan", planRice);
   assert.equal((await terminal.postFromPhone("/plan/remove", removeCurry)).status, 303);
   assertMatchesGolden("home-fixture-plain-rice", await frameOf(await terminal.post()));
-  assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
+  assert.equal(terminal.store.onHand("carrot", "2026-12-06"), true);
 });
 
 test("a session saved before sessions carried an idle time ages out 12 h after it is first read", async () => {
@@ -401,32 +343,27 @@ test("a session saved before sessions carried an idle time ages out 12 h after i
   assert.equal(await refreshKindAfter(13 * hourMs), "partial", "first read");
   assert.equal(await refreshKindAfter(25 * hourMs - 60_000), "partial");
   assert.equal(await refreshKindAfter(25 * hourMs), "full");
-  assert.deepEqual(
-    terminal.store.leftovers("2026-12-07").map(({ cookedOn }) => cookedOn),
-    ["2026-12-07"],
-  );
+  assert.deepEqual(terminal.store.plan(now), []);
 });
 
-test("Remove or End session arriving 12 h after the last press finds the session aged out, its leftover dated to that press", async () => {
+test("Remove or End session arriving 12 h after the last press finds the session aged out, and logs nothing", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);
-  const leftoversOn = (today: string) =>
-    terminal.store.leftovers(today).map(({ recipeId, cookedOn }) => [recipeId, cookedOn]);
   await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   now = new Date(fixedNow.getTime() + 12 * hourMs);
   await terminal.postFromPhone("/plan/remove", removeCurry);
-  assert.deepEqual(leftoversOn("2026-12-07"), [["fixture-chicken-vegetable-curry", "2026-12-06"]]);
   assert.deepEqual(terminal.store.plan(now), []);
   await openFirstStep(terminal, "fixture-plain-rice", now);
   now = new Date(fixedNow.getTime() + 36 * hourMs);
   await terminal.postFromPhone("/session/end");
-  assert.deepEqual(leftoversOn("2026-12-08"), [
-    ["fixture-plain-rice", "2026-12-07"],
-    ["fixture-chicken-vegetable-curry", "2026-12-06"],
-  ]);
+  assert.deepEqual(terminal.store.plan(now), []);
+  assert.deepEqual(
+    terminal.store.inputsSince(new Date(0)).map(({ kind }) => kind),
+    ["recipe planned", "recipe planned"],
+  );
 });
 
-test("a replayed Next on home or on the last step gets session start or put away back", async () => {
+test("a replayed Next on home or on the last step gets session start or home back", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   const home = await terminal.post();
@@ -440,45 +377,15 @@ test("a replayed Next on home or on the last step gets session start or put away
   }
   const lastPress = nextPress(response.headers.get(terminalHeaders.frameId));
   await terminal.post(lastPress);
-  assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(await terminal.post(lastPress)));
-  assert.equal(terminal.store.leftovers("2026-12-06").length, 1);
+  assertMatchesGolden("home-empty", await frameOf(await terminal.post(lastPress)));
 });
 
-test("a wake keeps session start on screen, and put away gives way to home", async () => {
+test("a wake keeps session start on screen", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   const home = await terminal.post();
   await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(await terminal.post()));
-  terminal.store.saveSession({
-    recipeId: "fixture-plain-rice",
-    stepsDone: [],
-    roundsDone: 0,
-    idleFrom: fixedNow,
-  });
-  terminal.store.saveOpened({
-    screen: "put away",
-    leftover: terminal.store.endSession(fixedNow) ?? assert.fail("no leftover"),
-  });
-  assertMatchesGolden("home-rice-leftover", await frameOf(await terminal.post()));
-});
-
-test("home lists the leftovers soonest eat-by first under the plan, and +N more past what fits", async () => {
-  const terminal = freshTerminal();
-  const recipeIds = [
-    "fixture-chicken-cabbage-pancake",
-    "fixture-chicken-vegetable-curry",
-    "fixture-ginger-pork-bowl",
-    "fixture-plain-rice",
-  ];
-  for (let count = 0; count < 12; count++) {
-    const recipeId = recipeIds[count % recipeIds.length];
-    assert.equal(terminal.store.planRecipe(recipeId, fixedNow), true);
-    terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
-    terminal.store.endSession(fixedNow);
-  }
-  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
-  assertMatchesGolden("home-overflow", await frameOf(await terminal.post()));
 });
 
 test("a recipe planned from the backoffice at ×2 makes Next on home open its session start showing ×2", async () => {
@@ -493,14 +400,14 @@ test("a recipe planned from the backoffice at ×2 makes Next on home open its se
   assertMatchesGolden("session-start-fixture-ginger-pork-bowl-x2", await frameOf(sessionStart));
 });
 
-async function walkToPutAway(terminal: ReturnType<typeof freshTerminal>, stepCount: number) {
+async function walkToSessionEnd(terminal: ReturnType<typeof freshTerminal>, stepCount: number) {
   let response = await terminal.post();
   const frames: Response[] = [];
   for (let pressCount = 0; pressCount < stepCount + 2; pressCount++) {
     response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
     frames.push(response);
   }
-  return { sessionStart: frames[0], lastStep: frames[stepCount], putAway: frames[stepCount + 1] };
+  return { sessionStart: frames[0], lastStep: frames[stepCount], homeAfter: frames[stepCount + 1] };
 }
 
 const planOnPhone = async (terminal: ReturnType<typeof freshTerminal>) =>
@@ -510,46 +417,44 @@ const planOnPhone = async (terminal: ReturnType<typeof freshTerminal>) =>
     ),
   ].map(([, name, multiplier]) => `${name} ×${multiplier}`);
 
-test("with three recipes planned, Next with nothing highlighted opens the first's session start; its last Next makes its leftover and removes that recipe only, and home then lists the two left", async () => {
+test("with three recipes planned, Next with nothing highlighted opens the first's session start; its last Next removes that recipe only and shows home with the two left", async () => {
   const terminal = freshTerminal();
   const curryId = "fixture-chicken-vegetable-curry";
   assert.equal(terminal.store.planRecipe(curryId, fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
-  const { sessionStart, putAway } = await walkToPutAway(terminal, 6);
+  const { sessionStart, homeAfter } = await walkToSessionEnd(terminal, 6);
   assertMatchesGolden(`session-start-${curryId}`, await frameOf(sessionStart));
-  assertMatchesGolden(`put-away-${curryId}`, await frameOf(putAway));
+  assert.equal(homeAfter.headers.get(terminalHeaders.refreshKind), "full");
+  assertMatchesGolden("home-two-planned", await frameOf(homeAfter.clone()));
   assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1", "Ginger pork rice bowl ×2"]);
-  const nextHome = await terminal.post();
-  assertMatchesGolden("home-two-planned", await frameOf(nextHome.clone()));
   const nextSessionStart = await terminal.post(
-    nextPress(nextHome.headers.get(terminalHeaders.frameId)),
+    nextPress(homeAfter.headers.get(terminalHeaders.frameId)),
   );
   assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(nextSessionStart));
 });
 
-test("a long Move on put away reopens the session and puts the recipe back in its place at its multiplier", async () => {
+test("a long Move on the home after the last Next reopens the session and puts the recipe back in its place at its multiplier", async () => {
   const terminal = freshTerminal();
   const minuteBefore = new Date(fixedNow.getTime() - 60_000);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", minuteBefore, 2), true);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
-  const { lastStep, putAway } = await walkToPutAway(terminal, 4);
+  const { lastStep, homeAfter } = await walkToSessionEnd(terminal, 4);
   const lastStepFrame = await frameOf(lastStep);
   assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1"]);
-  const reopened = await terminal.post(undoPress(putAway.headers.get(terminalHeaders.frameId)));
+  const reopened = await terminal.post(undoPress(homeAfter.headers.get(terminalHeaders.frameId)));
   assert.deepEqual(await frameOf(reopened), lastStepFrame);
   assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×2", "Plain rice ×1"]);
-  assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
 });
 
 test("a long Move puts the cooked recipe back ahead of one planned after its last Next", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
-  const { putAway } = await walkToPutAway(terminal, 4);
+  const { homeAfter } = await walkToSessionEnd(terminal, 4);
   now = new Date(fixedNow.getTime() + 60_000);
   await terminal.postFromPhone("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
-  await terminal.post(undoPress(putAway.headers.get(terminalHeaders.frameId)));
+  await terminal.post(undoPress(homeAfter.headers.get(terminalHeaders.frameId)));
   assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1", "Ginger pork rice bowl ×1"]);
   assert.equal(terminal.store.session(now)?.recipeId, "fixture-plain-rice");
 });
@@ -846,12 +751,6 @@ test("a step that overflows at the smallest type fails the frame with its recipe
   );
 });
 
-function cookedOnSunday(terminal: ReturnType<typeof freshTerminal>, recipeId: string) {
-  assert.equal(terminal.store.planRecipe(recipeId, fixedNow), true);
-  terminal.store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
-  return terminal.store.endSession(fixedNow) ?? assert.fail("no leftover");
-}
-
 function pressStop(
   terminal: ReturnType<typeof freshTerminal>,
   response: Response,
@@ -863,143 +762,31 @@ function pressStop(
   );
 }
 
-test("home lists each leftover row as a Move stop rectangle; a step frame with no gloss sends no stops", async () => {
+test("session start and a step frame with no gloss send no Move stops", async () => {
   const terminal = freshTerminal();
-  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
-  cookedOnSunday(terminal, "fixture-plain-rice");
-  const home = await terminal.post();
-  assert.equal(home.headers.get(terminalHeaders.moveStops), "24,121,752,33 24,154,752,34");
-  assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
-  const sessionStart = await terminal.post(
-    nextPress((await terminal.post()).headers.get(terminalHeaders.frameId)),
-  );
-  assert.equal(sessionStart.headers.get(terminalHeaders.moveStops), null);
-  const step = await terminal.post(nextPress(sessionStart.headers.get(terminalHeaders.frameId)));
-  assert.equal(step.headers.get(terminalHeaders.refreshKind), "partial");
+  const step = await openFirstStep(terminal, "fixture-plain-rice");
   assert.equal(step.headers.get(terminalHeaders.moveStops), null);
-});
-
-test("a picked leftover opens its detail; froze some, thawed and finished change home on a fixed clock", async () => {
-  let now = fixedNow;
-  const terminal = freshTerminal(() => now);
-  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
-  let response = await pressStop(terminal, await terminal.post(), 0);
-  assertMatchesGolden("leftover-detail-fridge", await frameOf(response));
-  assert.equal(response.headers.get(terminalHeaders.moveStops)?.split(" ").length, 3);
-  response = await pressStop(terminal, response, 2);
-  assertMatchesGolden("home-frozen", await frameOf(response));
-  now = new Date("2026-12-14T18:30:00Z");
-  response = await pressStop(terminal, await terminal.post(), 0, now);
-  assertMatchesGolden("leftover-detail-freezer", await frameOf(response));
-  response = await pressStop(terminal, response, 0, now);
-  assertMatchesGolden("home-thawed", await frameOf(response));
-  response = await pressStop(terminal, await pressStop(terminal, response, 0, now), 0, now);
-  assertMatchesGolden("home-empty", await frameOf(response));
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "froze some", "thawed", "finished"],
-  );
-});
-
-test("froze all on a fridge leftover's detail moves it: home lists it frozen that day only, and the same press sent twice moves it once", async () => {
-  const terminal = freshTerminal();
-  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
-  const detail = await pressStop(terminal, await terminal.post(), 0);
-  const frozeAllPress = nextPress(detail.headers.get(terminalHeaders.frameId), "1");
-  await terminal.post(frozeAllPress);
-  assertMatchesGolden("home-frozen-all", await frameOf(await terminal.post(frozeAllPress)));
-  assert.deepEqual(
-    terminal.store
-      .leftovers("2026-12-06")
-      .map(({ cookedOn, frozenOn }) => ({ cookedOn, frozenOn })),
-    [{ cookedOn: "2026-12-06", frozenOn: "2026-12-06" }],
-  );
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "froze all"],
-  );
-});
-
-test("Next with nothing picked on a leftover's detail goes home and changes nothing", async () => {
-  const terminal = freshTerminal();
-  const leftover = cookedOnSunday(terminal, "fixture-plain-rice");
-  const detail = await pressStop(terminal, await terminal.post(), 0);
-  const home = await terminal.post(nextPress(detail.headers.get(terminalHeaders.frameId)));
-  assertMatchesGolden("home-rice-leftover", await frameOf(home));
-  assert.deepEqual(terminal.store.leftovers("2026-12-06"), [leftover]);
-});
-
-test("Next with nothing picked on a leftover's detail goes home with a plan set, and opens no session start", async () => {
-  const terminal = freshTerminal();
-  cookedOnSunday(terminal, "fixture-plain-rice");
+  assert.equal(step.headers.get(terminalHeaders.refreshKind), "partial");
+  terminal.store.removeFromPlan("fixture-plain-rice", fixedNow);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   const home = await terminal.post();
-  const detail = await pressStop(terminal, home, 1);
-  const response = await terminal.post(nextPress(detail.headers.get(terminalHeaders.frameId)));
-  assert.deepEqual(await frameOf(response), await frameOf(home));
+  const sessionStart = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assert.equal(sessionStart.headers.get(terminalHeaders.moveStops), null);
 });
 
-test("froze some on put away adds a freezer leftover, and the same press sent twice adds one", async () => {
+test("a stop past home's last changes nothing", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
-  let response = await terminal.post();
-  for (let pressCount = 0; pressCount < 6; pressCount++) {
-    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
-  }
-  assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(response));
-  assert.equal(response.headers.get(terminalHeaders.moveStops)?.split(" ").length, 2);
-  const frozeSomePress = nextPress(response.headers.get(terminalHeaders.frameId), "1");
-  await terminal.post(frozeSomePress);
-  assertMatchesGolden("home-rice-frozen", await frameOf(await terminal.post(frozeSomePress)));
-  assert.deepEqual(
-    terminal.store.leftovers("2026-12-06").map((leftover) => leftover.frozenOn),
-    [undefined, "2026-12-06"],
-  );
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "froze some"],
-  );
-});
-
-test("froze all on put away leaves the session's leftover in the freezer only", async () => {
-  const terminal = freshTerminal();
-  const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
-  const putAway = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
-  await pressStop(terminal, putAway, 0);
-  assert.deepEqual(
-    terminal.store.leftovers("2026-12-06").map((leftover) => leftover.frozenOn),
-    ["2026-12-06"],
-  );
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "froze all"],
-  );
-});
-
-test("a stop past the frame's last, or a leftover ended meanwhile, changes nothing", async () => {
-  const terminal = freshTerminal();
-  const leftover = cookedOnSunday(terminal, "fixture-plain-rice");
   const home = await terminal.post();
-  assertMatchesGolden("home-rice-leftover", await frameOf(await pressStop(terminal, home, 1)));
-  const detail = await pressStop(terminal, home, 0);
-  terminal.store.pressLeftover(leftover.id, "finished", fixedNow);
-  assertMatchesGolden("home-empty", await frameOf(await pressStop(terminal, detail, 1)));
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "finished"],
-  );
+  assertMatchesGolden("home-fixture-plain-rice", await frameOf(await pressStop(terminal, home, 1)));
 });
 
-test("home's Move stops are each planned recipe in the order planned, then each leftover; Next on a recipe's stop opens that recipe's session start, and Next there starts its session at its multiplier", async () => {
+test("home's Move stops are each planned recipe in the order planned; Next on a recipe's stop opens that recipe's session start, and Next there starts its session at its multiplier", async () => {
   const terminal = freshTerminal();
-  cookedOnSunday(terminal, "fixture-plain-rice");
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow, 2), true);
   const home = await terminal.post();
-  assert.equal(
-    home.headers.get(terminalHeaders.moveStops),
-    "24,46,752,76 24,125,752,34 24,215,752,33",
-  );
+  assert.equal(home.headers.get(terminalHeaders.moveStops), "24,46,752,76 24,125,752,34");
   assertMatchesGolden(
     "session-start-fixture-ginger-pork-bowl",
     await frameOf(await pressStop(terminal, home, 0)),
@@ -1026,20 +813,8 @@ test("Next on the stop of a recipe that left the plan after home was drawn start
   assert.equal(terminal.store.session(fixedNow), undefined);
 });
 
-test("a leftover's detail opens from its stop, after the planned recipes' stops", async () => {
+test("home lists four planned recipes as the first large and three rows, and six as the same four and +2 more", async () => {
   const terminal = freshTerminal();
-  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
-  assert.equal(terminal.store.planRecipe("fixture-plain-rice", fixedNow), true);
-  assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
-  const detail = await pressStop(terminal, await terminal.post(), 2);
-  assertMatchesGolden("leftover-detail-fridge", await frameOf(detail));
-});
-
-test("home lists four planned recipes as the first large and three rows, and six as the same four and +2 more, with the leftovers in the room left", async () => {
-  const terminal = freshTerminal();
-  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
-  cookedOnSunday(terminal, "fixture-plain-rice");
-  cookedOnSunday(terminal, "fixture-chicken-cabbage-pancake");
   const plan = (recipeId: string, multiplier = 1) =>
     assert.equal(terminal.store.planRecipe(recipeId, fixedNow, multiplier), true);
   plan("fixture-ginger-pork-bowl");
@@ -1047,30 +822,13 @@ test("home lists four planned recipes as the first large and three rows, and six
   plan("fixture-plain-rice");
   plan("fixture-chicken-vegetable-curry", 3);
   const fourPlanned = await terminal.post();
-  assert.equal(fourPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 7);
+  assert.equal(fourPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 4);
   assertMatchesGolden("home-four-planned", await frameOf(fourPlanned));
   plan("fixture-miso-soup");
   plan("fixture-cucumber-pickle", 2);
   const sixPlanned = await terminal.post();
-  assert.equal(sixPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 7);
+  assert.equal(sixPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 4);
   assertMatchesGolden("home-six-planned", await frameOf(sixPlanned));
-});
-
-test("leftovers added by hand on the phone, from a recipe and as free text, show on home", async () => {
-  const terminal = freshTerminal();
-  const additions: Record<string, string>[] = [
-    { recipe: "fixture-ginger-pork-bowl" },
-    { dish: "Extra tare" },
-  ];
-  for (const fields of additions) {
-    const response = await terminal.backoffice.request("/leftovers", {
-      method: "POST",
-      headers: { Origin: "http://localhost" },
-      body: new URLSearchParams(fields),
-    });
-    assert.equal(response.status, 303);
-  }
-  assertMatchesGolden("home-added-by-hand", await frameOf(await terminal.post()));
 });
 
 test("a battery below 3490 mV shows low battery on home and in the backoffice until it reads above", async () => {
@@ -1123,15 +881,6 @@ test("Grid again answers the step screen it left, and Next on the grid marks the
   assertMatchesGolden("step-fixture-chicken-cabbage-pancake-4", await frameOf(next));
 });
 
-test("Grid on a leftover's detail answers home and changes nothing", async () => {
-  const terminal = freshTerminal();
-  const leftover = cookedOnSunday(terminal, "fixture-plain-rice");
-  const detail = await pressStop(terminal, await terminal.post(), 0);
-  const home = await terminal.post(gridPress(detail.headers.get(terminalHeaders.frameId)));
-  assertMatchesGolden("home-rice-leftover", await frameOf(home));
-  assert.deepEqual(terminal.store.leftovers("2026-12-06"), [leftover]);
-});
-
 test("a Grid press counts as a press: the session ages out 12 h after it, not after the last Next", async () => {
   let now = fixedNow;
   const terminal = freshTerminal(() => now);
@@ -1173,8 +922,8 @@ test("a step frame lists each gloss as a Move stop; Next on a highlighted how-to
     await frameOf(marked),
   );
   assert.equal(stopCount(marked), 3);
-  const putAway = await terminal.post(nextPress(marked.headers.get(terminalHeaders.frameId)));
-  assertMatchesGolden("put-away-fixture-chicken-cabbage-pancake", await frameOf(putAway));
+  const home = await terminal.post(nextPress(marked.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("home-empty", await frameOf(home));
 });
 
 test("a local word that would wrap moves to the next line whole, so its Move stop covers the word alone", async () => {
@@ -1462,73 +1211,25 @@ test("undo after a word marked known answers the step with its gloss again", asy
   );
 });
 
-test("undo reverses froze all, froze some, thawed and finished: each answers home as it was before the press", async () => {
-  let now = fixedNow;
-  const terminal = freshTerminal(() => now);
-  cookedOnSunday(terminal, "fixture-chicken-vegetable-curry");
-  const fridgeHome = await terminal.post();
-  const fridgeHomeFrame = await frameOf(fridgeHome);
-  const frozenAll = await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 1);
-  assertMatchesGolden("home-frozen-all", await frameOf(frozenAll));
-  assert.deepEqual(await frameOf(await undo(terminal, frozenAll)), fridgeHomeFrame);
-  const frozen = await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 2);
-  assertMatchesGolden("home-frozen", await frameOf(frozen));
-  assert.deepEqual(await frameOf(await undo(terminal, frozen)), fridgeHomeFrame);
-  await pressStop(terminal, await pressStop(terminal, fridgeHome, 0), 2);
-  now = new Date("2026-12-14T18:30:00Z");
-  const freezerHome = await terminal.post();
-  const freezerHomeFrame = await frameOf(freezerHome);
-  const thaw = async () =>
-    pressStop(terminal, await pressStop(terminal, freezerHome, 0, now), 0, now);
-  const thawed = await thaw();
-  assertMatchesGolden("home-thawed", await frameOf(thawed));
-  assert.deepEqual(await frameOf(await undo(terminal, thawed)), freezerHomeFrame);
-  const finished = await pressStop(
-    terminal,
-    await pressStop(terminal, await thaw(), 0, now),
-    0,
-    now,
-  );
-  assertMatchesGolden("home-empty", await frameOf(finished));
-  assertMatchesGolden("home-thawed", await frameOf(await undo(terminal, finished)));
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    [
-      "recipe planned",
-      "froze all",
-      "undo",
-      "froze some",
-      "undo",
-      "froze some",
-      "thawed",
-      "undo",
-      "thawed",
-      "finished",
-      "undo",
-    ],
-  );
-});
-
-test("undo on put away reopens the session on its last step and removes its leftover; once put away gives way, undo changes nothing", async () => {
+test("undo right after the last Next reopens the session on its last step; after a wake with no press, undo changes nothing", async () => {
   const terminal = freshTerminal();
   const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
   const lastStepFrame = await frameOf(lastStep);
-  const putAway = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
-  assertMatchesGolden("put-away-fixture-plain-rice", await frameOf(putAway));
-  const reopened = await undo(terminal, putAway);
+  const homeAfter = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("home-empty", await frameOf(homeAfter));
+  const reopened = await undo(terminal, homeAfter);
   assert.deepEqual(await frameOf(reopened), lastStepFrame);
   assert.equal(
     reopened.headers.get(terminalHeaders.timerSlots),
     lastStep.headers.get(terminalHeaders.timerSlots),
   );
-  assert.deepEqual(terminal.store.leftovers("2026-12-06"), []);
   const cook = await undo(terminal, reopened);
   assertMatchesGolden("step-fixture-plain-rice-3", await frameOf(cook));
   const fluff = await terminal.post(nextPress(cook.headers.get(terminalHeaders.frameId)));
   await terminal.post(nextPress(fluff.headers.get(terminalHeaders.frameId)));
   const home = await terminal.post();
-  assertMatchesGolden("home-rice-leftover", await frameOf(home));
-  assertMatchesGolden("home-rice-leftover", await frameOf(await undo(terminal, home)));
+  assertMatchesGolden("home-empty", await frameOf(home));
+  assertMatchesGolden("home-empty", await frameOf(await undo(terminal, home)));
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned", "undo", "undo"],
@@ -1622,13 +1323,13 @@ function putPantryKeysOnHand(terminal: ReturnType<typeof freshTerminal>) {
 const onHandOn = (terminal: ReturnType<typeof freshTerminal>, today = "2026-12-06") =>
   pantryKeys.filter((key) => terminal.store.onHand(key, today));
 
-test("the last Next takes out the fresh ingredients its recipe used and leaves its staples and other fresh food; a long Move on put away puts them back with the days they had", async () => {
+test("the last Next takes out the fresh ingredients its recipe used and leaves its staples and other fresh food; a long Move right after puts them back with the days they had", async () => {
   const terminal = freshTerminal();
   putPantryKeysOnHand(terminal);
   assert.equal(terminal.store.planRecipe(porkBowlId, fixedNow), true);
-  const { putAway } = await walkToPutAway(terminal, 4);
+  const { homeAfter } = await walkToSessionEnd(terminal, 4);
   assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"]);
-  await undo(terminal, putAway);
+  await undo(terminal, homeAfter);
   assert.deepEqual(onHandOn(terminal, "2026-12-08"), pantryKeys);
   assert.deepEqual(
     onHandOn(terminal, "2026-12-09"),

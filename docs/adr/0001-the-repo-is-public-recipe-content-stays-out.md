@@ -2,7 +2,7 @@
 
 The repository is public on GitHub. Everything in it (`main` and every branch, issue and PR alike) is published under the MIT licence (`LICENSE`).
 
-Recipe content is the exception: each recipe's ingredients, quantities, steps, notes and source links. The starting corpus is another author's work, transcribed for personal use in japanese-batch-kitchen. So the corpus lives in a private store, and evey loads it at runtime. The owner's own data (kitchen equipment, shops, pantry, leftovers, plans) lives there too.
+Recipe content is the exception: each recipe's ingredients, quantities, steps, notes and source links. The starting corpus is another author's work, transcribed for personal use in japanese-batch-kitchen. So the corpus lives in a private store, and evey loads it at runtime. The owner's own data (kitchen equipment, shops, pantry, plans) lives there too.
 
 The owner made both decisions on 2026-11-20, before the repo was created.
 

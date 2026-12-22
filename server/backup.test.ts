@@ -82,7 +82,6 @@ test("a dump restored into a fresh store has the same rows in every dumped table
   store.saveSession({ ...progress, idleFrom: evening, timers: [] });
   store.pushTrail({ undoes: "step done", ...progress, timers: [] });
   store.saveOpened({ screen: "session start", recipeId: "fixture-plain-rice" });
-  store.addLeftoverByHand({ dish: "Fixture soup" }, evening);
   store.putOnHand("cabbage", "2026-12-07");
   store.putOnHand("soy-sauce", "2026-12-07");
   store.takeOut("soy-sauce");
@@ -95,7 +94,7 @@ test("a dump restored into a fresh store has the same rows in every dumped table
   )
     .split("\n")
     .filter((name) => name !== "");
-  assert.ok(tables.includes("leftovers"));
+  assert.ok(tables.includes("pantry"));
   for (const table of tables) {
     assert.notEqual(rowsOf(storePath, table), "", `${table} holds rows to restore`);
     assert.equal(rowsOf(restoredPath, table), rowsOf(storePath, table), table);
@@ -118,15 +117,12 @@ test("a dump that fails to load leaves no store behind, so the server can't open
   assert.equal(existsSync(restoredPath), false);
 });
 
-test("the drill counts a store's recipes, leftovers and vocabulary entries", () => {
+test("the drill counts a store's recipes and vocabulary entries", () => {
   const countedPath = join(temporaryDirectory, "counted", "live.sqlite");
-  const counted = openLiveOrFixtureStore(undefined, countedPath);
-  counted.addLeftoverByHand({ dish: "Fixture soup" }, new Date("2026-12-07T19:00:00Z"));
-  counted.close();
+  openLiveOrFixtureStore(undefined, countedPath).close();
   const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
   assert.deepEqual(storeCounts(countedPath), {
     recipes: readdirSync(new URL("recipes/", fixtureDirectory)).length,
-    leftovers: 1,
     vocabulary: JSON.parse(readFileSync(new URL("vocabulary.json", fixtureDirectory), "utf8"))
       .length,
   });

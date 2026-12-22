@@ -1,6 +1,6 @@
 // The pantry's on-hand rules, as pure functions of an ingredient, its pantry row and a day.
-// The store keeps the rows; leftovers.ts holds the leftover rules.
-import { addDays } from "./leftovers.ts";
+// The store keeps the rows.
+import { addDays } from "./days.ts";
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 
 // The day a pantry row's ingredient was put on hand: null once taken out, undefined with no row.

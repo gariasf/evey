@@ -1,6 +1,6 @@
 // The shopping list, derived on each read from the plan, the ingredients' owner half and the pantry.
 // pantry.ts holds the on-hand rules and scaling.ts the rounding.
-import { dayOf } from "./leftovers.ts";
+import { dayOf } from "./days.ts";
 import type { Ingredient } from "./recipe.ts";
 import { quantityWithUnit, roundedQuantity } from "./scaling.ts";
 import type { Shop, Store } from "./store.ts";

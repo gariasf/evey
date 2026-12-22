@@ -1,12 +1,4 @@
 import { html, raw } from "hono/html";
-import {
-  homeLine,
-  type Leftover,
-  type LeftoverPress,
-  pressesOffered,
-  putAwayPresses,
-  weekday,
-} from "./leftovers.ts";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
 import type { PlanEntry, Session, SessionTimer } from "./store.ts";
@@ -36,21 +28,6 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 </script>`);
 }
 
-function hideOverflowingRows(boxSelector: string, rowSelector: string, moreSelector: string) {
-  return raw(`<script>
-{
-  const box = document.querySelector("${boxSelector}");
-  const rows = [...document.querySelectorAll("${rowSelector}")];
-  const more = document.querySelector("${moreSelector}");
-  for (let hidden = 1; box.scrollHeight > box.clientHeight && hidden <= rows.length; hidden++) {
-    rows[rows.length - hidden].remove();
-    more.hidden = false;
-    more.textContent = "+" + hidden + " more";
-  }
-}
-</script>`);
-}
-
 export const mostPlannedOnHome = 4;
 
 function multiplierBadge(multiplier: number) {
@@ -60,17 +37,11 @@ function multiplierBadge(multiplier: number) {
 export async function home(
   [firstPlanned, ...laterPlanned]: PlanEntry[],
   plannedHiddenCount: number,
-  leftovers: Leftover[],
-  today: string,
   batteryLow: boolean,
 ): Promise<string> {
   const plannedRows = laterPlanned.map(
     ({ recipe, multiplier }) =>
       html`<li data-stop><b>${recipe.source.name.romaji}</b>${multiplierBadge(multiplier)} · ${recipe.source.name.english}</li>`,
-  );
-  const leftoverRows = leftovers.map(
-    (leftover) =>
-      html`<li class="leftover" data-stop><b>${leftover.dish}</b> · ${homeLine(leftover, today)}</li>`,
   );
   return String(
     await html`<!doctype html>
@@ -86,10 +57,9 @@ h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; 
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
 .english { font-size: 24px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plan ul { margin-top: 3px; }
-.leftovers { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; }
 ul { list-style: none; font-size: 24px; line-height: 1.4; }
 li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.foot { min-height: 48px; display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
+.foot { min-height: 48px; margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
 .battery { background: #000; color: #fff; padding: 0 8px; }
 </style>
 </head>
@@ -106,60 +76,7 @@ ${plannedRows.length > 0 && html`<ul>${plannedRows}${plannedHiddenCount > 0 && h
     : html`<h1>Plan on the phone</h1>`
 }
 </div>
-<div class="leftovers">
-${leftoverRows.length > 0 && html`<div class="label">Leftovers</div><ul>${leftoverRows}<li class="more" hidden></li></ul>`}
-</div>
 ${(firstPlanned || batteryLow) && html`<div class="foot"><span>${batteryLow && html`<b class="battery">Low battery: charge me</b>`}</span>${firstPlanned && html`<b>Next: start</b>`}</div>`}
-${leftoverRows.length > 0 && hideOverflowingRows(".leftovers", ".leftover", ".more")}
-</body>
-</html>
-`,
-  );
-}
-
-export function putAway(leftover: Leftover): Promise<string> {
-  return leftoverScreen("Put away", leftover, putAwayPresses);
-}
-
-export function leftoverDetail(leftover: Leftover): Promise<string> {
-  const label = leftover.frozenOn === undefined ? "In the fridge" : "In the freezer";
-  return leftoverScreen(label, leftover, pressesOffered(leftover));
-}
-
-async function leftoverScreen(
-  label: string,
-  leftover: Leftover,
-  presses: LeftoverPress[],
-): Promise<string> {
-  const dates =
-    leftover.frozenOn === undefined
-      ? html`<p class="eat-by">Eat by <b>${weekday(leftover.eatBy)}</b></p>`
-      : html`<p class="eat-by">Frozen <b>${weekday(leftover.frozenOn)}</b></p>`;
-  const pressBoxes = presses.map(
-    (press) => html`<b class="press" data-stop>${press[0].toUpperCase()}${press.slice(1)}</b>`,
-  );
-  return String(
-    await html`<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-${raw(frameStyle)}
-body { padding: 48px 40px; }
-.label { font-size: 24px; line-height: 1.3; }
-h1 { font-size: 39px; line-height: 1.15; margin-top: 8px; overflow-wrap: anywhere; }
-.eat-by { font-size: 39px; line-height: 1.15; margin-top: 40px; }
-.cooked { font-size: 24px; line-height: 1.3; margin-top: 12px; }
-.presses { position: absolute; left: 40px; bottom: 40px; display: flex; gap: 24px; }
-.press { border: 2px solid #000; padding: 10px 24px; font-size: 28px; line-height: 1.2; }
-</style>
-</head>
-<body>
-<div class="label">${label}</div>
-<h1>${leftover.dish}</h1>
-${dates}
-<p class="cooked">Cooked ${weekday(leftover.cookedOn)}</p>
-<div class="presses">${pressBoxes}</div>
 </body>
 </html>
 `,

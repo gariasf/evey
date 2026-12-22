@@ -1,6 +1,6 @@
 # The private store is one SQLite file, backed up to a private repo
 
-The private store is one SQLite database file on the server container's data volume. It holds everything [ADR 0001](0001-the-repo-is-public-recipe-content-stays-out.md) keeps out of the public repo: the corpus, the ingredient dictionary, the vocabulary, the pantry, leftovers, plans and session state. Every night the server writes it out as a text dump and pushes the dump to a private GitHub repo when it has changed. The owner decided this on 2026-11-21 in [The private store: where the corpus and the owner's data live](https://github.com/gariasf/evey/issues/18). This closes the item ADR 0001 left open. Neither the backup repo nor the host is named here (ADR 0001).
+The private store is one SQLite database file on the server container's data volume. It holds everything [ADR 0001](0001-the-repo-is-public-recipe-content-stays-out.md) keeps out of the public repo: the corpus, the ingredient dictionary, the vocabulary, the pantry, plans and session state. Every night the server writes it out as a text dump and pushes the dump to a private GitHub repo when it has changed. The owner decided this on 2026-11-21 in [The private store: where the corpus and the owner's data live](https://github.com/gariasf/evey/issues/18). This closes the item ADR 0001 left open. Neither the backup repo nor the host is named here (ADR 0001).
 
 The weekly data changes through small, frequent writes: a press on the terminal, a tick on the shopping list ([ADR 0007](https://github.com/gariasf/evey/pull/35)). Those suit rows in a database rather than files, and once the weekly data is in a database, keeping recipes there too leaves one store, one writer and one backup. The corpus is small (japanese-batch-kitchen's 97 recipes and its dictionary come to about 80 KB of source), so one embedded file is plenty and nothing calls for a database server.
 
@@ -32,8 +32,8 @@ The weekly data changes through small, frequent writes: a press on the terminal,
 
 ## Consequences
 
-- **The milestone that moves the server to the host has a restore drill as an exit criterion**: last night's dump is restored into a fresh container, and the backoffice shows the same recipes, pantry and leftovers. It is one drill, not a recurring chore.
-- **Leftovers kept after they end** (ADR 0007) add a few rows a week, which is nothing for the dump.
+- **The milestone that moves the server to the host has a restore drill as an exit criterion**: last night's dump is restored into a fresh container, and the backoffice shows the same recipes and pantry. It is one drill, not a recurring chore.
+- **The leftover rows of a store from before 2026-12-22** stay in it and in its dump, unread, since evey no longer tracks leftovers ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-7951863814)).
 - **Shopping-list ticks made with no signal** (ADR 0004) reach the store when the phone reconnects. How the phone queues and replays them is for the backoffice.
 - **Photos and other binary files are outside this decision.** In SQLite or in git they would bloat the backup. The owner's photos are still in the map's fog, and they get their own decision when they arrive.
 - **The ladder places the setup work**: creating the backup repo and its deploy key, the first nightly push, and archiving japanese-batch-kitchen once its import is checked.

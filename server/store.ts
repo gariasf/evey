@@ -3,14 +3,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:f
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import {
-  addDays,
-  addMonths,
-  dayOf,
-  type Leftover,
-  type LeftoverPress,
-  pressesOffered,
-} from "./leftovers.ts";
 import { freshIngredientKeys, isFlaggedOut, isOnHand, type PutOn } from "./pantry.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
@@ -43,15 +35,11 @@ export type Shown = {
   roundsDone?: number;
   grid?: boolean;
   timersDoneEndUnixSeconds?: number[];
-  leftoverIds?: number[];
-  leftoverId?: number;
-  leftoverPresses?: LeftoverPress[];
   glossedEntries?: HeldEntry[];
 };
 type SessionEndTrailEntry = {
   undoes: "session end";
   multiplier: number;
-  leftoverId: number;
   plannedAt?: string | null;
   firstPlannedAt?: string | null;
   usedUp?: { ingredientKey: string; putOn: string | null }[];
@@ -65,9 +53,9 @@ type SessionProgress = {
 export type TrailEntry =
   | ({ undoes: "step done" } & SessionProgress)
   | SessionEndTrailEntry
-  | { undoes: "word marked known"; word: VocabularyEntry }
-  | { undoes: LeftoverPress; leftoverId: number; addedLeftoverId?: number };
+  | { undoes: "word marked known"; word: VocabularyEntry };
 const trailLength = 5;
+// A kind nothing logs any more stays listed, so the usage report still counts its old rows.
 export const inputKinds = [
   "plan set",
   "recipe planned",
@@ -89,14 +77,10 @@ export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
 export type Opened =
   | { screen: "session start"; recipeId: string }
-  | { screen: "put away" | "leftover detail"; leftover: Leftover }
+  | { screen: "session ended" }
   | undefined;
 export const multipliers = [1, 2, 3, 4, 5, 6];
-export const defaultNames = [
-  "fallback keep days",
-  "freezer keep months",
-  "thawed keep days",
-] as const;
+export const defaultNames = ["plan age days", "fresh shelf life days"] as const;
 export type DefaultName = (typeof defaultNames)[number];
 export type Defaults = Record<DefaultName, number>;
 export const largestDefault = 365;
@@ -112,14 +96,13 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, steps_done TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inputs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS leftovers (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_on TEXT NOT NULL, eat_by TEXT NOT NULL, ended_on TEXT, end_reason TEXT);
-    CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL, leftover_id INTEGER);
+    CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
-    INSERT OR IGNORE INTO defaults (name, value) VALUES ('fallback keep days', 3), ('freezer keep months', 3), ('thawed keep days', 2), ('plan age days', 7), ('fresh shelf life days', 5);
+    INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
   `);
   function addColumnIfMissing(table: string, column: string, definition: string) {
     const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
@@ -137,9 +120,11 @@ export function openStore(path: string) {
   addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "timers", "TEXT NOT NULL DEFAULT '[]'");
-  addColumnIfMissing("leftovers", "frozen_on", "TEXT");
-  addColumnIfMissing("leftovers", "dish", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
+  database.exec(`
+    DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
+    DELETE FROM trail WHERE json_extract(entry, '$.leftoverId') IS NOT NULL;
+  `);
   database.exec(
     "UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop') WHERE json_extract(ingredient, '$.owner.shop') = '-'",
   );
@@ -188,39 +173,13 @@ export function openStore(path: string) {
   );
   const deleteSession = database.prepare("DELETE FROM session");
   const replaceOpened = database.prepare(
-    "INSERT OR REPLACE INTO opened (id, screen, leftover_id, recipe_id) VALUES (1, ?, ?, ?)",
+    "INSERT OR REPLACE INTO opened (id, screen, recipe_id) VALUES (1, ?, ?)",
   );
-  const selectOpened = database.prepare("SELECT screen, leftover_id, recipe_id FROM opened");
+  const selectOpened = database.prepare("SELECT screen, recipe_id FROM opened");
   const deleteOpened = database.prepare("DELETE FROM opened");
   const selectDefault = database.prepare("SELECT value FROM defaults WHERE name = ?");
   const updateDefault = database.prepare(
     "UPDATE defaults SET value = ? WHERE name = ? AND value != ?",
-  );
-  const insertLeftover = database.prepare(
-    "INSERT INTO leftovers (recipe_id, dish, cooked_on, eat_by, frozen_on) VALUES (?, ?, ?, ?, ?) RETURNING id",
-  );
-  const endLeftover = database.prepare(
-    "UPDATE leftovers SET ended_on = ?, end_reason = ? WHERE id = ? AND ended_on IS NULL",
-  );
-  const deleteOpenLeftover = database.prepare(
-    "DELETE FROM leftovers WHERE id = ? AND ended_on IS NULL",
-  );
-  const reopenLeftover = database.prepare(
-    "UPDATE leftovers SET ended_on = NULL, end_reason = NULL WHERE id = ? AND end_reason = ?",
-  );
-  const leftoverColumns = `leftovers.id, recipe_id, cooked_on, eat_by, frozen_on, ended_on, end_reason,
-    coalesce(leftovers.dish, json_extract(document, '$.source.name.romaji')) AS dish
-    FROM leftovers LEFT JOIN recipes ON recipes.id = leftovers.recipe_id`;
-  const selectLeftover = database.prepare(`SELECT ${leftoverColumns} WHERE leftovers.id = ?`);
-  const selectOpenLeftovers = database.prepare(
-    `SELECT ${leftoverColumns} WHERE ended_on IS NULL ORDER BY frozen_on IS NOT NULL, eat_by, leftovers.id`,
-  );
-  const selectEndedLeftovers = database.prepare(
-    `SELECT ${leftoverColumns} WHERE ended_on IS NOT NULL ORDER BY ended_on, leftovers.id`,
-  );
-  const ageOutLeftovers = database.prepare(
-    `UPDATE leftovers SET ended_on = date(eat_by, '+1 day'), end_reason = 'aged out'
-    WHERE ended_on IS NULL AND eat_by < ?`,
   );
   const replaceTerminal = database.prepare(
     "INSERT OR REPLACE INTO terminal (id, token_hash, last_sequence) VALUES (1, ?, 0)",
@@ -288,38 +247,6 @@ export function openStore(path: string) {
     return Number(selectDefault.get(name)?.value);
   }
 
-  function openLeftover(id: number, today: string): Leftover | undefined {
-    ageOutLeftovers.run(today);
-    const row = selectLeftover.get(id);
-    const leftover = row && leftoverFrom(row);
-    return leftover?.ended === undefined ? leftover : undefined;
-  }
-
-  function fallbackKeepDays(): number {
-    return defaultValue("fallback keep days");
-  }
-
-  function keepDays(document: RecipeDocument): number {
-    return document.additions.keepTime?.days ?? fallbackKeepDays();
-  }
-
-  function addLeftover(
-    { recipeId, dish }: { recipeId?: string; dish?: string },
-    cookedOn: string,
-    eatBy: string,
-    frozenOn?: string,
-  ): Leftover {
-    // a free-text leftover keeps recipe_id '' because the column is NOT NULL
-    const inserted = insertLeftover.get(
-      recipeId ?? "",
-      recipeId === undefined ? (dish ?? null) : null,
-      cookedOn,
-      eatBy,
-      frozenOn ?? null,
-    );
-    return leftoverFrom(selectLeftover.get(inserted?.id as number));
-  }
-
   function inTransaction<Result>(work: () => Result): Result {
     if (database.isTransaction) return work();
     database.exec("BEGIN IMMEDIATE");
@@ -338,21 +265,15 @@ export function openStore(path: string) {
     trimTrail.run(trailLength);
   }
 
-  function endSession(at: Date): Leftover | undefined {
+  function endSession(): boolean {
     return inTransaction(() => {
       const row = selectSession.get();
       const recipe = row && selectRecipe.get(row.recipe_id as string);
       deleteSession.run();
-      if (row === undefined || recipe === undefined) return undefined;
+      if (row === undefined || recipe === undefined) return false;
       const planEntry = selectPlanEntry.get(row.recipe_id as string);
       deletePlanEntry.run(row.recipe_id as string);
       const document: RecipeDocument = JSON.parse(recipe.document as string);
-      const cookedOn = dayOf(at);
-      const leftover = addLeftover(
-        { recipeId: document.id },
-        cookedOn,
-        addDays(cookedOn, keepDays(document)),
-      );
       const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
         const pantryRow = deletePantryRow.get(ingredientKey);
         return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
@@ -364,12 +285,11 @@ export function openStore(path: string) {
         roundsDone: Number(row.rounds_done),
         timers: JSON.parse(row.timers as string),
         multiplier: Number(planEntry?.multiplier ?? 1),
-        leftoverId: leftover.id,
         plannedAt: planEntry?.planned_at as string | null | undefined,
         firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
         usedUp,
       });
-      return leftover;
+      return true;
     });
   }
 
@@ -388,7 +308,7 @@ export function openStore(path: string) {
     }
     const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
     if (now.getTime() - idleFrom.getTime() >= sessionAgeOutMs) {
-      endSession(idleFrom);
+      endSession();
       return undefined;
     }
     return {
@@ -468,9 +388,7 @@ export function openStore(path: string) {
         const openSession = session(at);
         if (selectPlanEntry.get(recipeId) === undefined) return;
         if (openSession?.recipeId === recipeId) {
-          if (openSession.stepsDone.length > 0) {
-            endSession(new Date(Math.min(at.getTime(), openSession.idleFrom.getTime())));
-          }
+          if (openSession.stepsDone.length > 0) endSession();
           deleteSession.run();
           deleteTrail.run();
         }
@@ -496,26 +414,11 @@ export function openStore(path: string) {
         JSON.stringify(timers ?? []),
       );
     },
-    fallbackKeepDays,
     endSession,
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
-        if (session(at) && endSession(at))
+        if (session(at) && endSession())
           insertInput.run("session ended from the phone", at.toISOString());
-      });
-    },
-    addLeftoverByHand(addition: { recipeId: string } | { dish: string }, at: Date) {
-      return inTransaction(() => {
-        let days = fallbackKeepDays();
-        if ("recipeId" in addition) {
-          const recipe = selectRecipe.get(addition.recipeId);
-          if (recipe === undefined) return undefined;
-          days = keepDays(JSON.parse(recipe.document as string));
-        }
-        const cookedOn = dayOf(at);
-        const leftover = addLeftover(addition, cookedOn, addDays(cookedOn, days));
-        insertInput.run("leftover added", at.toISOString());
-        return leftover;
       });
     },
     defaults(): Defaults {
@@ -536,50 +439,6 @@ export function openStore(path: string) {
       const millivolts = selectBattery.get()?.battery_millivolts;
       return typeof millivolts === "number" && millivolts < lowBatteryMillivolts;
     },
-    leftovers(today: string): Leftover[] {
-      ageOutLeftovers.run(today);
-      return selectOpenLeftovers.all().map(leftoverFrom);
-    },
-    openLeftover,
-    pressLeftover(id: number, press: LeftoverPress, at: Date): TrailEntry | undefined {
-      return inTransaction(() => {
-        const today = dayOf(at);
-        const leftover = openLeftover(id, today);
-        if (leftover === undefined || !pressesOffered(leftover).includes(press)) return;
-        let addedLeftover: Leftover | undefined;
-        switch (press) {
-          case "froze all":
-          case "froze some":
-            if (press === "froze all") endLeftover.run(today, press, id);
-            addedLeftover = addLeftover(
-              leftover,
-              leftover.cookedOn,
-              addMonths(today, defaultValue("freezer keep months")),
-              today,
-            );
-            break;
-          case "thawed":
-            endLeftover.run(today, press, id);
-            addedLeftover = addLeftover(
-              leftover,
-              leftover.cookedOn,
-              addDays(today, defaultValue("thawed keep days")),
-            );
-            break;
-          case "finished":
-            endLeftover.run(today, press, id);
-        }
-        insertInput.run(press, at.toISOString());
-        return { undoes: press, leftoverId: id, addedLeftoverId: addedLeftover?.id };
-      });
-    },
-    undoLeftoverPress(press: LeftoverPress, leftoverId: number, addedLeftoverId?: number) {
-      inTransaction(() => {
-        if (addedLeftoverId !== undefined && deleteOpenLeftover.run(addedLeftoverId).changes === 0)
-          return;
-        reopenLeftover.run(leftoverId, press);
-      });
-    },
     opened(): Opened {
       const row = selectOpened.get();
       if (row === undefined) return undefined;
@@ -588,18 +447,11 @@ export function openStore(path: string) {
           ? undefined
           : { screen: "session start", recipeId: row.recipe_id as string };
       }
-      return {
-        screen: row.screen === "leftover detail" ? "leftover detail" : "put away",
-        leftover: leftoverFrom(selectLeftover.get(Number(row.leftover_id))),
-      };
+      return { screen: "session ended" };
     },
     saveOpened(opened: Opened) {
       if (opened === undefined) deleteOpened.run();
-      else if ("leftover" in opened) replaceOpened.run(opened.screen, opened.leftover.id, null);
-      else replaceOpened.run(opened.screen, null, opened.recipeId);
-    },
-    endedLeftovers(): Leftover[] {
-      return selectEndedLeftovers.all().map(leftoverFrom);
+      else replaceOpened.run(opened.screen, "recipeId" in opened ? opened.recipeId : null);
     },
     recordFrame(id: string, shown: Shown) {
       replaceFrame.run(id, JSON.stringify(shown));
@@ -668,12 +520,10 @@ export function openStore(path: string) {
     undoSessionEnd({
       recipeId,
       multiplier,
-      leftoverId,
       plannedAt,
       firstPlannedAt,
       usedUp,
     }: SessionEndTrailEntry) {
-      deleteOpenLeftover.run(leftoverId);
       putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
       for (const { ingredientKey, putOn } of usedUp ?? []) {
         putBackPantryRow.run(ingredientKey, putOn);
@@ -700,25 +550,6 @@ export function openStore(path: string) {
       database.close();
     },
   };
-}
-
-function leftoverFrom(row: Record<string, unknown> | undefined): Leftover {
-  if (row === undefined) throw new Error("No such leftover");
-  const leftover: Leftover = {
-    id: Number(row.id),
-    dish: row.dish as string,
-    cookedOn: row.cooked_on as string,
-    eatBy: row.eat_by as string,
-  };
-  if (row.recipe_id !== "") leftover.recipeId = row.recipe_id as string;
-  if (row.frozen_on !== null) leftover.frozenOn = row.frozen_on as string;
-  if (row.ended_on !== null) {
-    leftover.ended = {
-      on: row.ended_on as string,
-      reason: row.end_reason as "aged out" | LeftoverPress,
-    };
-  }
-  return leftover;
 }
 
 function vocabularyKey(entry: VocabularyEntry) {
@@ -761,7 +592,6 @@ export function storeCounts(storePath: string) {
     Number(database.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count);
   const counts = {
     recipes: count("recipes"),
-    leftovers: count("leftovers"),
     vocabulary: count("vocabulary"),
   };
   database.close();

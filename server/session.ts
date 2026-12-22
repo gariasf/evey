@@ -1,15 +1,6 @@
-import { dayOf, pressesOffered, putAwayPresses } from "./leftovers.ts";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
-import {
-  gridScreen,
-  home,
-  leftoverDetail,
-  mostPlannedOnHome,
-  putAway,
-  sessionStart,
-  stepScreen,
-} from "./screens.ts";
+import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
 import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
 
 export function walkAwaySeconds(step: Step): number {
@@ -58,15 +49,6 @@ export function pressNext(
       if (session !== undefined || pickedEntry === undefined) return;
       return { screen: "session start", recipeId: pickedEntry.recipe.id };
     }
-    const openedId = shown.leftoverIds?.[stop - plannedRecipeIds.length];
-    const opened = openedId === undefined ? undefined : store.openLeftover(openedId, dayOf(at));
-    if (opened) return { screen: "leftover detail", leftover: opened };
-    const press = shown.leftoverPresses?.[stop];
-    const trailEntry =
-      press && shown.leftoverId !== undefined
-        ? store.pressLeftover(shown.leftoverId, press, at)
-        : undefined;
-    if (trailEntry) store.pushTrail(trailEntry);
     const glossedEntry = shown.glossedEntries?.[stop];
     if (glossedEntry === undefined) return;
     if (store.markWordKnown(glossedEntry, at)) {
@@ -123,8 +105,7 @@ export function pressNext(
       return;
     }
   }
-  const leftover = store.endSession(at);
-  return leftover && { screen: "put away", leftover };
+  return store.endSession() ? { screen: "session ended" } : undefined;
 }
 
 export function pressUndo(store: Store, frameId: string, at: Date) {
@@ -132,8 +113,7 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
   const entry = store.popTrail();
   if (entry === undefined) return;
   if (entry.undoes === "session end") {
-    const opened = store.opened();
-    if (opened?.screen !== "put away" || opened.leftover.id !== entry.leftoverId) {
+    if (store.opened()?.screen !== "session ended") {
       store.clearTrail();
       return;
     }
@@ -142,9 +122,7 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
   store.logInput("undo", at);
   store.saveOpened(undefined);
   if (entry.undoes === "word marked known") store.unmarkWordKnown(entry.word);
-  else if (!("stepsDone" in entry)) {
-    store.undoLeftoverPress(entry.undoes, entry.leftoverId, entry.addedLeftoverId);
-  } else if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
+  else if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
     const recipe = store.recipe(entry.recipeId);
     const [stepUndone] = recipe ? stepsAhead(recipe, entry.stepsDone) : [];
     const timersLeft = session?.timers;
@@ -240,38 +218,13 @@ export async function currentScreen(
       shown: { recipeId: openedEntry.recipe.id, multiplier: openedEntry.multiplier },
     };
   }
-  const today = dayOf(now);
-  if (opened?.screen === "put away") {
-    return {
-      screen: await putAway(opened.leftover),
-      refreshKind: "full",
-      shown: { leftoverId: opened.leftover.id, leftoverPresses: putAwayPresses },
-    };
-  }
-  const detailLeftover =
-    opened?.screen === "leftover detail" && store.openLeftover(opened.leftover.id, today);
-  if (detailLeftover) {
-    return {
-      screen: await leftoverDetail(detailLeftover),
-      refreshKind: "full",
-      shown: { leftoverId: detailLeftover.id, leftoverPresses: pressesOffered(detailLeftover) },
-    };
-  }
-  const leftovers = store.leftovers(today);
   const plannedShown = plan.slice(0, mostPlannedOnHome);
   return {
-    screen: await home(
-      plannedShown,
-      plan.length - plannedShown.length,
-      leftovers,
-      today,
-      store.batteryLow(),
-    ),
+    screen: await home(plannedShown, plan.length - plannedShown.length, store.batteryLow()),
     refreshKind: "full",
     shown: {
       home: true,
       plannedRecipeIds: plannedShown.map(({ recipe }) => recipe.id),
-      leftoverIds: leftovers.map((leftover) => leftover.id),
     },
   };
 }
