@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
+import { needsLabel } from "../owned.ts";
 import type { RecipeDocument, Step, Timer } from "../recipe.ts";
 import { equipmentName, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Store } from "../store.ts";
@@ -78,6 +79,7 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   const { source, additions } = recipe;
   const { name, reference, notes = [] } = source;
   const today = dayOf(now);
+  const needs = needsLabel(store, recipe);
   const multiplier = store.plan(now).find((entry) => entry.recipe.id === recipe.id)?.multiplier;
   const ingredientLines = source.ingredients.map((line) => {
     const shown = shownIngredient(line, store.ingredient, multiplier ?? 1, true);
@@ -90,6 +92,7 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
 <p class="quiet">${name.romaji}</p>
 <p>Source: <a class="text-link" href="${reference.video}">${reference.series}, day ${reference.day}</a>, by ${reference.author}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
+${needs && html`<p>${needs}</p>`}
 <div class="plan-control"><b>${multiplier === undefined ? "Not planned" : "Planned"}</b>${stepper(recipe.id, multiplier ?? 0)}</div>
 <h2>Ingredients</h2>
 <ul class="read">${ingredientLines}</ul>

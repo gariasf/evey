@@ -384,7 +384,12 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
     const [, tap] = (await page("/kitchen")).match(buttonPattern) ?? assert.fail(ingredientKey);
     return post("/kitchen/taps", { tap });
   };
-  return { store: freshStore, post, postTaps, page, tapOnKitchen };
+  const tapOnEquipment = async (name: string) => {
+    const buttonPattern = new RegExp(`<button [^>]*name="tap" value="((?:not-)?owned ${name})"`);
+    const [, tap] = (await page("/kitchen")).match(buttonPattern) ?? assert.fail(name);
+    return post("/kitchen/equipment", { tap });
+  };
+  return { store: freshStore, post, postTaps, page, tapOnKitchen, tapOnEquipment };
 }
 
 test("three recipes planned from the backoffice are listed in the order planned, each with its multiplier; planning one again changes only its multiplier, and Remove takes one out", async () => {
@@ -1122,7 +1127,7 @@ test("Kitchen and Shopping no longer have on hand what a session used that lapse
       idleFrom: hoursAgo(14),
     });
     const page = await backofficeApp.page(path);
-    assert.doesNotMatch(page, /<button [^>]*aria-pressed="true"/, path);
+    assert.doesNotMatch(page, /On hand \([1-9]/, path);
   }
 });
 
@@ -1134,6 +1139,141 @@ test("a tap on Kitchen posted from another site is refused", async () => {
   });
   assert.equal(response.status, 403);
   assert.equal(store.onHand("cabbage", "2026-12-06"), false);
+});
+
+function equipmentGroup(page: string) {
+  return linesUnder("Equipment and utensils (10)", page);
+}
+
+test("in a new store Kitchen lists every equipment kind and every utensil a recipe names, each once, by name and owned", async () => {
+  assert.deepEqual(equipmentGroup(await freshBackoffice().page("/kitchen")), [
+    "✓ air fryer owned",
+    "✓ fryer owned",
+    "✓ frying pan owned",
+    "✓ grater owned",
+    "✓ microwave owned",
+    "✓ oven owned",
+    "✓ pot owned",
+    "✓ rice cooker owned",
+    "✓ small pot owned",
+    "✓ wooden spatula owned",
+  ]);
+});
+
+test("a tap marks an item not owned and a second tap marks it owned again, each logged once", async () => {
+  const backofficeApp = freshBackoffice();
+  const response = await backofficeApp.tapOnEquipment("small pot");
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/kitchen");
+  const marked = equipmentGroup(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(
+    marked.filter((line) => !line.startsWith("✓")),
+    ["small pot not owned"],
+  );
+  await backofficeApp.tapOnEquipment("small pot");
+  assert.ok(
+    equipmentGroup(await backofficeApp.page("/kitchen")).every((line) => line.startsWith("✓")),
+  );
+  assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
+    { kind: "marked not owned", at: fixedNow },
+    { kind: "marked owned", at: fixedNow },
+  ]);
+});
+
+async function needsShown(app: { page: (path: string) => Promise<string> }, freshStore: Store) {
+  const [, picker] = (await app.page("/week")).split("Pick recipes");
+  const onPicker = picker.split("<li ").flatMap((line) => {
+    const [, name] = line.match(/<span class="name">(.*?)</) ?? [];
+    const [, needs] = line.match(/>needs: (.*?)</) ?? [];
+    return needs === undefined ? [] : [`${name}: ${needs}`];
+  });
+  const onPages: string[] = [];
+  for (const { id, source } of freshStore.recipes()) {
+    const needsLine = linesShown(await app.page(`/recipes/${id}`)).find((line) =>
+      line.startsWith("needs: "),
+    );
+    if (needsLine) onPages.push(`${source.name.english}: ${needsLine.slice("needs: ".length)}`);
+  }
+  return { onPicker, onPages: onPages.sort() };
+}
+
+test("every recipe that names an item not owned, and no other, says it needs it on Week's picker and on its page, and the picker keeps its recipes in order", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store: freshStore } = backofficeApp;
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), { onPicker: [], onPages: [] });
+  const listedBefore = pickerListed(await backofficeApp.page("/week"));
+
+  await backofficeApp.tapOnEquipment("grater");
+  const needGrater = ["Chicken and vegetable curry: grater", "Ginger pork rice bowl: grater"];
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), {
+    onPicker: needGrater,
+    onPages: needGrater,
+  });
+
+  await backofficeApp.tapOnEquipment("pot");
+  await backofficeApp.tapOnEquipment("small pot");
+  const needMore = [
+    "Chicken and vegetable curry: pot · grater",
+    "Ginger pork rice bowl: grater",
+    "Tofu miso soup: small pot",
+  ];
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), {
+    onPicker: needMore,
+    onPages: needMore,
+  });
+  assert.deepEqual(pickerListed(await backofficeApp.page("/week")), listedBefore);
+});
+
+test("a recipe that fries needs the fryer, unless it carries an air-fryer note and the air fryer is owned", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store: freshStore } = backofficeApp;
+  for (const id of ["fixture-chicken-cabbage-pancake", "fixture-ginger-pork-bowl"]) {
+    const recipe = freshStore.recipe(id) ?? assert.fail(id);
+    const steps = recipe.source.steps.map((step) =>
+      step.equipment ? { ...step, equipment: ["fryer"] } : step,
+    );
+    assert.deepEqual(
+      freshStore.importRecipe({ ...recipe, source: { ...recipe.source, steps } }),
+      [],
+    );
+  }
+  const withNote = "Chicken and cabbage pancake: fryer";
+  const withoutNote = "Ginger pork rice bowl: fryer";
+  const shownOnBoth = (...needs: string[]) => ({ onPicker: needs, onPages: needs });
+
+  await backofficeApp.tapOnEquipment("air fryer");
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), shownOnBoth());
+  await backofficeApp.tapOnEquipment("fryer");
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), shownOnBoth(withNote, withoutNote));
+  await backofficeApp.tapOnEquipment("air fryer");
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), shownOnBoth(withoutNote));
+});
+
+test("a tap on equipment that changes nothing, or that evey can't use, logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/kitchen/equipment", { tap: "not-owned grater" });
+  for (const tap of [
+    "not-owned grater",
+    "owned oven",
+    "not-owned no such item",
+    "not-owned",
+    "toggle oven",
+    "",
+  ]) {
+    assert.equal((await backofficeApp.post("/kitchen/equipment", { tap })).status, 303, tap);
+  }
+  assert.equal((await backofficeApp.post("/kitchen/equipment", {})).status, 303);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["marked not owned"]);
+});
+
+test("a tap on equipment posted from another site is refused", async () => {
+  const response = await backoffice.request("/kitchen/equipment", {
+    method: "POST",
+    headers: { Origin: "https://elsewhere.example" },
+    body: new URLSearchParams({ tap: "not-owned grater" }),
+  });
+  assert.equal(response.status, 403);
+  assert.equal(store.isOwned("grater"), true);
 });
 
 // An ingredient's form as a browser would post it, with the given fields changed.

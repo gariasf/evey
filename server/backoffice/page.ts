@@ -1,7 +1,7 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place and queues taps), the name filter, the button that puts an ingredient on hand or takes
-// it out, the plan's stepper and the way to Week's picker. A section's own page and routes are in
-// the file named after it.
+// in place and queues taps), the name filter, the line that says what is on hand or owned and
+// changes it in one tap, the plan's stepper and the way to Week's picker. A section's own page and
+// routes are in the file named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
@@ -243,10 +243,10 @@ export function filterableNames({ source: { name } }: RecipeDocument) {
   return `${name.english} ${name.romaji}`.toLowerCase();
 }
 
-type OnHandButton = { tap: string; onHand: boolean; name: string; detail: string };
+type TapButton = { tap: string; pressed: boolean; name: string; detail: string };
 
-export function onHandButton({ tap, onHand, name, detail }: OnHandButton) {
-  return html`<button class="tick" name="tap" value="${tap}" aria-pressed="${String(onHand)}"><span class="mark" aria-hidden="true">${onHand && "✓"}</span><span class="line-text"><span class="name">${name}</span> <span class="quiet">${detail}</span></span></button>`;
+export function tapButton({ tap, pressed, name, detail }: TapButton) {
+  return html`<button class="tick" name="tap" value="${tap}" aria-pressed="${String(pressed)}"><span class="mark" aria-hidden="true">${pressed && "✓"}</span><span class="line-text"><span class="name">${name}</span> <span class="quiet">${detail}</span></span></button>`;
 }
 
 // The − ×N + control of one recipe; a multiplier of 0 is a recipe that is not planned.

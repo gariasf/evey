@@ -209,9 +209,14 @@ function processGrid(
   return html`<table>${tableRows}</table>`;
 }
 
-function getOutLine({ source, additions }: RecipeDocument) {
+// The names of a recipe's equipment and utensils, equipment first.
+export function itemsToGetOut({ source, additions }: RecipeDocument): string[] {
   const equipment = stepsInDisplayOrder(source).flatMap((step) => step.equipment ?? []);
-  const items = [...new Set(equipment)].map(equipmentName).concat(additions.utensils ?? []);
+  return [...new Set(equipment)].map(equipmentName).concat(additions.utensils ?? []);
+}
+
+function getOutLine(recipe: RecipeDocument) {
+  const items = itemsToGetOut(recipe);
   return items.length > 0 && html`Get out: <i>${items.join(" · ")}</i>`;
 }
 
