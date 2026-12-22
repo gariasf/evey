@@ -44,6 +44,9 @@ nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent
 button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
 button:disabled { opacity: 0.35; }
 .control { display: grid; place-items: center; text-decoration: none; color: inherit; }
+.chips { display: flex; gap: 0.3rem; margin: 0.5rem 0; }
+.chips a { flex: 1; }
+.chips [aria-current] { border-color: var(--accent); color: var(--accent); }
 .stepper { display: flex; align-items: center; }
 .stepper button { padding: 0; font-size: 1.3rem; }
 output { min-width: 2.4rem; text-align: center; font-weight: 600; }
@@ -84,8 +87,10 @@ document.addEventListener("submit", async (event) => {
     const response = await fetch(event.submitter?.getAttribute("formaction") ?? form.action, {
       method: "POST",
       body: new URLSearchParams(new FormData(form, event.submitter)),
+      redirect: "manual",
     });
-    redrawn = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("main");
+    const saved = response.type === "opaqueredirect" ? await fetch(location.href) : response;
+    redrawn = new DOMParser().parseFromString(await saved.text(), "text/html").querySelector("main");
   } catch {}
   if (!redrawn) return location.reload();
   const openIds = [...document.querySelectorAll("main details[open]")].map((details) => details.id);
