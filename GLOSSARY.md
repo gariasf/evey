@@ -214,7 +214,7 @@ What proposes a plan and its shopping list.
 How many times over a plan cooks a recipe's quantities.
 
 **Time to eating**:
-An estimate of how long a recipe takes before it is on the table: its hands-on minutes plus every walk-away step's timer, at ×1, rounded up to the next 5. Week's chips filter the picker by it.
+An estimate of how long a recipe takes before it is on the table: its hands-on minutes plus every walk-away step's timer at its upper end, at ×1, rounded up to the next 5. Week's chips filter the picker by it.
 _Avoid_: total time, cook time, prep time
 
 **Shop routing**:

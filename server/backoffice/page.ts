@@ -89,8 +89,9 @@ document.addEventListener("submit", async (event) => {
       body: new URLSearchParams(new FormData(form, event.submitter)),
       redirect: "manual",
     });
-    const saved = response.type === "opaqueredirect" ? await fetch(location.href) : response;
-    redrawn = new DOMParser().parseFromString(await saved.text(), "text/html").querySelector("main");
+    // A saved post redraws the page it was made on, never the page its redirect names.
+    const drawn = response.type === "opaqueredirect" ? await fetch(location.href) : response;
+    redrawn = new DOMParser().parseFromString(await drawn.text(), "text/html").querySelector("main");
   } catch {}
   if (!redrawn) return location.reload();
   const openIds = [...document.querySelectorAll("main details[open]")].map((details) => details.id);

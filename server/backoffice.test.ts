@@ -213,7 +213,7 @@ function weekWithWalkAwayTimer(recipeId: string, timer: { minutes: number; upToM
     pickerListed(await (await app.backoffice.request(`/week?within=${within}`)).text());
 }
 
-test("a walk-away timer's range counts at its upper end, and the total is rounded up to the next 5", async () => {
+test("a walk-away timer's range counts at its upper end, and the time to eating is rounded up to the next 5", async () => {
   const listedUnder = weekWithWalkAwayTimer("fixture-ginger-pork-bowl", {
     minutes: 8,
     upToMinutes: 11,
@@ -222,17 +222,25 @@ test("a walk-away timer's range counts at its upper end, and the total is rounde
   assert.deepEqual(await listedUnder("20"), []);
 });
 
-test("a recipe with a walk-away timer of 2 hours or more shows its total in hours and is listed only under Any", async () => {
-  const twoHours = weekWithWalkAwayTimer("fixture-ginger-pork-bowl", { minutes: 120 });
-  assert.deepEqual(await twoHours("any"), ["Ginger pork rice bowl: about 2 h · 15 min hands-on"]);
-  assert.deepEqual(await twoHours("60"), []);
-  const overnight = weekWithWalkAwayTimer("fixture-ginger-pork-bowl", { minutes: 12 * 60 + 50 });
-  assert.deepEqual(await overnight("any"), ["Ginger pork rice bowl: about 13 h · 15 min hands-on"]);
-  const underTwoHours = weekWithWalkAwayTimer("fixture-ginger-pork-bowl", { minutes: 100 });
-  assert.deepEqual(await underTwoHours("any"), [
+test("a recipe with a walk-away timer of 2 hours or more shows its time to eating in whole hours, to the nearest, and is listed only under Any", async () => {
+  const porkListedWaiting = (minutes: number) =>
+    weekWithWalkAwayTimer("fixture-ginger-pork-bowl", { minutes });
+  const listedAtTwoHours = porkListedWaiting(120);
+  assert.deepEqual(await listedAtTwoHours("any"), [
+    "Ginger pork rice bowl: about 2 h · 15 min hands-on",
+  ]);
+  assert.deepEqual(await listedAtTwoHours("60"), []);
+  assert.deepEqual(await porkListedWaiting(140)("any"), [
+    "Ginger pork rice bowl: about 3 h · 15 min hands-on",
+  ]);
+  assert.deepEqual(await porkListedWaiting(12 * 60 + 50)("any"), [
+    "Ginger pork rice bowl: about 13 h · 15 min hands-on",
+  ]);
+  const listedUnderTwoHours = porkListedWaiting(100);
+  assert.deepEqual(await listedUnderTwoHours("any"), [
     "Ginger pork rice bowl: about 115 min · 15 hands-on",
   ]);
-  assert.deepEqual(await underTwoHours("60"), []);
+  assert.deepEqual(await listedUnderTwoHours("60"), []);
 });
 
 test("each planned recipe on Week shows the estimate its picker line shows", async () => {

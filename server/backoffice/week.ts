@@ -86,7 +86,7 @@ ${
 <h2 id="pick">Pick recipes</h2>
 <p class="chips">${chips}</p>
 ${nameFilter}
-${pickerLines.length > 0 ? html`<ul class="lines">${pickerLines}</ul>` : html`<p class="quiet">Nothing fits in ${withinMinutes} min.</p>`}
+<ul class="lines">${pickerLines}</ul>
 ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
   );
 }
