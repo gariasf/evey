@@ -10,7 +10,7 @@ update it in the same change. Don't let this file go stale.
 evey has two parts:
 
 - **The terminal**: a dedicated kitchen screen that lives on the fridge door, not a laptop or a phone. It shows recipes, runs cooking sessions step by step with timers, and knows what is in the pantry and the fridge ("can cook now").
-- **The backoffice**: where recipes, pantry, leftovers and weekend plans are edited.
+- **The backoffice**: where recipes, pantry and weekend plans are edited.
 
 evey grows out of japanese-batch-kitchen: Shota Horii's *Aisle to Tokyo* recipes laid out as process grids, with a weekend batch-cooking planner.
 
@@ -77,7 +77,7 @@ The repo is public under MIT. Recipe content and the owner's data stay out of it
 - **Never commit recipe content.** That means ingredients, quantities, steps and notes, from any source.
   - It lives in the private store and is loaded at runtime.
   - Tests, examples and PR images use invented fixture recipes.
-- **Never commit the owner's data.** That covers kitchen equipment, shops, pantry, leftovers and plans. The conductor and the shopping list read these as data from the private store.
+- **Never commit the owner's data.** That covers kitchen equipment, shops, pantry and plans. The conductor and the shopping list read these as data from the private store.
 - **Nothing private on any branch, issue or PR.** That covers secrets and tokens, and also personal details.
 
 ## Domain rules (carried over from japanese-batch-kitchen)
@@ -86,7 +86,7 @@ The repo is public under MIT. Recipe content and the owner's data stay out of it
 - **Diet rules are data.** The owner's diet excludes shellfish, and surimi counts as shellfish. A recipe that breaks a diet rule is dropped or adapted, and the adaptation is labelled.
 - **Credit and link, don't copy.** Every recipe links to its source. No copied video stills, thumbnails or audio.
 - **Units and language.** Metric units. English UI with local shelf names.
-- **Pantry and leftovers.** On hand or not, never counted; anything an unpressed input would leave wrong ages out on its own (ADR 0007).
+- **Pantry.** On hand or not, never counted; anything an unpressed input would leave wrong ages out on its own (ADR 0007).
 
 ## How agents work here
 

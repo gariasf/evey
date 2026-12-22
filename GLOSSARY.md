@@ -11,7 +11,7 @@ The dedicated screen on the fridge door that shows recipes, runs sessions and kn
 _Avoid_: device, screen, display, kiosk
 
 **Backoffice**:
-Where recipes, the pantry, leftovers and plans are edited, from a phone or a computer.
+Where recipes, the pantry and plans are edited, from a phone or a computer.
 _Avoid_: admin, dashboard, web app
 
 **Server**:
@@ -23,11 +23,11 @@ One terminal screen as the server renders it: a 1-bit image at the panel's nativ
 _Avoid_: screenshot, image, render
 
 **Home**:
-The terminal's screen outside a session: the plan, then the leftovers by eat-by date.
+The terminal's screen outside a session: the plan.
 _Avoid_: dashboard, idle screen, start screen
 
 **Owner input**:
-Something the owner does that evey asks for, such as setting a plan or marking a leftover finished. The input log keeps each one's kind and time, nothing else, and the usage report counts them per week by kind.
+Something the owner does that evey asks for, such as planning a recipe or marking a word known. The input log keeps each one's kind and time, nothing else, and the usage report counts them per week by kind.
 _Avoid_: input (alone; a step's inputs are ingredients and earlier results), event, action
 
 ### Recipes
@@ -88,7 +88,7 @@ How long a recipe's dish keeps once cooked.
 ### Cooking
 
 **Session**:
-Cooking one or more recipes on the terminal, from the first step until the leftovers are put away.
+Cooking one or more recipes on the terminal, from the first step until the last is done.
 _Avoid_: cook mode, cooking run
 
 **Batch session**:
@@ -115,12 +115,8 @@ _Avoid_: timer bar, timer list
 A walk-away step's timer has rung: its done-cue shows above the current step until the next press.
 _Avoid_: alarm, timer screen
 
-**Put away**:
-The terminal's screen after a session's last step: the leftover it made, its eat-by date, and its presses, froze all and froze some.
-_Avoid_: session end screen, summary
-
 **Undo**:
-A long Move, walking back one of the last few presses: a step done with any timer it started, a word marked known, or a leftover press.
+A long Move, walking back one of the last few presses: a step done with any timer it started, or a word marked known.
 _Avoid_: back, cancel
 
 **Hands-on step**:
@@ -164,7 +160,7 @@ _Avoid_: instructions, definition
 ### Stock
 
 **Pantry**:
-The ingredients on hand, wherever they are kept, each simply in or out, never counted. Leftovers are not part of it.
+The ingredients on hand, wherever they are kept, each simply in or out, never counted. Cooked food is not part of it.
 _Avoid_: inventory, stock
 
 **Staple**:
@@ -178,21 +174,6 @@ _Avoid_: perishable
 **Shelf life**:
 How long a fresh ingredient stays in the pantry after it comes in.
 _Avoid_: expiry
-
-**Leftover**:
-A cooked dish kept to eat later: in the fridge with an eat-by date, or in the freezer as a freezer leftover.
-_Avoid_: stored dish, meal prep
-
-**Freezer leftover**:
-A leftover kept in the freezer, dated by the day it was frozen. It leaves when thawed, finished, or months later.
-_Avoid_: frozen meal
-
-**Eat-by date**:
-The last day a leftover should be eaten.
-_Avoid_: expiry, use-by
-
-**Leftover detail**:
-The terminal's screen for one leftover, with its dates and its presses: finished, froze all and froze some, or thawed and finished.
 
 **Can cook now**:
 A recipe whose ingredients are all in the pantry.

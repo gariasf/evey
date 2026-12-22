@@ -48,10 +48,10 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
   - the id of the frame it acted on;
   - the highlighted Move stop;
   - its time on the terminal's clock.
-- **The server applies each sequence number once.** A replay gets the current frame back, so ADR 0007's **froze all** or **froze some** never adds a second freezer leftover.
-- **A press means what the cook saw.** The server reads it against the frame it names. An action that is no longer possible, such as a step already done or a leftover already ended, changes nothing.
+- **The server applies each sequence number once.** A replay gets the current frame back, so a Next sent twice never marks two steps done.
+- **A press means what the cook saw.** The server reads it against the frame it names. An action that is no longer possible, such as a step already done or a recipe no longer planned, changes nothing.
 
-  Next with nothing picked on home means "open session start" for the plan as it is now, even when that home was drawn before the plan was set or replaced. Session start is where the cook sees the plan, and only Next there starts it: Next on a session start drawn for a recipe the plan no longer names starts nothing and answers the new plan's session start (added 2026-12-08, [#140](https://github.com/gariasf/evey/issues/140)).
+  Next with nothing picked on home means "open session start" for the plan as it is now, even when that home was drawn before the plan was set or replaced. Session start is where the cook sees the plan, and only Next there starts it: Next on a session start drawn for a recipe the plan no longer names starts nothing and answers home (added 2026-12-08, [#140](https://github.com/gariasf/evey/issues/140); amended 2026-12-20, [#193](https://github.com/gariasf/evey/pull/193): the plan was one recipe, and it answered that one's session start).
 - **Move never leaves the terminal.** Each frame lists its Move stops as rectangles, and Move inverts the next one with a partial refresh. A highlight is always an inverted rectangle.
 - **Long Move undoes.** A press still in the outbox is dropped there, with any timer it started. Otherwise the undo goes to the server.
 
@@ -70,7 +70,7 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 
 ### Waking and sleeping
 
-- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: the next time home changes (midnight for "eat today", an eat-by date), at most 1 h ahead. A wake redraws only if what the panel shows would change: the terminal compares the new frame, with its own minutes drawn in, to the one it shows (amended 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115); it was "only if the frame id changed", which misses the minutes and the stamp). A named wake that passes while the terminal is awake asks for the current frame then.
+- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: 1 h ahead (amended 2026-12-22, [#202](https://github.com/gariasf/evey/issues/202): it was home's next change, midnight for a leftover's dates, at most 1 h ahead). A wake redraws only if what the panel shows would change: the terminal compares the new frame, with its own minutes drawn in, to the one it shows (amended 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115); it was "only if the frame id changed", which misses the minutes and the stamp). A named wake that passes while the terminal is awake asks for the current frame then.
 - **A key wake** handles the press that woke the terminal once it is awake. It then stays awake, Wi-Fi associated with power save off, until 30 s pass without a press.
 - **In a session it stays awake with power save off** while a press came in the last 10 minutes, a timer ends in the next 2, or a timer's ring stopped in the last 5 (amended 2026-12-08, [#156](https://github.com/gariasf/evey/issues/156); it was "a timer ends in the next 10", with nothing after the ring, so a wait under 20 min never slept and a cook who came over after the ring pressed Next on a sleeping terminal). Otherwise it deep-sleeps and wakes shortly before the next timer ends, or on a key. The session lives on the server, so it survives the sleep.
 - **The reply says which rule holds.** The terminal does not know whether a session is open, so each reply carries the seconds a press keeps it awake: 600 in a session, 30 otherwise. It wakes 2 minutes before a timer ends, and its last frame is kept in flash (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115)).
@@ -99,12 +99,11 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 - **Amended alongside this ADR:**
   - [ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md): the server holds the session.
   - [ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md): a session sleeps through long waits.
-  - [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md): presses outside a session.
 
   ADR 0004's question of what the terminal shows while the host is down is answered above.
 - **Screens are drawn for this protocol.** Highlights are inverted rectangles, the timer strip leaves its readings to the terminal (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "its numbers"), and the "as of" stamp's corner stays clear.
 - **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
 - **Not decided here:**
   - OTA updates; until then, firmware is flashed over USB.
-  - When an abandoned session ends. Decided since (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)): after 12 h with no press and no running timer, and the session still makes its leftovers ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md), [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md)).
+  - When an abandoned session ends. Decided since (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)): after 12 h with no press and no running timer, and the session still takes the fresh ingredients it used out of the pantry ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md), [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md)).
   - The screens themselves.

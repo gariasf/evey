@@ -2,7 +2,7 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
-import { dayOf } from "../leftovers.ts";
+import { dayOf } from "../days.ts";
 import type { RecipeDocument, Step, Timer } from "../recipe.ts";
 import { equipmentName, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Store } from "../store.ts";

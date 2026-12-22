@@ -3,7 +3,6 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createBackoffice } from "./backoffice.ts";
 import type { Clock } from "./clock.ts";
-import { nextHomeChange } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
@@ -137,9 +136,13 @@ export function createApp(
             const key = press[pressFields.key];
             if (key === "undo") return pressUndo(store, frameId, pressTime);
             if (key === "grid") pressGrid(store, frameId, pressTime);
-            store.saveOpened(
-              key === "next" ? pressNext(store, frameId, stopOf(press), pressTime) : undefined,
-            );
+            const opened =
+              key === "next" ? pressNext(store, frameId, stopOf(press), pressTime) : undefined;
+            const staysReopenable =
+              opened === undefined &&
+              store.opened()?.screen === "session ended" &&
+              store.session(pressTime) === undefined;
+            if (!staysReopenable) store.saveOpened(opened);
           });
           outcome = applied ? "applied" : "replayed";
         }
@@ -147,7 +150,7 @@ export function createApp(
         console.log(`press ${outcome} ${fields.join(" ")}`);
       }
       const opened = store.opened();
-      if (!pressSent && opened !== undefined && "leftover" in opened) store.saveOpened(undefined);
+      if (!pressSent && opened?.screen === "session ended") store.saveOpened(undefined);
       const { screen, refreshKind, shown, nextStartsTimerSeconds } = await currentScreen(
         store,
         clock(),
@@ -166,7 +169,6 @@ export function createApp(
         (slot) => `${rectangleText(slot)},${slot.endsAtUnixSeconds}`,
       );
       const now = clock();
-      const secondsToHomeChange = Math.ceil((nextHomeChange(now).getTime() - now.getTime()) / 1000);
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
@@ -178,9 +180,7 @@ export function createApp(
         }),
         [terminalHeaders.glyphStrip]: (await loadGlyphStrip()).name,
         [terminalHeaders.utcOffsetMinutes]: String(-clock().getTimezoneOffset()),
-        [terminalHeaders.nextWakeSeconds]: String(
-          Math.min(secondsToHomeChange, longestSleepSeconds),
-        ),
+        [terminalHeaders.nextWakeSeconds]: String(longestSleepSeconds),
         [terminalHeaders.stayAwakeSeconds]: String(
           store.session(now) ? stayAwakeSeconds.inSession : stayAwakeSeconds.betweenSessions,
         ),
