@@ -3,6 +3,8 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
+import { needsLabel } from "../owned.ts";
+import type { RecipeDocument } from "../recipe.ts";
 import type { Store } from "../store.ts";
 import {
   chipMinutes,
@@ -41,11 +43,15 @@ function weekPage(
 <form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form>
 <div class="below-line">${stepper(recipe.id, multiplier)}</div></li>`,
   );
+  const needsLine = (recipe: RecipeDocument) => {
+    const needs = needsLabel(store, recipe);
+    return needs && html`<span class="quiet">${needs}</span>`;
+  };
   const pickerLines = recipes
     .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
     .map(
       (recipe) =>
-        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span><span class="quiet">${recipe.additions.batchRating}</span></a>
+        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span><span class="quiet">${recipe.additions.batchRating}</span>${needsLine(recipe)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0)}</li>`,
     );
   const chips = [...chipMinutes, undefined].map(

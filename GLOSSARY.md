@@ -14,6 +14,10 @@ _Avoid_: device, screen, display, kiosk
 Where recipes, the pantry and plans are edited, from a phone or a computer.
 _Avoid_: admin, dashboard, web app
 
+**Kitchen**:
+The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group which equipment and utensils are owned. It also edits ingredients, shops and defaults.
+_Avoid_: pantry page, inventory
+
 **Server**:
 What renders the terminal's frames, runs sessions and the conductor, and serves the backoffice.
 _Avoid_: backend, hub
@@ -138,6 +142,10 @@ _Avoid_: batch (a batch is the session's multiplier)
 **Utensil**:
 An item a recipe needs that no step occupies, such as a grater or a mortar.
 _Avoid_: tool, gadget
+
+**Owned**:
+Whether the owner has an equipment kind or a utensil. Everything is owned until the owner says otherwise on Kitchen, and a recipe says what it needs that is not. A recipe that fries and carries an air-fryer note needs the fryer or the air fryer.
+_Avoid_: available, on hand (that is the pantry's)
 
 ### Words
 

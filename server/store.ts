@@ -90,6 +90,8 @@ export const inputKinds = [
   "marked not on hand",
   "flagged out",
   "ingredient edited",
+  "marked owned",
+  "marked not owned",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -132,6 +134,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS not_owned (name TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
   `);
@@ -277,6 +280,9 @@ export function openStore(path: string) {
   const selectPantry = database.prepare(
     "SELECT ingredient_key, put_on FROM pantry ORDER BY ingredient_key",
   );
+  const selectNotOwned = database.prepare("SELECT 1 FROM not_owned WHERE name = ?");
+  const insertNotOwned = database.prepare("INSERT OR IGNORE INTO not_owned (name) VALUES (?)");
+  const deleteNotOwned = database.prepare("DELETE FROM not_owned WHERE name = ?");
 
   function ingredient(key: string): Ingredient | undefined {
     const row = selectIngredient.get(key);
@@ -461,6 +467,17 @@ export function openStore(path: string) {
         .map((row) => ({ key: row.ingredient_key as string, putOn: row.put_on as PutOn }))
         .filter(({ key, putOn }) => isFlaggedOut(ingredient(key), putOn))
         .map(({ key }) => key);
+    },
+    // Takes the name of an equipment kind or a utensil, as Kitchen lists it.
+    isOwned(name: string): boolean {
+      return selectNotOwned.get(name) === undefined;
+    },
+    markOwned(name: string, owned: boolean, at: Date) {
+      inTransaction(() => {
+        const { changes } = (owned ? deleteNotOwned : insertNotOwned).run(name);
+        if (changes > 0)
+          insertInput.run(owned ? "marked owned" : "marked not owned", at.toISOString());
+      });
     },
     importRecipe(document: RecipeDocument): Rule[] {
       const broken = brokenRules(document, (key) => selectIngredient.get(key) !== undefined);
