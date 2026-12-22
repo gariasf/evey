@@ -1,4 +1,5 @@
 // The backoffice app: its four sections, from server/backoffice/, behind one same-host guard.
+import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { kitchen } from "./backoffice/kitchen.ts";
@@ -7,6 +8,8 @@ import { shopping } from "./backoffice/shopping.ts";
 import { week } from "./backoffice/week.ts";
 import type { Clock } from "./clock.ts";
 import type { Store } from "./store.ts";
+
+const workerScript = readFileSync(new URL("backoffice/worker.js", import.meta.url), "utf8");
 
 export function createBackoffice(store: Store, clock: Clock, lastBackup: () => Date | undefined) {
   return new Hono()
@@ -21,6 +24,9 @@ export function createBackoffice(store: Store, clock: Clock, lastBackup: () => D
       await next();
     })
     .get("/", (context) => context.redirect("/week"))
+    .get("/worker.js", (context) =>
+      context.body(workerScript, 200, { "Content-Type": "text/javascript; charset=UTF-8" }),
+    )
     .route("/", week(store, clock, lastBackup))
     .route("/", shopping(store, clock))
     .route("/", kitchen(store, clock))

@@ -2,6 +2,7 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type Clock, plausibleTime } from "../clock.ts";
+import { weekdayAndTime } from "../days.ts";
 import { type ShoppingLine, shoppingList } from "../shopping-list.ts";
 import type { Store, Tap } from "../store.ts";
 import { onHandButton, page } from "./page.ts";
@@ -28,9 +29,10 @@ ${onHand.length > 0 && html`<details id="on-hand-${shop.id}"><summary>On hand ($
   return page(
     "shopping",
     html`<h1>Shopping</h1>
+<p class="as-of quiet">as of ${weekdayAndTime(now)}</p>
 ${
   shops.length > 0
-    ? html`<form method="post" action="/shopping/taps">${shops}</form>`
+    ? html`<form method="post" action="/shopping/taps" data-queues-taps>${shops}</form>`
     : html`<p class="quiet">Nothing to buy. What the recipes planned on Week need shows here, and any staple flagged out.</p>`
 }`,
   );
