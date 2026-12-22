@@ -96,8 +96,12 @@ function applyFilter() {
     line.hidden = !line.dataset.name.includes(text.toLowerCase());
   }
 }
+let fieldEdited = false;
 document.addEventListener("input", (event) => {
-  if (!event.target.matches("[data-filter]")) return;
+  if (!event.target.matches("[data-filter]")) {
+    fieldEdited = true;
+    return;
+  }
   sessionStorage.setItem(location.pathname, event.target.value);
   applyFilter();
 });
@@ -109,20 +113,17 @@ function redrawFrom(drawnText) {
     main.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
   }
   document.querySelector("main").replaceWith(main);
-  markUnreachable(drawn.documentElement.hasAttribute("data-unreachable"));
   queuedTaps().forEach(showTap);
   applyFilter();
   return true;
 }
 // Queued taps are kept on the phone, as /shopping/taps takes them, until the server has answered them.
 const tapQueueKey = "evey-queued-taps";
-// Longer than worker.js waits for the server, or its kept copy arrives too late.
 const answerWaitMs = 5000;
 const onShoppingList = location.pathname === "/shopping";
 const queuedTaps = () => JSON.parse(localStorage.getItem(tapQueueKey) ?? "[]");
 const queueTaps = (taps) => localStorage.setItem(tapQueueKey, JSON.stringify(taps));
-const markUnreachable = (unreachable) =>
-  document.documentElement.toggleAttribute("data-unreachable", unreachable);
+const unreachableMark = "data-unreachable";
 function showTap(tap) {
   const [kind, ingredientKey] = tap.split(" ");
   const button = [...document.querySelectorAll('[name="tap"]')].find(
@@ -151,13 +152,16 @@ async function sendTapsAndRedraw() {
         signal: AbortSignal.timeout(answerWaitMs),
       });
       if (response.type !== "opaqueredirect") throw new Error("the taps were not taken");
-      queueTaps(queuedTaps().filter((tap) => !taps.includes(tap)));
     }
-    // Reading the list also has the worker keep it with these taps in, whichever page sent them.
+    // The worker's kept list lacks these taps until it has read the list again, so they stay queued.
     const list = await pageText("/shopping");
-    redrawFrom(onShoppingList ? list : await pageText(location.href));
+    if (list.includes("<html " + unreachableMark)) throw new Error("the list is a kept copy");
+    queueTaps(queuedTaps().filter((tap) => !taps.includes(tap)));
+    document.documentElement.removeAttribute(unreachableMark);
+    if (onShoppingList) redrawFrom(list);
+    else if (!fieldEdited) redrawFrom(await pageText(location.href));
   } catch {
-    markUnreachable(true);
+    document.documentElement.setAttribute(unreachableMark, "");
   }
 }
 let syncing = false;
@@ -209,10 +213,8 @@ if (onShoppingList) {
   });
 }
 applyFilter();
-if (queuedTaps().length > 0) {
-  queuedTaps().forEach(showTap);
-  syncTaps();
-}
+queuedTaps().forEach(showTap);
+if (queuedTaps().length > 0 || document.documentElement.hasAttribute(unreachableMark)) syncTaps();
 navigator.serviceWorker?.register("/worker.js").catch(() => {});
 </script>
 </body>

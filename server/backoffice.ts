@@ -1,4 +1,5 @@
-// The backoffice app: its four sections, from server/backoffice/, behind one same-host guard.
+// The backoffice app: its four sections and its service worker, from server/backoffice/, behind one
+// same-host guard.
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";

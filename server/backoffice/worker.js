@@ -1,5 +1,5 @@
 // The backoffice's service worker: keeps the shopping list as the server last answered it, and
-// serves that copy, marked data-unreachable, when no answer comes.
+// serves that copy, marked data-unreachable, when no answer comes or the answer is an error.
 const cacheName = "evey-shopping-list";
 const listPath = "/shopping";
 const serverWaitMs = 3000;

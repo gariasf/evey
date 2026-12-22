@@ -1,5 +1,5 @@
 // The phone is Chromium, which takes 127.0.0.1 for a secure context as Safari takes the Umbrel's
-// https:// address. Leaving home is the server stopped, since a browser's offline switch spares loopback.
+// https:// address. Leaving home is the server stopped, and beforeList slows or fails the list alone.
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -37,11 +37,17 @@ async function phoneAtHome(testContext: TestContext) {
   );
   store.planRecipe("fixture-ginger-pork-bowl", new Date());
   let drawnAt: Date | undefined;
-  const { fetch } = createBackoffice(
+  const backoffice = createBackoffice(
     store,
     () => drawnAt ?? new Date(),
     () => undefined,
   );
+  const home = { beforeList: async () => {} };
+  const fetch = async (request: Request) => {
+    const isList = request.method === "GET" && new URL(request.url).pathname === "/shopping";
+    if (isList) await home.beforeList();
+    return backoffice.fetch(request);
+  };
   let server: Server;
   let port = 0;
   const comeHome = async () => {
@@ -77,7 +83,7 @@ async function phoneAtHome(testContext: TestContext) {
     drawnAt = undefined;
     return page;
   };
-  return { store, comeHome, leaveHome, open, openListAtHome };
+  return { home, store, comeHome, leaveHome, open, openListAtHome };
 }
 
 const stampShown = (page: Page) =>
@@ -104,7 +110,7 @@ async function tapLine(page: Page, name: string) {
   assert.fail(`${name} is not on the list`);
 }
 
-const phoneClockAt = (page: Page, at: Date) =>
+const setPhoneClock = (page: Page, at: Date) =>
   page.evaluate((unixMs) => {
     Date.now = () => unixMs;
   }, at.getTime());
@@ -116,7 +122,7 @@ test("ticks made away from home show as ticked, survive closing the page, and re
 
   const tappedAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
   const away = await open("/shopping");
-  await phoneClockAt(away, tappedAt);
+  await setPhoneClock(away, tappedAt);
   await tapLine(away, "Root ginger");
   await tapLine(away, "Soy sauce");
   await tapLine(away, "Rice seasoning");
@@ -186,4 +192,68 @@ test("a tick made at home reaches the server at once and moves its line under On
     store.inputsSince(new Date(0)).map(({ kind }) => kind),
     ["recipe planned", "tick"],
   );
+});
+
+const failing = async () => {
+  throw new Error("the list is not answered");
+};
+
+test("a tick the server took stays shown when the list cannot be read after it", async (testContext) => {
+  const { home, store, leaveHome, open, openListAtHome } = await phoneAtHome(testContext);
+  const list = await openListAtHome();
+  home.beforeList = failing;
+  await tapLine(list, "Root ginger");
+  await list.waitForSelector(".as-of", { visible: true });
+  assert.deepEqual(
+    store.inputsSince(new Date(0)).map(({ kind }) => kind),
+    ["recipe planned", "tick"],
+  );
+  assert.deepEqual(await linesTicked(list), ["Root ginger"]);
+  await list.close();
+  await leaveHome();
+  assert.deepEqual(await linesTicked(await open("/shopping")), ["Root ginger"]);
+});
+
+test("ticks sent from Kitchen leave what is being typed there", async (testContext) => {
+  const { home, comeHome, leaveHome, open, openListAtHome } = await phoneAtHome(testContext);
+  await (await openListAtHome()).close();
+  await leaveHome();
+  const away = await open("/shopping");
+  await tapLine(away, "Root ginger");
+  await away.close();
+  await comeHome();
+
+  const listAsked = Promise.withResolvers<void>();
+  const listAnswered = Promise.withResolvers<void>();
+  home.beforeList = () => {
+    listAsked.resolve();
+    return listAnswered.promise;
+  };
+  const kitchen = await open("/kitchen");
+  await listAsked.promise;
+  await kitchen.type('[name="new shop"]', "Corner shop");
+  listAnswered.resolve();
+  await kitchen.waitForNetworkIdle({ idleTime: 200 });
+  assert.equal(
+    await kitchen.$eval('[name="new shop"]', (field) => (field as HTMLInputElement).value),
+    "Corner shop",
+  );
+});
+
+test("a list kept because one answer failed is read again by itself", async (testContext) => {
+  const { home, open, openListAtHome } = await phoneAtHome(testContext);
+  await (await openListAtHome()).close();
+  home.beforeList = async () => {
+    home.beforeList = async () => {};
+    await failing();
+  };
+  const list = await open("/shopping");
+  await list.waitForSelector(".as-of", { hidden: true });
+});
+
+test("a list whose server never answers opens from the kept copy", async (testContext) => {
+  const { home, open, openListAtHome } = await phoneAtHome(testContext);
+  await (await openListAtHome(new Date("2026-12-05T10:12:00"))).close();
+  home.beforeList = () => new Promise(() => {});
+  assert.equal(await stampShown(await open("/shopping")), "as of Sat 10:12");
 });
