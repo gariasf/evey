@@ -33,14 +33,18 @@ test("the usage report prints one row per week, oldest first, and one column per
   store.logInput("tick", daysBefore(9));
   store.logInput("tick", daysBefore(10));
   store.logInput("untick", daysBefore(1));
+  store.logInput("marked on hand", daysBefore(1));
+  store.logInput("marked on hand", daysBefore(2));
+  store.logInput("marked not on hand", daysBefore(1));
+  store.logInput("flagged out", daysBefore(1));
   assert.equal(
     usageReport(store, fixedNow, 4),
     [
-      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick",
-      "2026-11-08         1               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0",
-      "2026-11-15         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0",
-      "2026-11-22         2               0               0         0         0          0           0       0               0                  0     0                0                             0     2       0",
-      "2026-11-29         1               2               1         1         1          1           2       0               0                  0     0                0                             0     1       1",
+      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick  marked on hand  marked not on hand  flagged out",
+      "2026-11-08         1               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0",
+      "2026-11-15         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0",
+      "2026-11-22         2               0               0         0         0          0           0       0               0                  0     0                0                             0     2       0               0                   0            0",
+      "2026-11-29         1               2               1         1         1          1           2       0               0                  0     0                0                             0     1       1               2                   1            1",
     ].join("\n"),
   );
   store.close();
@@ -51,9 +55,9 @@ test("with no inputs logged, the usage report prints zeros", () => {
   assert.equal(
     usageReport(store, fixedNow, 2),
     [
-      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick",
-      "2026-11-22         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0",
-      "2026-11-29         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0",
+      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick  marked on hand  marked not on hand  flagged out",
+      "2026-11-22         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0",
+      "2026-11-29         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0",
     ].join("\n"),
   );
   store.close();

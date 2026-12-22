@@ -4,7 +4,13 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { dayOf } from "./days.ts";
-import { freshIngredientKeys, isFlaggedOut, isOnHand, type PutOn } from "./pantry.ts";
+import {
+  freshIngredientKeys,
+  isFlaggedOut,
+  isOnHand,
+  lastDayOnHand,
+  type PutOn,
+} from "./pantry.ts";
 import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
@@ -73,12 +79,21 @@ export const inputKinds = [
   "session ended from the phone",
   "tick",
   "untick",
+  "marked on hand",
+  "marked not on hand",
+  "flagged out",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
-export const tapKinds = ["tick", "untick"] as const satisfies InputKind[];
-// One tick or untick, at the time it was tapped.
-export type Tap = { kind: (typeof tapKinds)[number]; ingredientKey: string; at: Date };
+const putsOnHandByTapKind = {
+  tick: true,
+  untick: false,
+  "marked on hand": true,
+  "marked not on hand": false,
+  "flagged out": false,
+} satisfies Partial<Record<InputKind, boolean>>;
+// One tap on Shopping or Kitchen, at the time it was made.
+export type Tap = { kind: keyof typeof putsOnHandByTapKind; ingredientKey: string; at: Date };
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
@@ -380,9 +395,16 @@ export function openStore(path: string) {
       return selectShops.all().map((row) => ({ id: row.id as string, name: row.name as string }));
     },
     onHand,
+    lastDayOnHand(ingredientKey: string): string | undefined {
+      return lastDayOnHand(
+        ingredient(ingredientKey),
+        selectPutOn.get(ingredientKey)?.put_on as PutOn,
+        defaultValue("fresh shelf life days"),
+      );
+    },
     putOnHand,
     takeOut,
-    // Applies taps in the order made; one older than its ingredient's latest change is ignored.
+    // Applies taps in the order made; one older than its ingredient's latest change or tap is ignored.
     applyTaps(taps: Tap[]) {
       inTransaction(() => {
         const tapsOldestFirst = taps.toSorted(
@@ -391,8 +413,10 @@ export function openStore(path: string) {
         for (const { kind, ingredientKey, at } of tapsOldestFirst) {
           if (!ingredient(ingredientKey)?.owner?.shop) continue;
           if (selectLaterChange.get(ingredientKey, at.toISOString())) continue;
-          if (onHand(ingredientKey, dayOf(at)) === (kind === "tick")) continue;
-          if (kind === "tick") putOnHand(ingredientKey, at);
+          replaceLatestChange.run(ingredientKey, at.toISOString());
+          const putsOnHand = putsOnHandByTapKind[kind];
+          if (onHand(ingredientKey, dayOf(at)) === putsOnHand) continue;
+          if (putsOnHand) putOnHand(ingredientKey, at);
           else takeOut(ingredientKey, at);
           insertInput.run(kind, at.toISOString());
         }

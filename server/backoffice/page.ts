@@ -1,6 +1,7 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place), the name filter, the plan's stepper and the way to Week's picker. A section's own page
-// and routes are in the file named after it.
+// in place), the name filter, the button that puts an ingredient on hand or takes it out, the
+// plan's stepper and the way to Week's picker. A section's own page and routes are in the file
+// named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
@@ -142,10 +143,18 @@ export function byEnglishName(first: RecipeDocument, second: RecipeDocument) {
   return first.source.name.english.localeCompare(second.source.name.english);
 }
 
-export const nameFilter = html`<input type="search" data-filter aria-label="Filter recipes by name" placeholder="Filter by name">`;
+export function nameFilter(listed: "recipes" | "ingredients") {
+  return html`<input type="search" data-filter aria-label="Filter ${listed} by name" placeholder="Filter by name">`;
+}
 
 export function filterableNames({ source: { name } }: RecipeDocument) {
   return `${name.english} ${name.romaji}`.toLowerCase();
+}
+
+type OnHandButton = { tap: string; onHand: boolean; name: string; detail: string };
+
+export function onHandButton({ tap, onHand, name, detail }: OnHandButton) {
+  return html`<button class="tick" name="tap" value="${tap}" aria-pressed="${String(onHand)}"><span class="mark" aria-hidden="true">${onHand && "✓"}</span><span class="line-text"><span class="name">${name}</span> <span class="quiet">${detail}</span></span></button>`;
 }
 
 // The − ×N + control of one recipe; a multiplier of 0 is a recipe that is not planned.

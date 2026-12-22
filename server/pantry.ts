@@ -14,8 +14,19 @@ export function isOnHand(
 ): boolean {
   if (!ingredient?.owner?.shop) return true;
   if (!putOn || today < putOn) return false;
-  if (ingredient.owner.staple) return true;
-  return today <= addDays(putOn, ingredient.owner.shelfLifeDays ?? freshShelfLifeDays);
+  const lastDay = lastDayOnHand(ingredient, putOn, freshShelfLifeDays);
+  return lastDay === undefined || today <= lastDay;
+}
+
+// The last day of a fresh ingredient's shelf life, past ones included; undefined for one not put on
+// hand, a staple and one with no shop.
+export function lastDayOnHand(
+  ingredient: Ingredient | undefined,
+  putOn: PutOn,
+  freshShelfLifeDays: number,
+): string | undefined {
+  if (!putOn || !ingredient?.owner?.shop || ingredient.owner.staple) return undefined;
+  return addDays(putOn, ingredient.owner.shelfLifeDays ?? freshShelfLifeDays);
 }
 
 export function isFlaggedOut(ingredient: Ingredient | undefined, putOn: PutOn): boolean {

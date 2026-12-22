@@ -379,7 +379,12 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
       body: new URLSearchParams(taps.map((tap) => ["tap", tap])),
     });
   const page = async (path: string) => (await app.request(path)).text();
-  return { store: freshStore, post, postTaps, page };
+  const tapOnKitchen = async (ingredientKey: string) => {
+    const buttonPattern = new RegExp(`<button [^>]*name="tap" value="([^"]* ${ingredientKey})"`);
+    const [, tap] = (await page("/kitchen")).match(buttonPattern) ?? assert.fail(ingredientKey);
+    return post("/kitchen/taps", { tap });
+  };
+  return { store: freshStore, post, postTaps, page, tapOnKitchen };
 }
 
 test("three recipes planned from the backoffice are listed in the order planned, each with its multiplier; planning one again changes only its multiplier, and Remove takes one out", async () => {
@@ -968,6 +973,162 @@ test("a tap posted from another site is refused", async () => {
     method: "POST",
     headers: { Origin: "https://elsewhere.example" },
     body: new URLSearchParams({ tap: "tick cabbage" }),
+  });
+  assert.equal(response.status, 403);
+  assert.equal(store.onHand("cabbage", "2026-12-06"), false);
+});
+
+test("in a new store Kitchen lists every fixture ingredient that has a shop as not on hand, by name, with its kind, shop and shelf name", async () => {
+  const page = await freshBackoffice().page("/kitchen");
+  assert.deepEqual(linesUnder("On hand (0)", page), []);
+  const notOnHand = linesUnder("Not on hand (33)", page);
+  assert.equal(notOnHand.length, 33);
+  assert.deepEqual(notOnHand.slice(0, 4), [
+    "bay leaf staple · supermarket · Dried bay leaves",
+    "butter staple · supermarket · Butter, salted",
+    "cabbage fresh · market · Pointed cabbage",
+    "carrot fresh · market · Carrots, loose",
+  ]);
+  assert.ok(!notOnHand.some((line) => /^(water|cooked rice) /.test(line)), "no shop");
+});
+
+function kitchenGroups(page: string) {
+  const [onHand, notOnHand] = [/^# (On hand \(\d+\))$/, /^# (Not on hand \(\d+\))$/].map(
+    (headingPattern) => {
+      const [, title] =
+        linesShown(page)
+          .map((line) => line.match(headingPattern))
+          .find(Boolean) ?? assert.fail(String(headingPattern));
+      return linesUnder(title, page);
+    },
+  );
+  return { onHand, notOnHand };
+}
+
+test("a tap on Kitchen puts a fresh ingredient on hand from today until its last day, and it is back in the other group the day after", async () => {
+  let now = new Date("2026-12-05T18:30:00Z");
+  const backofficeApp = freshBackoffice(() => now);
+  const response = await backofficeApp.tapOnKitchen("cabbage");
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/kitchen");
+  await backofficeApp.tapOnKitchen("egg");
+  const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(onHand, [
+    "✓ cabbage fresh · until Thu · market · Pointed cabbage",
+    "✓ egg fresh · until Sat 19 Dec · supermarket · Eggs, free range",
+  ]);
+  assert.equal(notOnHand.length, 31);
+  now = new Date("2026-12-10T18:30:00Z");
+  assert.equal(kitchenGroups(await backofficeApp.page("/kitchen")).onHand.length, 2, "Thursday");
+  now = new Date("2026-12-11T18:30:00Z");
+  const friday = kitchenGroups(await backofficeApp.page("/kitchen"));
+  assert.equal(friday.onHand.length, 1);
+  assert.ok(friday.notOnHand.includes("cabbage fresh · market · Pointed cabbage"));
+});
+
+test("a tap on a fresh ingredient that is on hand moves it back, and each tap is logged once", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.tapOnKitchen("cabbage");
+  await backofficeApp.tapOnKitchen("cabbage");
+  const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(onHand, []);
+  assert.ok(notOnHand.includes("cabbage fresh · market · Pointed cabbage"));
+  assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
+    { kind: "marked on hand", at: fixedNow },
+    { kind: "marked not on hand", at: fixedNow },
+  ]);
+});
+
+test("a tap on a staple that is on hand flags it out: Kitchen says it is on the shopping list, and Shopping has it to buy with nothing planned", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.tapOnKitchen("soy-sauce");
+  assert.deepEqual(kitchenGroups(await backofficeApp.page("/kitchen")).onHand, [
+    "✓ soy sauce staple · asian-grocer · Soy sauce",
+  ]);
+  await backofficeApp.tapOnKitchen("soy-sauce");
+  const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(onHand, []);
+  assert.deepEqual(
+    notOnHand.filter((line) => line.includes("on the shopping list")),
+    ["soy sauce staple · on the shopping list · asian-grocer · Soy sauce"],
+  );
+  assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), [
+    { shop: "asian-grocer 1 to buy", toBuy: ["Soy sauce soy sauce"], onHand: [] },
+  ]);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["marked on hand", "flagged out"]);
+});
+
+test("Kitchen has the name filter outside its forms, and every line in both groups carries its shelf name and name in lower case for it", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.tapOnKitchen("cabbage");
+  const page = await backofficeApp.page("/kitchen");
+  assert.match(
+    page.split("<form")[0],
+    /<input type="search" data-filter aria-label="Filter ingredients by name"/,
+  );
+  const names = [...page.matchAll(/<li data-name="([^"]*)">/g)].map(([, name]) => name);
+  assert.equal(names.length, 33);
+  assert.equal(names[0], "pointed cabbage cabbage", "on hand");
+  assert.ok(names.includes("squeeze mayo mayonnaise"), "not on hand");
+});
+
+test("a tap on Kitchen that changes nothing, or that evey can't use, logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/kitchen/taps", { tap: "put-on cabbage" });
+  for (const tap of [
+    "put-on cabbage",
+    "take-out soy-sauce",
+    "take-out water",
+    "put-on no-such-ingredient",
+    "put-on",
+    "toggle cabbage",
+    "",
+  ]) {
+    assert.equal((await backofficeApp.post("/kitchen/taps", { tap })).status, 303, tap);
+  }
+  assert.equal((await backofficeApp.post("/kitchen/taps", {})).status, 303);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["marked on hand"]);
+  assert.deepEqual(backofficeApp.store.flaggedOut(), []);
+});
+
+test("a tick made at the shop before a tap on Kitchen does not override it when it is sent after", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.tapOnKitchen("cabbage");
+  await backofficeApp.tapOnKitchen("cabbage");
+  await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(1)));
+  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), false);
+});
+
+test("a tap on Kitchen that changes nothing still outdates an older tap sent later from the shop", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(3)));
+  await backofficeApp.post("/kitchen/taps", { tap: "put-on cabbage" });
+  await backofficeApp.postTaps(tapAt("untick cabbage", hoursAgo(1)));
+  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
+});
+
+test("Kitchen and Shopping no longer have on hand what a session used that lapsed with no one looking", async () => {
+  for (const path of ["/kitchen", "/shopping"]) {
+    const backofficeApp = freshBackoffice();
+    await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+    await backofficeApp.postTaps(tapAt("tick ginger", hoursAgo(20)));
+    backofficeApp.store.saveSession({
+      recipeId: "fixture-ginger-pork-bowl",
+      stepsDone: [],
+      roundsDone: 0,
+      idleFrom: hoursAgo(14),
+    });
+    const page = await backofficeApp.page(path);
+    assert.doesNotMatch(page, /<button [^>]*aria-pressed="true"/, path);
+  }
+});
+
+test("a tap on Kitchen posted from another site is refused", async () => {
+  const response = await backoffice.request("/kitchen/taps", {
+    method: "POST",
+    headers: { Origin: "https://elsewhere.example" },
+    body: new URLSearchParams({ tap: "put-on cabbage" }),
   });
   assert.equal(response.status, 403);
   assert.equal(store.onHand("cabbage", "2026-12-06"), false);
