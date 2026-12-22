@@ -1,15 +1,14 @@
 import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
-import { csrf } from "hono/csrf";
-import { leftoversPage, leftoversRefused, planRefused, recipeList } from "./backoffice.ts";
+import { createBackoffice } from "./backoffice.ts";
 import type { Clock } from "./clock.ts";
-import { dayOf, leftoverPresses, nextHomeChange } from "./leftovers.ts";
+import { nextHomeChange } from "./leftovers.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
 import { currentScreen, pressGrid, pressNext, pressUndo } from "./session.ts";
-import { type Defaults, defaultNames, largestDefault, type Store } from "./store.ts";
+import type { Store } from "./store.ts";
 
 export const terminalHeaders = {
   token: "Authorization",
@@ -196,92 +195,5 @@ export function createApp(
         [terminalHeaders.glyphs]: glyphs,
       });
     });
-  const sameHostOnly = csrf({
-    origin: (origin, context) => URL.parse(origin)?.host === new URL(context.req.url).host,
-  });
-  const backoffice = new Hono()
-    .use("/plan/*", sameHostOnly)
-    .use("/leftovers/*", sameHostOnly)
-    .use("/defaults", sameHostOnly)
-    .use("/session/end", sameHostOnly)
-    .get("/", (context) =>
-      context.html(
-        recipeList(
-          store.recipes(),
-          store.plan(clock()),
-          store.session(clock()) !== undefined,
-          context.req.query("filter") ?? "",
-          lastBackup(),
-          clock(),
-          store.batteryLow(),
-        ),
-      ),
-    )
-    .post("/plan", async (context) => {
-      const { recipe, multiplier } = await context.req.parseBody();
-      if (!store.planRecipe(String(recipe), clock(), Number(multiplier))) {
-        return context.html(planRefused(), 400);
-      }
-      return context.redirect("/", 303);
-    })
-    .post("/plan/remove", async (context) => {
-      const { recipe } = await context.req.parseBody();
-      store.removeFromPlan(String(recipe), clock());
-      return context.redirect("/", 303);
-    })
-    .get("/leftovers", (context) =>
-      context.html(
-        leftoversPage(store.leftovers(dayOf(clock())), store.recipes(), store.defaults()),
-      ),
-    )
-    .post("/leftovers", async (context) => {
-      const { recipe, dish } = await context.req.parseBody();
-      const recipeId = String(recipe ?? "");
-      const dishText = String(dish ?? "").trim();
-      const added =
-        recipeId !== ""
-          ? store.addLeftoverByHand({ recipeId }, clock())
-          : dishText !== ""
-            ? store.addLeftoverByHand({ dish: dishText }, clock())
-            : undefined;
-      if (added === undefined) {
-        return context.html(leftoversRefused("Pick a recipe evey knows, or name the dish."), 400);
-      }
-      return context.redirect("/leftovers", 303);
-    })
-    .post("/leftovers/:id", async (context) => {
-      const { press } = await context.req.parseBody();
-      const offeredPress = leftoverPresses.find((leftoverPress) => leftoverPress === press);
-      if (offeredPress === undefined) {
-        return context.html(leftoversRefused("That isn't a press a leftover offers."), 400);
-      }
-      store.pressLeftover(Number(context.req.param("id")), offeredPress, clock());
-      return context.redirect("/leftovers", 303);
-    })
-    .post("/defaults", async (context) => {
-      const fields = await context.req.parseBody();
-      const defaults = Object.fromEntries(
-        defaultNames.map((name) => [name, Number(fields[name] || NaN)]),
-      ) as Defaults;
-      if (
-        !defaultNames.every(
-          (name) =>
-            Number.isSafeInteger(defaults[name]) &&
-            defaults[name] >= 1 &&
-            defaults[name] <= largestDefault,
-        )
-      ) {
-        return context.html(
-          leftoversRefused(`Each default is a whole number from 1 to ${largestDefault}.`),
-          400,
-        );
-      }
-      store.setDefaults(defaults, clock());
-      return context.redirect("/leftovers", 303);
-    })
-    .post("/session/end", (context) => {
-      store.endSessionFromPhone(clock());
-      return context.redirect("/", 303);
-    });
-  return { terminal, backoffice };
+  return { terminal, backoffice: createBackoffice(store, clock, lastBackup) };
 }
