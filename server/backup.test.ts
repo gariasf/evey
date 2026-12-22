@@ -82,9 +82,9 @@ test("a dump restored into a fresh store has the same rows in every dumped table
   store.saveSession({ ...progress, idleFrom: evening, timers: [] });
   store.pushTrail({ undoes: "step done", ...progress, timers: [] });
   store.saveOpened({ screen: "session start", recipeId: "fixture-plain-rice" });
-  store.putOnHand("cabbage", "2026-12-07");
-  store.putOnHand("soy-sauce", "2026-12-07");
-  store.takeOut("soy-sauce");
+  store.putOnHand("cabbage", evening);
+  store.putOnHand("soy-sauce", evening);
+  store.takeOut("soy-sauce", evening);
   const restoredPath = join(temporaryDirectory, "fresh", "live.sqlite");
   restoreStore(await dumpStore(storePath), restoredPath);
   const tables = execFileSync(

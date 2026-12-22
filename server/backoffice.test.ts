@@ -78,10 +78,6 @@ test("M1's address redirects to Week, and no leftovers route is left", async () 
   assert.ok(!(await (await backoffice.request("/week")).text()).toLowerCase().includes("leftover"));
 });
 
-test("Shopping says nothing is to buy yet", async () => {
-  assert.ok((await (await backoffice.request("/shopping")).text()).includes("Nothing to buy yet."));
-});
-
 test("GET /recipes lists every recipe by name, with its time to eating and batch rating", async () => {
   const page = await (await backoffice.request("/recipes")).text();
   assert.deepEqual(
@@ -376,8 +372,14 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
       headers: { Origin: "http://localhost" },
       body: new URLSearchParams(fields),
     });
+  const postTaps = (...taps: string[]) =>
+    app.request("/shopping/taps", {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams(taps.map((tap) => ["tap", tap])),
+    });
   const page = async (path: string) => (await app.request(path)).text();
-  return { store: freshStore, post, page };
+  return { store: freshStore, post, postTaps, page };
 }
 
 test("three recipes planned from the backoffice are listed in the order planned, each with its multiplier; planning one again changes only its multiplier, and Remove takes one out", async () => {
@@ -455,7 +457,7 @@ test("a plan age and a shelf life changed on Kitchen change when a recipe leaves
   let now = fixedNow;
   const backofficeApp = freshBackoffice(() => now);
   await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
-  backofficeApp.store.putOnHand("cabbage", "2026-12-06");
+  backofficeApp.store.putOnHand("cabbage", new Date("2026-12-06T10:00:00"));
   const changed = await backofficeApp.post("/defaults", {
     "plan age days": "3",
     "fresh shelf life days": "2",
@@ -584,7 +586,7 @@ test("an ingredient put on hand carries the on-hand mark on a recipe's page thro
       await backofficeApp.page("/recipes/fixture-chicken-cabbage-pancake"),
     ).find((line) => line.includes("cabbage"));
   assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded");
-  backofficeApp.store.putOnHand("cabbage", "2026-12-05");
+  backofficeApp.store.putOnHand("cabbage", new Date("2026-12-05T10:00:00"));
   assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded ✓ on hand");
   now = new Date("2026-12-10T18:30:00Z");
   assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded ✓ on hand");
@@ -734,4 +736,239 @@ test("a recipe evey doesn't know answers 404 with the way back to Recipes", asyn
   const response = await backoffice.request("/recipes/no-such-recipe");
   assert.equal(response.status, 404);
   assert.match(await response.text(), /<a class="control" href="\/recipes">Back to Recipes</);
+});
+
+function shopsShown(page: string) {
+  const lineTexts = (list: string) =>
+    list
+      .split("</li>")
+      .map((line) =>
+        line
+          .replaceAll(/<[^>]*>/g, " ")
+          .replaceAll(/\s+/g, " ")
+          .trim(),
+      )
+      .filter((line) => line !== "");
+  return page
+    .split('<h2 class="shop">')
+    .slice(1)
+    .map((group) => {
+      const [heading, lines] = group.split("</h2>");
+      const [toBuy, onHand] = lines.split("</main>")[0].split("<details");
+      const [, onHandLines] = (onHand ?? "").split("</summary>");
+      return {
+        shop: heading.replaceAll(/<[^>]*>/g, ""),
+        toBuy: lineTexts(toBuy.replace(/<p[\s\S]*?<\/p>/, "")),
+        onHand: lineTexts(onHandLines ?? ""),
+      };
+    });
+}
+
+test("Shopping shows each shop in order, with its lines to buy as shelf name, amount and ingredient, and what is on hand below, closed", async () => {
+  const backofficeApp = freshBackoffice();
+  backofficeApp.store.putOnHand("ginger", new Date("2026-12-06T10:00:00"));
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "3" });
+  assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), [
+    {
+      shop: "supermarket 2 to buy",
+      toBuy: ["Fine sea salt salt", "Sunflower oil 3 tsp · neutral oil"],
+      onHand: [],
+    },
+    {
+      shop: "market 1 to buy",
+      toBuy: ["Shoulder, sliced 750 g · pork shoulder"],
+      onHand: ["✓ Root ginger 3 knob · ginger"],
+    },
+    {
+      shop: "asian-grocer 2 to buy",
+      toBuy: ["Rice seasoning 6 tbsp · mirin", "Soy sauce 6 tbsp · soy sauce"],
+      onHand: [],
+    },
+  ]);
+  await backofficeApp.post("/plan", { recipe: "fixture-chicken-vegetable-curry", multiplier: "1" });
+  const page = await backofficeApp.page("/shopping");
+  assert.ok(shopsShown(page)[2].toBuy.includes("Soy sauce 6 tbsp + 1 tsp · soy sauce"));
+  assert.match(page, /<details id="on-hand-market"><summary>On hand \(1\)<\/summary>/);
+});
+
+test("with nothing planned and nothing flagged out, Shopping says there is nothing to buy", async () => {
+  const page = await freshBackoffice().page("/shopping");
+  assert.deepEqual(shopsShown(page), []);
+  assert.deepEqual(linesUnder("Shopping", page), [
+    "Nothing to buy. What the recipes planned on Week need shows here, and any staple flagged out.",
+  ]);
+});
+
+function linesOf(page: string, shop: string) {
+  const { toBuy, onHand } =
+    shopsShown(page).find((group) => group.shop.startsWith(`${shop} `)) ?? assert.fail(shop);
+  return { toBuy, onHand };
+}
+
+test("a tap on a line to buy moves it to on hand, and a tap on it there moves it back; each is logged once", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  const market = async () => linesOf(await backofficeApp.page("/shopping"), "market");
+  const tapGinger = async () => {
+    const page = await backofficeApp.page("/shopping");
+    const [, tap] = page.match(/<button [^>]*name="tap" value="(\w+ ginger)"/) ?? [];
+    return backofficeApp.post("/shopping/taps", { tap });
+  };
+  const response = await tapGinger();
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/shopping");
+  const ticked = {
+    toBuy: ["Shoulder, sliced 250 g · pork shoulder"],
+    onHand: ["✓ Root ginger 1 knob · ginger"],
+  };
+  assert.deepEqual(await market(), ticked);
+  assert.deepEqual(await market(), ticked, "after a reload");
+  await tapGinger();
+  assert.deepEqual(await market(), {
+    toBuy: ["Root ginger 1 knob · ginger", "Shoulder, sliced 250 g · pork shoulder"],
+    onHand: [],
+  });
+  assert.deepEqual(backofficeApp.store.inputsSince(fixedNow), [
+    { kind: "recipe planned", at: fixedNow },
+    { kind: "tick", at: fixedNow },
+    { kind: "untick", at: fixedNow },
+  ]);
+});
+
+test("a tap on an on-hand staple flags it out: it is to buy, and stays so after its recipe leaves the plan", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  await backofficeApp.post("/shopping/taps", { tap: "tick soy-sauce" });
+  await backofficeApp.post("/shopping/taps", { tap: "untick soy-sauce" });
+  assert.deepEqual(linesOf(await backofficeApp.page("/shopping"), "asian-grocer"), {
+    toBuy: ["Rice seasoning 2 tbsp · mirin", "Soy sauce 2 tbsp · soy sauce"],
+    onHand: [],
+  });
+  await backofficeApp.post("/plan/remove", { recipe: "fixture-ginger-pork-bowl" });
+  assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), [
+    { shop: "asian-grocer 1 to buy", toBuy: ["Soy sauce soy sauce"], onHand: [] },
+  ]);
+});
+
+const hoursAgo = (hours: number) => new Date(fixedNow.getTime() - hours * 60 * 60 * 1000);
+const tapAt = (tap: string, at: Date) => `${tap} ${at.getTime()}`;
+
+test("a fresh ingredient ticked with a tap time two days ago leaves two days sooner than one ticked now, and is logged at the tap's time", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(48)), "tick carrot");
+  const lastDays = ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"].map((day) => [
+    backofficeApp.store.onHand("cabbage", day),
+    backofficeApp.store.onHand("carrot", day),
+  ]);
+  assert.deepEqual(lastDays, [
+    [true, true],
+    [false, true],
+    [false, true],
+    [false, false],
+  ]);
+  assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
+    { kind: "tick", at: hoursAgo(48) },
+    { kind: "tick", at: fixedNow },
+  ]);
+});
+
+test("taps posted together are applied in the order tapped, and posting them again changes and logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  const taps = [
+    tapAt("untick cabbage", hoursAgo(2)),
+    tapAt("tick soy-sauce", hoursAgo(1)),
+    tapAt("tick cabbage", hoursAgo(3)),
+    tapAt("untick soy-sauce", hoursAgo(4)),
+  ];
+  const kindsLogged = ["tick", "untick", "tick"];
+  for (const attempt of ["first", "again"]) {
+    await backofficeApp.postTaps(...taps);
+    assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), false, attempt);
+    assert.equal(backofficeApp.store.onHand("soy-sauce", "2026-12-06"), true, attempt);
+    assert.deepEqual(inputKindsLogged(backofficeApp.store), kindsLogged, attempt);
+  }
+});
+
+test("a tap older than the ingredient's latest change changes and logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(2)));
+  await backofficeApp.postTaps(tapAt("untick cabbage", hoursAgo(3)));
+  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
+});
+
+test("a tick made before a session used the ingredient does not put it back when it is sent after the session's end", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  await backofficeApp.postTaps(tapAt("tick ginger", hoursAgo(3)));
+  backofficeApp.store.saveSession({
+    recipeId: "fixture-ginger-pork-bowl",
+    stepsDone: [],
+    roundsDone: 0,
+    idleFrom: hoursAgo(1),
+  });
+  await backofficeApp.post("/session/end", {});
+  await backofficeApp.postTaps(
+    tapAt("tick ginger", hoursAgo(3)),
+    tapAt("tick pork-shoulder", hoursAgo(2)),
+  );
+  assert.equal(backofficeApp.store.onHand("ginger", "2026-12-06"), false, "sent twice");
+  assert.equal(backofficeApp.store.onHand("pork-shoulder", "2026-12-06"), false, "sent late");
+});
+
+test("a session that lapsed before a tick leaves what was ticked since, whether the tick arrives before or after the lapse is noticed", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  backofficeApp.store.saveSession({
+    recipeId: "fixture-ginger-pork-bowl",
+    stepsDone: [],
+    roundsDone: 0,
+    idleFrom: hoursAgo(14),
+  });
+  await backofficeApp.postTaps(tapAt("tick ginger", hoursAgo(1)));
+  await backofficeApp.page("/week");
+  await backofficeApp.postTaps(tapAt("tick pork-shoulder", hoursAgo(1)));
+  assert.equal(backofficeApp.store.onHand("ginger", "2026-12-06"), true, "before");
+  assert.equal(backofficeApp.store.onHand("pork-shoulder", "2026-12-06"), true, "after");
+});
+
+test("a tap time in the future, over 30 days old or unreadable counts as the time it arrived", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.postTaps(
+    tapAt("tick cabbage", hoursAgo(-1)),
+    tapAt("tick carrot", hoursAgo(30 * 24)),
+    "tick potato yesterday",
+  );
+  assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
+    { kind: "tick", at: fixedNow },
+    { kind: "tick", at: fixedNow },
+    { kind: "tick", at: fixedNow },
+  ]);
+});
+
+test("a tap evey can't use changes and logs nothing, and the taps sent with it still count", async () => {
+  const backofficeApp = freshBackoffice();
+  const response = await backofficeApp.postTaps(
+    "tick no-such-ingredient",
+    "untick no-such-ingredient",
+    "untick water",
+    "untick",
+    "toggle cabbage",
+    "",
+    "tick cabbage",
+  );
+  assert.equal(response.status, 303);
+  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
+  assert.equal((await backofficeApp.postTaps()).status, 303);
+});
+
+test("a tap posted from another site is refused", async () => {
+  const response = await backoffice.request("/shopping/taps", {
+    method: "POST",
+    headers: { Origin: "https://elsewhere.example" },
+    body: new URLSearchParams({ tap: "tick cabbage" }),
+  });
+  assert.equal(response.status, 403);
+  assert.equal(store.onHand("cabbage", "2026-12-06"), false);
 });
