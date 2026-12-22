@@ -4,22 +4,24 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf, type Leftover, leftoverPresses, phoneDate, pressesOffered } from "../leftovers.ts";
-import { multipliers, type Store } from "../store.ts";
-import { chipMinutes, timeToEatingLabel, timeToEatingMinutes } from "../time-to-eating.ts";
-import { byEnglishName, filterableNames, nameFilter, page, refused } from "./page.ts";
+import type { Store } from "../store.ts";
+import {
+  chipMinutes,
+  chipMinutesFrom,
+  timeToEatingLabel,
+  timeToEatingMinutes,
+} from "../time-to-eating.ts";
+import {
+  byEnglishName,
+  filterableNames,
+  nameFilter,
+  page,
+  refused,
+  stepper,
+  weekPickerPath,
+} from "./page.ts";
 
 const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
-
-// The − ×N + control of one recipe; a multiplier of 0 is a recipe that is not planned.
-function stepper(recipeId: string, multiplier: number) {
-  const fewer =
-    multiplier === 1
-      ? html`<button formaction="/plan/remove" aria-label="Remove from the plan">−</button>`
-      : html`<button name="multiplier" value="${multiplier - 1}" aria-label="Once fewer">−</button>`;
-  return html`<form method="post" action="/plan" class="stepper"><input type="hidden" name="recipe" value="${recipeId}">
-${multiplier > 0 && html`${fewer}<output>×${multiplier}</output>`}
-<button name="multiplier" value="${multiplier + 1}" aria-label="${multiplier > 0 ? "Once more" : "Plan"}"${multipliers.includes(multiplier + 1) ? "" : " disabled"}>+</button></form>`;
-}
 
 function leftoverLine(leftover: Leftover) {
   const dates =
@@ -46,9 +48,11 @@ function weekPage(
   const backupDay = lastBackup?.toISOString().slice(0, 10);
   const backupStale =
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
+  const recipePath = (recipeId: string) =>
+    `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
   const planLines = plan.map(
     ({ recipe, multiplier }) =>
-      html`<li class="planned"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></span>
+      html`<li class="planned"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
 <form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form>
 <div class="below-line">${stepper(recipe.id, multiplier)}</div></li>`,
   );
@@ -56,12 +60,12 @@ function weekPage(
     .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
     .map(
       (recipe) =>
-        html`<li data-name="${filterableNames(recipe)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span><span class="quiet">${recipe.additions.batchRating}</span></span>
+        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span><span class="quiet">${recipe.additions.batchRating}</span></a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0)}</li>`,
     );
   const chips = [...chipMinutes, undefined].map(
     (minutes) =>
-      html`<a class="control" href="/week${minutes === undefined ? "" : `?within=${minutes}`}#pick"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes ?? "Any"}</a>`,
+      html`<a class="control" href="${weekPickerPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes ?? "Any"}</a>`,
   );
   return page(
     "week",
@@ -94,8 +98,7 @@ ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
 export function week(store: Store, clock: Clock, lastBackup: () => Date | undefined) {
   return new Hono()
     .get("/week", (context) => {
-      const within = context.req.query("within");
-      const withinMinutes = chipMinutes.find((minutes) => String(minutes) === within);
+      const withinMinutes = chipMinutesFrom(context.req.query("within"));
       return context.html(weekPage(store, clock(), lastBackup(), withinMinutes));
     })
     .post("/plan", async (context) => {

@@ -161,7 +161,7 @@ function quantityLabel(
   return quantityWithUnit(quantity, ingredient?.units?.[line.unit ?? ""]?.label ?? line.unit);
 }
 
-function shownIngredient(
+export function shownIngredient(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
   multiplier: number,
@@ -206,9 +206,9 @@ function withLocalWords(text: string, stepGlosses: Gloss[], textIndex: number, s
   return [...pieces, text.slice(pieceStart)];
 }
 
-const equipmentName = (kind: string) => kind.replaceAll("-", " ");
+export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
 
-function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
+export function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
   const stepById = new Map(steps.map((step) => [step.id, step]));
   return displayOrder.flatMap((id) => stepById.get(id) ?? []);
 }

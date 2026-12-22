@@ -1,9 +1,13 @@
-// Time to eating: how long a recipe takes at ×1 before it is on the table, the label Week shows
-// for it and the chips that filter by it.
+// Time to eating: how long a recipe takes at ×1 before it is on the table, the label the
+// recipe lists show for it and the chips that filter by it.
 import type { RecipeDocument, Timer } from "./recipe.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
 export const chipMinutes = [20, 30, 45, 60];
+
+export function chipMinutesFrom(within: string | undefined): number | undefined {
+  return chipMinutes.find((minutes) => String(minutes) === within);
+}
 
 function timerMinutes(
   { source }: RecipeDocument,

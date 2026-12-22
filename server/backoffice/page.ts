@@ -1,9 +1,11 @@
-// What every backoffice section shares: the page shell (style, section bar, the script that redraws
-// in place) and the name filter. A section's own page and routes are in the file named after it.
+// What the backoffice sections share: the page shell (style, section bar, the script that redraws
+// in place), the name filter, the plan's stepper and the way to Week's picker. A section's own page
+// and routes are in the file named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
+import { multipliers } from "../store.ts";
 
-const sectionTitles = {
+export const sectionTitles = {
   week: "Week",
   shopping: "Shopping",
   kitchen: "Kitchen",
@@ -40,6 +42,17 @@ nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-
 nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
 .lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; border-bottom: 1px solid var(--rule); }
 .line-text { flex: 1; min-width: 0; min-height: var(--tap-target); display: flex; flex-direction: column; justify-content: center; padding: 0.55rem 0; }
+a.line-text, .line-link { color: inherit; text-decoration: none; }
+.line-link { flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.4rem; }
+.chevron { width: 1.5rem; text-align: center; font-size: 1.5rem; color: var(--quiet); }
+.text-link { display: inline-flex; align-items: center; min-height: var(--tap-target); }
+.plan-control { display: flex; align-items: center; gap: 0.6rem; }
+.read li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid var(--rule); }
+.amount { flex: none; width: 5.5rem; }
+.number { flex: none; width: 1.6rem; color: var(--quiet); }
+.detail { display: block; }
+.on-hand { flex: none; margin-left: auto; color: var(--accent); font-size: 0.9rem; }
+.ours { background: #f3f3f3; border-radius: 0.5rem; padding: 0.1rem 0.8rem; margin-top: 1.5rem; }
 .below-line { flex-basis: 100%; display: flex; gap: 0.3rem; padding-bottom: 0.5rem; }
 button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
 button:disabled { opacity: 0.35; }
@@ -99,6 +112,11 @@ document.addEventListener("submit", async (event) => {
   for (const id of openIds) document.getElementById(id)?.setAttribute("open", "");
   applyFilter();
 });
+// Going back restores the page as it was left, with a plan another page may have changed since.
+addEventListener("pageshow", (event) => {
+  const [navigation] = performance.getEntriesByType("navigation");
+  if (event.persisted || navigation?.type === "back_forward") location.reload();
+});
 applyFilter();
 </script>
 </body>
@@ -123,4 +141,19 @@ export const nameFilter = html`<input type="search" data-filter aria-label="Filt
 
 export function filterableNames({ source: { name } }: RecipeDocument) {
   return `${name.english} ${name.romaji}`.toLowerCase();
+}
+
+// The − ×N + control of one recipe; a multiplier of 0 is a recipe that is not planned.
+export function stepper(recipeId: string, multiplier: number) {
+  const fewer =
+    multiplier === 1
+      ? html`<button formaction="/plan/remove" aria-label="Remove from the plan">−</button>`
+      : html`<button name="multiplier" value="${multiplier - 1}" aria-label="Once fewer">−</button>`;
+  return html`<form method="post" action="/plan" class="stepper"><input type="hidden" name="recipe" value="${recipeId}">
+${multiplier > 0 && html`${fewer}<output>×${multiplier}</output>`}
+<button name="multiplier" value="${multiplier + 1}" aria-label="${multiplier > 0 ? "Once more" : "Plan"}"${multipliers.includes(multiplier + 1) ? "" : " disabled"}>+</button></form>`;
+}
+
+export function weekPickerPath(withinMinutes: number | undefined) {
+  return `/week${withinMinutes === undefined ? "" : `?within=${withinMinutes}`}#pick`;
 }
