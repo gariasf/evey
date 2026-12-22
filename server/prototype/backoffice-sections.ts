@@ -443,8 +443,7 @@ function weekPage(variants: Variants) {
   const planLines = plan.map(
     ({
       recipe,
-      multiplier,
-    }) => html`<li><a class="row" href="/recipes/${recipe.id}?from=week"><span class="words"><span class="name">${englishName(recipe)}</span><span class="quiet">×${multiplier} · about ${durationText(minutesToEating(recipe))}</span></span></a>
+    }) => html`<li><a class="row" href="/recipes/${recipe.id}?from=week"><span class="words"><span class="name">${englishName(recipe)}</span><span class="quiet">about ${durationText(minutesToEating(recipe))}</span></span></a>
 <form method="post" action="/plan" data-inline><input type="hidden" name="recipe" value="${recipe.id}"><button class="action" name="multiplier" value="0">Remove</button></form>
 <div class="planned-controls">${planControl(recipe.id, variants.picker)}</div></li>`,
   );
