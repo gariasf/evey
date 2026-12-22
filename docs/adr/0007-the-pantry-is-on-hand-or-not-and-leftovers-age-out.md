@@ -31,13 +31,13 @@ People stop tracking food mainly because every entry costs effort, and a missed 
 - **What puts food in.** Ticking a fresh ingredient on the shopping list puts it in, dated that day; ticking a staple brings it back. An optional "have it" toggle on the phone covers food bought off the list. evey never assumes the list was bought.
 - **What takes food out.**
   - When a session ends, however it ends, every fresh ingredient its recipes used leaves the pantry; staples stay. A session ends at its last Next, when the phone ends it, when its recipe is removed from the plan with a step done, or after 12 h with no press and no running timer ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06; [M2 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7649211984), 2026-12-12).
-  - The phone can flag out any staple at any time (amended 2026-12-22, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-7951863814): put away also listed the staples the session used, and that screen is gone).
+  - The phone can flag out any staple at any time (amended 2026-12-22, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-7951863814): put away was also to list the staples the session used, and that screen is gone).
   - A flagged-out staple goes onto the shopping list, and can cook now counts it as missing, so its dishes show as one item away. There is no third state for "short, but already on the list".
 - **Shelf life.** One default of 5 days, changeable in the backoffice and overridden per ingredient there. Ingredients have no category. FoodKeeper (CC0) is a reference for setting overrides, not a data dependency.
 
 ## Consequences
 
-- **Can cook now** counts every staple put in and not flagged out, and the fresh food ticked at the weekend that no session used and whose shelf life has not run out.
+- **The test case.** Fresh food is ticked at the weekend, one recipe is cooked on Sunday, and nothing is pressed all week. On Thursday, can cook now counts every staple put in and not flagged out, and the fresh food that the session did not use and whose shelf life has not run out.
 - **Errors are bounded.**
   - A staple that ran out midweek counts until it is flagged out.
   - A surviving half cabbage is hidden until it is toggled back.

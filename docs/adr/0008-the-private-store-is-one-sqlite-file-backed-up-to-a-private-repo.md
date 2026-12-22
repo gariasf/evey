@@ -32,7 +32,7 @@ The weekly data changes through small, frequent writes: a press on the terminal,
 
 ## Consequences
 
-- **The milestone that moves the server to the host has a restore drill as an exit criterion**: last night's dump is restored into a fresh container, and the backoffice shows the same recipes and pantry. It is one drill, not a recurring chore.
+- **The milestone that moves the server to the host has a restore drill as an exit criterion**: last night's dump is restored into a fresh container, and the backoffice shows the same recipes and plan. It is one drill, not a recurring chore.
 - **The leftover rows of a store from before 2026-12-22** stay in it and in its dump, unread, since evey no longer tracks leftovers ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-7951863814)).
 - **Shopping-list ticks made with no signal** (ADR 0004) reach the store when the phone reconnects. How the phone queues and replays them is for the backoffice.
 - **Photos and other binary files are outside this decision.** In SQLite or in git they would bloat the backup. The owner's photos are still in the map's fog, and they get their own decision when they arrive.

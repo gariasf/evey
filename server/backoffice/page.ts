@@ -35,7 +35,7 @@ h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
 a { color: var(--accent); }
 ul, ol { list-style: none; margin: 0; padding: 0; }
-button, input, select { font: inherit; color: inherit; }
+button, input { font: inherit; color: inherit; }
 .quiet { color: var(--quiet); font-size: 0.9rem; }
 nav { position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
 nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
@@ -63,11 +63,10 @@ button:disabled { opacity: 0.35; }
 .stepper { display: flex; align-items: center; }
 .stepper button { padding: 0; font-size: 1.3rem; }
 output { min-width: 2.4rem; text-align: center; font-weight: 600; }
-input, select { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
+input { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
 [role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
 .cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
 .cooking span { flex: 1; }
-summary { line-height: var(--tap-target); color: var(--quiet); cursor: pointer; }
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
 </style>
@@ -107,9 +106,7 @@ document.addEventListener("submit", async (event) => {
     redrawn = new DOMParser().parseFromString(await drawn.text(), "text/html").querySelector("main");
   } catch {}
   if (!redrawn) return location.reload();
-  const openIds = [...document.querySelectorAll("main details[open]")].map((details) => details.id);
   document.querySelector("main").replaceWith(redrawn);
-  for (const id of openIds) document.getElementById(id)?.setAttribute("open", "");
   applyFilter();
 });
 // Going back restores the page as it was left, with a plan another page may have changed since.

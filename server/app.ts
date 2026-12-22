@@ -136,9 +136,13 @@ export function createApp(
             const key = press[pressFields.key];
             if (key === "undo") return pressUndo(store, frameId, pressTime);
             if (key === "grid") pressGrid(store, frameId, pressTime);
-            store.saveOpened(
-              key === "next" ? pressNext(store, frameId, stopOf(press), pressTime) : undefined,
-            );
+            const opened =
+              key === "next" ? pressNext(store, frameId, stopOf(press), pressTime) : undefined;
+            const staysReopenable =
+              opened === undefined &&
+              store.opened()?.screen === "session ended" &&
+              store.session(pressTime) === undefined;
+            if (!staysReopenable) store.saveOpened(opened);
           });
           outcome = applied ? "applied" : "replayed";
         }

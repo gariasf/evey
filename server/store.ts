@@ -75,6 +75,7 @@ export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
+// "session ended" shows home, where a long Move can still reopen the session that just ended.
 export type Opened =
   | { screen: "session start"; recipeId: string }
   | { screen: "session ended" }
@@ -123,7 +124,7 @@ export function openStore(path: string) {
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
   database.exec(`
     DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
-    DELETE FROM trail WHERE json_extract(entry, '$.leftoverId') IS NOT NULL;
+    DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.leftoverId') IS NOT NULL);
   `);
   database.exec(
     "UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop') WHERE json_extract(ingredient, '$.owner.shop') = '-'",

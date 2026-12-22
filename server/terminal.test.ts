@@ -1236,6 +1236,19 @@ test("undo right after the last Next reopens the session on its last step; after
   );
 });
 
+test("Next or Grid on the home after the last Next, with nothing planned, leaves the long Move that reopens the session", async () => {
+  for (const idlePress of [nextPress, gridPress]) {
+    const terminal = freshTerminal();
+    const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
+    const lastStepFrame = await frameOf(lastStep);
+    const homeAfter = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+    const homeAgain = await terminal.post(
+      idlePress(homeAfter.headers.get(terminalHeaders.frameId)),
+    );
+    assert.deepEqual(await frameOf(await undo(terminal, homeAgain)), lastStepFrame);
+  }
+});
+
 test("undo walks back five presses, and a sixth changes nothing", async () => {
   const terminal = freshTerminal();
   const lastStep = await openStep(terminal, "fixture-chicken-vegetable-curry", 6);
