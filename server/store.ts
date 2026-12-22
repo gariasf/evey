@@ -77,6 +77,7 @@ export const inputKinds = [
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
 export const tapKinds = ["tick", "untick"] as const satisfies InputKind[];
+// One tick or untick, at the time it was tapped.
 export type Tap = { kind: (typeof tapKinds)[number]; ingredientKey: string; at: Date };
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
@@ -288,6 +289,7 @@ export function openStore(path: string) {
       deletePlanEntry.run(row.recipe_id as string);
       const document: RecipeDocument = JSON.parse(recipe.document as string);
       const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
+        if (selectLaterChange.get(ingredientKey, at.toISOString())) return [];
         replaceLatestChange.run(ingredientKey, at.toISOString());
         const pantryRow = deletePantryRow.get(ingredientKey);
         return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
@@ -321,8 +323,9 @@ export function openStore(path: string) {
       );
     }
     const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
-    if (now.getTime() - idleFrom.getTime() >= sessionAgeOutMs) {
-      endSession(now);
+    const agesOutAt = new Date(idleFrom.getTime() + sessionAgeOutMs);
+    if (now >= agesOutAt) {
+      endSession(agesOutAt);
       return undefined;
     }
     return {
@@ -382,10 +385,10 @@ export function openStore(path: string) {
     // Applies taps in the order made; one older than its ingredient's latest change is ignored.
     applyTaps(taps: Tap[]) {
       inTransaction(() => {
-        const inOrderTapped = taps.toSorted(
+        const tapsOldestFirst = taps.toSorted(
           (first, second) => first.at.getTime() - second.at.getTime(),
         );
-        for (const { kind, ingredientKey, at } of inOrderTapped) {
+        for (const { kind, ingredientKey, at } of tapsOldestFirst) {
           if (!ingredient(ingredientKey)?.owner?.shop) continue;
           if (selectLaterChange.get(ingredientKey, at.toISOString())) continue;
           if (onHand(ingredientKey, dayOf(at)) === (kind === "tick")) continue;

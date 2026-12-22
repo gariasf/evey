@@ -1,7 +1,7 @@
 // Shopping: the shopping list by shop, each line a button that ticks or unticks it.
 import { Hono } from "hono";
 import { html } from "hono/html";
-import type { Clock } from "../clock.ts";
+import { type Clock, plausibleTime } from "../clock.ts";
 import { type ShoppingLine, shoppingList } from "../shopping-list.ts";
 import { type Store, type Tap, tapKinds } from "../store.ts";
 import { page } from "./page.ts";
@@ -36,23 +36,22 @@ ${
 
 // A tap is posted as "tick <ingredient key>" or "untick <ingredient key>", then the unix milliseconds
 // it was made at when it is sent later.
-function tapFrom(text: string, arrivedAt: Date): Tap[] {
-  const [kindText, ingredientKey, tappedMsText] = text.split(" ");
+function tapFrom(tapText: string, arrivedAt: Date): Tap[] {
+  const [kindText, ingredientKey, tappedMsText] = tapText.split(" ");
   const kind = tapKinds.find((candidate) => candidate === kindText);
   if (kind === undefined || ingredientKey === undefined) return [];
-  const tappedMs = Number(tappedMsText);
-  const arrivedMs = arrivedAt.getTime();
-  const plausible = tappedMs > arrivedMs - oldestTapAgeMs && tappedMs < arrivedMs;
-  return [{ kind, ingredientKey, at: plausible ? new Date(tappedMs) : arrivedAt }];
+  return [
+    { kind, ingredientKey, at: plausibleTime(Number(tappedMsText), arrivedAt, oldestTapAgeMs) },
+  ];
 }
 
 export function shopping(store: Store, clock: Clock) {
   return new Hono()
     .get("/shopping", (context) => context.html(shoppingPage(store, clock())))
     .post("/shopping/taps", async (context) => {
-      const { tap = [] } = await context.req.parseBody({ all: true });
+      const { tap: tapTexts = [] } = await context.req.parseBody({ all: true });
       const arrivedAt = clock();
-      store.applyTaps([tap].flat().flatMap((text) => tapFrom(String(text), arrivedAt)));
+      store.applyTaps([tapTexts].flat().flatMap((tapText) => tapFrom(String(tapText), arrivedAt)));
       return context.redirect("/shopping", 303);
     });
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createBackoffice } from "./backoffice.ts";
-import type { Clock } from "./clock.ts";
+import { type Clock, plausibleTime } from "./clock.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
@@ -62,8 +62,7 @@ const stayAwakeSeconds = { inSession: 10 * 60, betweenSessions: 30 };
 
 function pressedAt(press: Record<string, string>, arrivedAt: Date) {
   const sentMs = Number(press[pressFields.unixSeconds] || NaN) * 1000;
-  const arrivedMs = arrivedAt.getTime();
-  return sentMs > arrivedMs - oldestPressAgeMs && sentMs < arrivedMs ? new Date(sentMs) : arrivedAt;
+  return plausibleTime(sentMs, arrivedAt, oldestPressAgeMs);
 }
 
 function rectangleText({ x, y, width, height }: Rectangle) {

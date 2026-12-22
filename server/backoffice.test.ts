@@ -738,7 +738,6 @@ test("a recipe evey doesn't know answers 404 with the way back to Recipes", asyn
   assert.match(await response.text(), /<a class="control" href="\/recipes">Back to Recipes</);
 });
 
-// Each shop on Shopping: its heading, its lines to buy, and the lines in its closed on-hand group.
 function shopsShown(page: string) {
   const lineTexts = (list: string) =>
     list
@@ -915,6 +914,22 @@ test("a tick made before a session used the ingredient does not put it back when
   );
   assert.equal(backofficeApp.store.onHand("ginger", "2026-12-06"), false, "sent twice");
   assert.equal(backofficeApp.store.onHand("pork-shoulder", "2026-12-06"), false, "sent late");
+});
+
+test("a session that lapsed before a tick leaves what was ticked since, whether the tick arrives before or after the lapse is noticed", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
+  backofficeApp.store.saveSession({
+    recipeId: "fixture-ginger-pork-bowl",
+    stepsDone: [],
+    roundsDone: 0,
+    idleFrom: hoursAgo(14),
+  });
+  await backofficeApp.postTaps(tapAt("tick ginger", hoursAgo(1)));
+  await backofficeApp.page("/week");
+  await backofficeApp.postTaps(tapAt("tick pork-shoulder", hoursAgo(1)));
+  assert.equal(backofficeApp.store.onHand("ginger", "2026-12-06"), true, "before");
+  assert.equal(backofficeApp.store.onHand("pork-shoulder", "2026-12-06"), true, "after");
 });
 
 test("a tap time in the future, over 30 days old or unreadable counts as the time it arrived", async () => {
