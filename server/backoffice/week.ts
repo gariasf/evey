@@ -62,7 +62,7 @@ ${store.session(now) !== undefined && html`<form method="post" action="/session/
 ${plan.length > 0 ? html`<ol class="lines">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
 <h2 id="pick">Pick recipes</h2>
 <p class="chips">${chips}</p>
-${nameFilter}
+${nameFilter("recipes")}
 <ul class="lines">${pickerLines}</ul>
 ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
   );

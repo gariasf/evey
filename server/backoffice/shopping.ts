@@ -3,14 +3,16 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import { type Clock, plausibleTime } from "../clock.ts";
 import { type ShoppingLine, shoppingList } from "../shopping-list.ts";
-import { type Store, type Tap, tapKinds } from "../store.ts";
-import { page } from "./page.ts";
+import type { Store, Tap } from "../store.ts";
+import { onHandButton, page } from "./page.ts";
 
+const tapKinds = ["tick", "untick"] as const;
 const oldestTapAgeMs = 30 * 24 * 60 * 60 * 1000;
 
 function listLine({ ingredient, shelfName, amounts }: ShoppingLine, onHand: boolean) {
   const detail = amounts ? `${amounts} · ${ingredient.name}` : ingredient.name;
-  return html`<li><button class="tick" name="tap" value="${onHand ? "untick" : "tick"} ${ingredient.key}" aria-pressed="${String(onHand)}"><span class="mark" aria-hidden="true">${onHand && "✓"}</span><span class="line-text"><span class="name">${shelfName}</span> <span class="quiet">${detail}</span></span></button></li>`;
+  const tap = `${onHand ? "untick" : "tick"} ${ingredient.key}`;
+  return html`<li>${onHandButton({ tap, onHand, name: shelfName, detail })}</li>`;
 }
 
 function shoppingPage(store: Store, now: Date) {

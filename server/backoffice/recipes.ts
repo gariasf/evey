@@ -33,7 +33,7 @@ ${planned && html`<b>×${planned.multiplier}</b>`}<span class="chevron" aria-hid
   return page(
     "recipes",
     html`<h1>Recipes <span class="quiet">${recipes.length}</span></h1>
-${nameFilter}
+${nameFilter("recipes")}
 <ul class="lines">${lines}</ul>`,
   );
 }
