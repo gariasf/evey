@@ -5,16 +5,20 @@ import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf, type Leftover, leftoverPresses, phoneDate, pressesOffered } from "../leftovers.ts";
 import type { Store } from "../store.ts";
-import { chipMinutes, timeToEatingLabel, timeToEatingMinutes } from "../time-to-eating.ts";
+import {
+  chipMinutes,
+  chipMinutesFrom,
+  timeToEatingLabel,
+  timeToEatingMinutes,
+} from "../time-to-eating.ts";
 import {
   byEnglishName,
-  chipOf,
   filterableNames,
   nameFilter,
   page,
   refused,
   stepper,
-  weekPath,
+  weekPickerPath,
 } from "./page.ts";
 
 const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
@@ -45,7 +49,7 @@ function weekPage(
   const backupStale =
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
   const recipePath = (recipeId: string) =>
-    `/recipes/${recipeId}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
+    `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
   const planLines = plan.map(
     ({ recipe, multiplier }) =>
       html`<li class="planned"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
@@ -61,7 +65,7 @@ ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multip
     );
   const chips = [...chipMinutes, undefined].map(
     (minutes) =>
-      html`<a class="control" href="${weekPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes ?? "Any"}</a>`,
+      html`<a class="control" href="${weekPickerPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes ?? "Any"}</a>`,
   );
   return page(
     "week",
@@ -94,7 +98,7 @@ ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
 export function week(store: Store, clock: Clock, lastBackup: () => Date | undefined) {
   return new Hono()
     .get("/week", (context) => {
-      const withinMinutes = chipOf(context.req.query("within"));
+      const withinMinutes = chipMinutesFrom(context.req.query("within"));
       return context.html(weekPage(store, clock(), lastBackup(), withinMinutes));
     })
     .post("/plan", async (context) => {

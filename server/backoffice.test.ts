@@ -763,7 +763,7 @@ test("a recipe's page shows our additions under a heading that says they are our
       "Added by evey, not the source",
       await (await backoffice.request(`/recipes/${recipeId}`)).text(),
     );
-  const italics = "In the steps, what is in italics is evey's too.";
+  const italics = "In the ingredients and steps, what is in italics is evey's too.";
   assert.deepEqual(await oursOn("fixture-chicken-vegetable-curry"), [
     "Batch rating: batch hero",
     "Keeps: 4 days. Freezes well in portions.",
@@ -787,6 +787,14 @@ test("a recipe's page shows our additions under a heading that says they are our
     (await oursOn("fixture-ginger-pork-bowl")).includes(
       "Tip: Let the pan smoke before the pork goes in.",
     ),
+  );
+});
+
+test("a recipe's page sets in italics the shelf names, equipment and attention marks, which are ours, and nothing of the source's", async () => {
+  const page = await (await backoffice.request("/recipes/fixture-plain-rice")).text();
+  assert.deepEqual(
+    [...page.matchAll(/<i>(.*?)<\/i>/g)].map(([, text]) => text),
+    ["Sushi rice", "Dried kelp", "walk-away", "rice cooker"],
   );
 });
 

@@ -1,4 +1,4 @@
-// Recipes: every recipe by name, and a recipe's page, which Week's picker opens too.
+// Recipes: every recipe by name, and a recipe's page.
 import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
@@ -6,10 +6,9 @@ import { dayOf } from "../leftovers.ts";
 import type { RecipeDocument, Step, Timer } from "../recipe.ts";
 import { equipmentName, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Store } from "../store.ts";
-import { timeToEatingLabel } from "../time-to-eating.ts";
+import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
 import {
   byEnglishName,
-  chipOf,
   filterableNames,
   nameFilter,
   page,
@@ -17,7 +16,7 @@ import {
   type Section,
   sectionTitles,
   stepper,
-  weekPath,
+  weekPickerPath,
 } from "./page.ts";
 
 function recipesPage(store: Store, now: Date) {
@@ -28,7 +27,7 @@ function recipesPage(store: Store, now: Date) {
     const detail = [timeToEatingLabel(recipe), recipe.additions.batchRating]
       .filter(Boolean)
       .join(" · ");
-    return html`<li data-name="${filterableNames(recipe)}"><a class="line-link" href="/recipes/${recipe.id}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${detail}</span></span>
+    return html`<li data-name="${filterableNames(recipe)}"><a class="line-link" href="/recipes/${encodeURIComponent(recipe.id)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${detail}</span></span>
 ${planned && html`<b>×${planned.multiplier}</b>`}<span class="chevron" aria-hidden="true">›</span></a></li>`;
   });
   return page(
@@ -82,7 +81,7 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   const multiplier = store.plan(now).find((entry) => entry.recipe.id === recipe.id)?.multiplier;
   const ingredientLines = source.ingredients.map((line) => {
     const shown = shownIngredient(line, store.ingredient, multiplier ?? 1, true);
-    return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${store.onHand(line.ingredientKey, today) && html`<span class="on-hand">✓ on hand</span>`}</li>`;
+    return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${store.onHand(line.ingredientKey, today) && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return page(
     back.section,
@@ -99,7 +98,7 @@ ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${notes.length > 0 && html`<h2>Notes from the source</h2><ul class="read">${notes.map((note) => html`<li>${note}</li>`)}</ul>`}
 <section class="ours"><h2>Added by evey, not the source</h2>
 <ul class="read">${ourAdditions(recipe)}</ul>
-<p class="quiet">In the steps, what is in italics is evey's too.</p></section>`,
+<p class="quiet">In the ingredients and steps, what is in italics is evey's too.</p></section>`,
   );
 }
 
@@ -107,7 +106,7 @@ type BackLink = { section: Section; href: string };
 
 function backLink(from: string | undefined, within: string | undefined): BackLink {
   return from === "week"
-    ? { section: "week", href: weekPath(chipOf(within)) }
+    ? { section: "week", href: weekPickerPath(chipMinutesFrom(within)) }
     : { section: "recipes", href: "/recipes" };
 }
 

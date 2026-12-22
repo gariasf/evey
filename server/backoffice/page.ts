@@ -1,9 +1,9 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place), the name filter and the plan's stepper. A section's own page and routes are in the file named after it.
+// in place), the name filter, the plan's stepper and the way to Week's picker. A section's own page
+// and routes are in the file named after it.
 import { html } from "hono/html";
 import type { RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
-import { chipMinutes } from "../time-to-eating.ts";
 
 export const sectionTitles = {
   week: "Week",
@@ -154,10 +154,6 @@ ${multiplier > 0 && html`${fewer}<output>×${multiplier}</output>`}
 <button name="multiplier" value="${multiplier + 1}" aria-label="${multiplier > 0 ? "Once more" : "Plan"}"${multipliers.includes(multiplier + 1) ? "" : " disabled"}>+</button></form>`;
 }
 
-export function chipOf(within: string | undefined) {
-  return chipMinutes.find((minutes) => String(minutes) === within);
-}
-
-export function weekPath(withinMinutes: number | undefined) {
+export function weekPickerPath(withinMinutes: number | undefined) {
   return `/week${withinMinutes === undefined ? "" : `?within=${withinMinutes}`}#pick`;
 }
