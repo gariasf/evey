@@ -77,7 +77,7 @@ summary { min-height: var(--tap-target); display: flex; align-items: center; col
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
 .shop-fields { display: flex; gap: 0.3rem; }
-.last { order: 1; }
+.shown-last { order: 1; }
 </style>
 </head>
 <body>

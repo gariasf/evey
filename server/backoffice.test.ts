@@ -1297,9 +1297,16 @@ test("a fresh ingredient made a staple once its shelf life has run, or once take
   await backofficeApp.tapOnKitchen("cabbage");
   await backofficeApp.tapOnKitchen("carrot");
   await backofficeApp.tapOnKitchen("carrot");
+  await backofficeApp.tapOnKitchen("potato");
+  await backofficeApp.tapOnKitchen("tofu");
+  await backofficeApp.tapOnKitchen("tofu");
   now = new Date(fixedNow.getTime() + 30 * dayMs);
   await editOnKitchen(backofficeApp, "cabbage", { kind: "staple" });
   await editOnKitchen(backofficeApp, "carrot", { kind: "staple" });
+  for (const ingredientKey of ["potato", "tofu"]) {
+    await editOnKitchen(backofficeApp, ingredientKey, { shop: "" });
+    await editOnKitchen(backofficeApp, ingredientKey, { kind: "staple", shop: "market" });
+  }
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
   assert.deepEqual(onHand, []);
   assert.ok(notOnHand.includes("cabbage staple · market · Pointed cabbage"));

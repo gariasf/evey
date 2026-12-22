@@ -12,7 +12,13 @@ import {
   lastDayOnHand,
   type PutOn,
 } from "./pantry.ts";
-import { brokenRules, type Ingredient, type RecipeDocument, type Rule } from "./recipe.ts";
+import {
+  brokenRules,
+  type Ingredient,
+  type OwnerHalf,
+  type RecipeDocument,
+  type Rule,
+} from "./recipe.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
@@ -396,14 +402,17 @@ export function openStore(path: string) {
       });
     },
     ingredient,
-    editIngredient(key: string, owner: NonNullable<Ingredient["owner"]>, at: Date) {
+    editIngredient(key: string, owner: OwnerHalf, at: Date) {
       inTransaction(() => {
         const held = ingredient(key);
         if (held === undefined) return;
         if (isDeepStrictEqual({ staple: false, ...held.owner }, owner)) return;
-        // A fresh ingredient not on hand would come back, or read as flagged out, as a staple.
-        if (owner.staple && !held.owner?.staple && !onHand(key, dayOf(at))) {
-          deletePantryRow.get(key);
+        if (owner.staple && !held.owner?.staple) {
+          // As a staple, the row of fresh food that has left would read as on hand or flagged out.
+          const heldWithShop = { ...held, owner: { staple: false, ...held.owner, shop: "any" } };
+          const putOn = selectPutOn.get(key)?.put_on as PutOn;
+          const shelfLifeDays = defaultValue("fresh shelf life days");
+          if (!isOnHand(heldWithShop, putOn, dayOf(at), shelfLifeDays)) deletePantryRow.get(key);
         }
         insertIngredient.run(key, JSON.stringify({ ...held, owner }));
         insertInput.run("ingredient edited", at.toISOString());

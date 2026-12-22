@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
-import type { Ingredient } from "../recipe.ts";
+import type { Ingredient, OwnerHalf } from "../recipe.ts";
 import {
   type DefaultName,
   type Defaults,
@@ -23,8 +23,8 @@ const defaultLabels: Record<DefaultName, string> = {
 };
 
 const kindLabels = {
-  staple: "Staple: on hand until flagged out",
-  fresh: "Fresh: on hand until its shelf life ends or a session uses it",
+  staple: "Staple: stays until flagged out",
+  fresh: "Fresh: leaves after its shelf life",
 };
 
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
@@ -45,7 +45,6 @@ function shopFields({ id, name }: Shop, index: number) {
   return html`<div class="shop-fields"><input type="text" name="name ${id}" value="${name}" aria-label="Name of shop ${index + 1}" required><button name="move up" value="${id}" aria-label="Move ${name} up"${index === 0 && " disabled"}>↑</button></div>`;
 }
 
-// The shops as the form leaves them, in order; undefined when one has no name.
 function shopsFrom(fields: Record<string, unknown>, held: Shop[]): Shop[] | undefined {
   const shops = held.map(({ id, name }) => ({
     id,
@@ -54,7 +53,7 @@ function shopsFrom(fields: Record<string, unknown>, held: Shop[]): Shop[] | unde
   if (shops.some(({ name }) => name === "")) return undefined;
   const movedIndex = shops.findIndex(({ id }) => id === fields["move up"]);
   if (movedIndex > 0) shops.splice(movedIndex - 1, 0, ...shops.splice(movedIndex, 1));
-  const newName = String(fields["new shop"] ?? "").trim();
+  const newName = textIn(fields, "new shop");
   return newName === "" ? shops : [...shops, { id: randomUUID(), name: newName }];
 }
 
@@ -63,7 +62,7 @@ function kitchenPage(store: Store, now: Date) {
   const today = dayOf(now);
   const shopNames = new Map(store.shops().map(({ id, name }) => [id, name]));
   const flaggedOutKeys = store.flaggedOut();
-  const lineOf = ({ key, name, owner }: Ingredient, content: unknown) => {
+  const editableLine = ({ key, name, owner }: Ingredient, content: unknown) => {
     const lowerCaseNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
     return html`<li data-name="${lowerCaseNames}">${content}<a class="chevron" href="${ingredientPath(key)}" aria-label="Edit ${name}">›</a></li>`;
   };
@@ -80,11 +79,11 @@ function kitchenPage(store: Store, now: Date) {
       .filter(Boolean)
       .join(" · ");
     const tap = `${onHand ? "take-out" : "put-on"} ${key}`;
-    return lineOf(ingredient, onHandButton({ tap, onHand, name, detail }));
+    return editableLine(ingredient, onHandButton({ tap, onHand, name, detail }));
   };
   const noShopLine = (ingredient: Ingredient) => {
     const detail = ["always on hand", ingredient.owner?.shelfName].filter(Boolean).join(" · ");
-    return lineOf(
+    return editableLine(
       ingredient,
       html`<span class="line-text"><span class="name">${ingredient.name}</span> <span class="quiet">${detail}</span></span>`,
     );
@@ -98,6 +97,7 @@ function kitchenPage(store: Store, now: Date) {
     (name) =>
       html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" max="${largestDefault}" step="1" required></label>`,
   );
+  // Save comes first in the shops form, because Enter presses a form's first button.
   return page(
     "kitchen",
     html`<h1>Kitchen</h1>
@@ -112,7 +112,7 @@ ${nameFilter("ingredients")}
 <ul class="lines">${noShop.map(noShopLine)}</ul>
 <h2>Shops</h2>
 <form method="post" action="/shops" class="stacked">
-<button class="last">Save</button>
+<button class="shown-last">Save</button>
 ${store.shops().map(shopFields)}
 <label>Add a shop <input type="text" name="new shop"></label>
 </form>
@@ -142,13 +142,13 @@ function ingredientPage(store: Store, { key, name, owner }: Ingredient) {
   );
 }
 
-function ownerHalfFrom(
-  fields: Record<string, unknown>,
-  shops: Shop[],
-): NonNullable<Ingredient["owner"]> | undefined {
-  const [kind, shelfLifeText, shop, shelfName] = ["kind", "shelfLifeDays", "shop", "shelfName"].map(
-    (name) => String(fields[name] ?? "").trim(),
-  );
+const textIn = (fields: Record<string, unknown>, name: string) => String(fields[name] ?? "").trim();
+
+function ownerHalfFrom(fields: Record<string, unknown>, shops: Shop[]): OwnerHalf | undefined {
+  const kind = textIn(fields, "kind");
+  const shelfLifeText = textIn(fields, "shelfLifeDays");
+  const shop = textIn(fields, "shop");
+  const shelfName = textIn(fields, "shelfName");
   const shelfLifeDays = Number(shelfLifeText);
   if (!Object.hasOwn(kindLabels, kind)) return undefined;
   if (shelfLifeText !== "" && !isDayCount(shelfLifeDays)) return undefined;
