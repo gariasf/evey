@@ -161,7 +161,6 @@ export async function currentScreen(
   opened: Opened,
 ): Promise<{
   screen: string;
-  refreshKind: string;
   shown: Shown;
   nextStartsTimerSeconds?: number;
 }> {
@@ -189,7 +188,6 @@ export async function currentScreen(
     if (session.gridShowing && timersDone.length === 0) {
       return {
         screen: await gridScreen(recipe, session, multiplier, ahead[0], store.ingredient),
-        refreshKind: "partial",
         shown: { ...shown, grid: true },
         nextStartsTimerSeconds,
       };
@@ -205,7 +203,6 @@ export async function currentScreen(
     );
     return {
       screen,
-      refreshKind: "partial",
       shown: glossedEntries.length > 0 ? { ...shown, glossedEntries } : shown,
       nextStartsTimerSeconds,
     };
@@ -214,14 +211,12 @@ export async function currentScreen(
   if (openedEntry) {
     return {
       screen: await sessionStart(openedEntry, store.ingredient),
-      refreshKind: "full",
       shown: { recipeId: openedEntry.recipe.id, multiplier: openedEntry.multiplier },
     };
   }
   const plannedShown = plan.slice(0, mostPlannedOnHome);
   return {
     screen: await home(plannedShown, plan.length - plannedShown.length, store.batteryLow()),
-    refreshKind: "full",
     shown: {
       home: true,
       plannedRecipeIds: plannedShown.map(({ recipe }) => recipe.id),

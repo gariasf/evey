@@ -150,7 +150,7 @@ export function createApp(
       }
       const opened = store.opened();
       if (!pressSent && opened?.screen === "session ended") store.saveOpened(undefined);
-      const { screen, refreshKind, shown, nextStartsTimerSeconds } = await currentScreen(
+      const { screen, shown, nextStartsTimerSeconds } = await currentScreen(
         store,
         clock(),
         store.opened(),
@@ -168,10 +168,12 @@ export function createApp(
         (slot) => `${rectangleText(slot)},${slot.endsAtUnixSeconds}`,
       );
       const now = clock();
+      // Must match what the firmware's requestScheduledFrame sends.
+      const scheduledWake = context.req.header(terminalHeaders.wakeReason) === "refresh";
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
-        [terminalHeaders.refreshKind]: refreshKind,
+        [terminalHeaders.refreshKind]: shown.home && scheduledWake ? "full" : "partial",
         ...(stops.length > 0 && { [terminalHeaders.moveStops]: stops.join(" ") }),
         ...(timerSlots.length > 0 && { [terminalHeaders.timerSlots]: timerSlots.join(" ") }),
         ...(nextStartsTimerSeconds && {
