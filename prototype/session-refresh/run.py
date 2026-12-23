@@ -1,6 +1,6 @@
 # PROTOTYPE (#141): serves fixture frames to the terminal and presses Next over serial, hands-free.
 # usage: run.py <port> look <letters>          title card, home, then session start by that waveform
-#        run.py <port> sessions <letter> <n>   n whole sessions, home and session start by that waveform
+#        run.py <port> sessions <letter> <n>   n whole sessions by that waveform, then home cleaned to compare
 #        run.py <port> clean                   the frame on the panel again, by today's full refresh
 #        run.py check                          every frame is one the firmware decodes; needs no board
 import re
@@ -15,7 +15,7 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 golden = here.parent.parent / "fixtures" / "golden"
 server_port = 8021
-title_pause_s, home_pause_s, look_pause_s, session_pause_s = 2, 3, 8, 0.3
+title_pause_s, home_pause_s, look_pause_s, session_pause_s, compare_pause_s = 2, 3, 8, 0.3, 15
 refresh_kinds = {"A": "full", "B": "seeed-fast", "C": "otp-90", "D": "otp-110", "E": "partial"}
 home_png = golden / "home-two-planned.png"
 recipes = {"fixture-ginger-pork-bowl": 4, "fixture-chicken-cabbage-pancake": 5, "fixture-plain-rice": 3}
@@ -107,6 +107,9 @@ def sessions(board, letter, count):
             show(board, step(recipe, number + 1), "partial", session_pause_s)
         show(board, home_png, refresh_kinds[letter], session_pause_s)
     subprocess.Popen(["say", "look now"])
+    time.sleep(compare_pause_s)
+    subprocess.Popen(["say", "clean"])
+    show(board, home_png, "full", 0)
 
 
 def main():
