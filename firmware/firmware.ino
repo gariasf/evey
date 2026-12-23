@@ -96,6 +96,7 @@ constexpr uint8_t vcomDc = 0x82;
 constexpr uint8_t partialWindow = 0x90;
 constexpr uint8_t partialIn = 0x91;
 constexpr uint8_t cascade = 0xE0;
+constexpr uint8_t forceTemperature = 0xE5;
 }
 
 namespace SettingKey {
@@ -185,6 +186,7 @@ uint8_t* inflateBuffer = nullptr;
 RTC_DATA_ATTR char shownFrameId[24] = "";
 bool frameUnanswered = false;
 bool controllerHoldsShownFrame = false;
+uint32_t fullShownUs = 0;
 bool panelPowered = false;
 RTC_DATA_ATTR Timer timers[timerCapacity];
 RTC_DATA_ATTR uint8_t timerCount = 0;
@@ -319,15 +321,51 @@ void transferToPanel(const uint8_t* oldPlane, const uint8_t* newPlane) {
   sendToPanel(true, newPlane, frameBytes);
 }
 
-void fullRefresh() {
+// PROTOTYPE (#141): the register waveform of Seeed_GFX2's Driver_UC8179::initFast.
+void configureSeeedFastRefresh() {
+  panelCommand(PanelCommand::panelSetting, {0x3F});
+  panelCommand(PanelCommand::powerSetting, {0x07, 0x17, 0x3F, 0x3F, 0x09});
+  panelCommand(PanelCommand::boosterSoftStart, {0x17, 0x17, 0x28, 0x17});
+  panelCommand(PanelCommand::frameRate, {0x06});
+  panelCommand(PanelCommand::vcomDc, {0x16});
+  panelCommand(PanelCommand::resolution,
+               {panelWidth >> 8, panelWidth & 0xFF, panelHeight >> 8, panelHeight & 0xFF});
+  const uint8_t vcomLut[42] = {0x26, 0x0F, 0x18, 0x18, 0x14, 0x01, 0x00, 0x0A, 0x00, 0x00, 0x00, 0x01};
+  const uint8_t toWhiteLut[42] = {0x55, 0x06, 0x0C, 0x17, 0x02, 0x01, 0x2A,
+                                  0x02, 0x1C, 0x02, 0x0D, 0x01, 0x80, 0x02};
+  const uint8_t toBlackLut[42] = {0xAA, 0x06, 0x0C, 0x17, 0x02, 0x01, 0x15,
+                                  0x02, 0x1C, 0x02, 0x0D, 0x01, 0x40, 0x02};
+  const uint8_t* const lutsByTable[] = {vcomLut, toWhiteLut, toWhiteLut, toBlackLut, toBlackLut};
+  for (uint8_t table = 0; table < std::size(lutsByTable); table++) {
+    panelCommand(PanelCommand::firstLut + table);
+    sendToPanel(true, lutsByTable[table], sizeof vcomLut);
+  }
+}
+
+// PROTOTYPE (#141): refreshKind picks the waveform: "seeed-fast", "otp-<celsius>", else the sensor's.
+void fullRefresh(const char* refreshKind) {
   hardwareReset();
-  panelCommand(PanelCommand::panelSetting, {0x1F});
-  panelCommand(PanelCommand::cascade, {0x00});
+  unsigned forcedCelsius = 0;
+  if (strcmp(refreshKind, "seeed-fast") == 0) {
+    configureSeeedFastRefresh();
+  } else {
+    panelCommand(PanelCommand::panelSetting, {0x1F});
+    if (sscanf(refreshKind, "otp-%u", &forcedCelsius) == 1) {
+      panelCommand(PanelCommand::cascade, {0x02});
+      panelCommand(PanelCommand::forceTemperature, {static_cast<uint8_t>(forcedCelsius)});
+    } else {
+      panelCommand(PanelCommand::cascade, {0x00});
+    }
+  }
   powerOnPanel();
   delay(1);
   waitReady();
   transferToPanel(shownFrame, frame);
+  const uint32_t refreshStartUs = micros();
   refreshPanel();
+  fullShownUs = micros();
+  Serial.printf("full_refresh kind=%s refresh_ms=%.1f\n", refreshKind,
+                (fullShownUs - refreshStartUs) / 1000.0f);
   powerOffPanel();
   memcpy(shownFrame, frame, frameBytes);
   configurePartialRefresh();
@@ -973,7 +1011,7 @@ void showCurrentFrame(const Reply& reply) {
     adoptReply(reply);
     const bool unchanged = memcmp(frame, shownFrame, frameBytes) == 0;
     if (!unchanged && asksPartialRefresh(reply)) refreshPartially();
-    else if (!unchanged) fullRefresh();
+    else if (!unchanged) fullRefresh(reply.refreshKind);
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
     Serial.printf("%s frame_id=%s visible_ms=%.1f\n", unchanged ? "unchanged" : "shown",
                   shownFrameId, msSince(pendingRequest.startUs));
@@ -1069,8 +1107,8 @@ void showPress(const Reply& reply) {
   }
   powerOffPanel();
   if (!partial) {
-    fullRefresh();
-    visibleMs = msSince(keyEdgeUs);
+    fullRefresh(reply.refreshKind);
+    visibleMs = (fullShownUs - keyEdgeUs) / 1000.0f;
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
   }
   frameUnanswered = false;
@@ -1078,7 +1116,7 @@ void showPress(const Reply& reply) {
       "press sequence=%lu frame_id=%s refresh=%s bytes=%u request_out_ms=%.1f "
       "first_byte_ms=%.1f last_byte_ms=%.1f decoded_ms=%.1f power_ready_ms=%.1f "
       "transferred_ms=%.1f visible_ms=%.1f second_pass_ms=%.1f timers=%u\n",
-      (unsigned long)pendingRequest.sequence, shownFrameId, partial ? "partial" : "full",
+      (unsigned long)pendingRequest.sequence, shownFrameId, reply.refreshKind,
       (unsigned)reply.bodyLength, reply.requestOutMs, reply.firstByteMs, reply.lastByteMs,
       reply.decodedMs, powerReadyMs, transferredMs, visibleMs, secondPassMs, timerCount);
 }

@@ -1,0 +1,9 @@
+{
+  "additionalFiles": "",
+  "compiler.optimization_flags": "-Os",
+  "customBuildProperties": "",
+  "fqbn": "esp32:esp32:XIAO_ESP32S3:PSRAM=opi,CDCOnBoot=cdc,UploadSpeed=460800",
+  "hardwareFolders": "/Users/guillem.arias/Library/Arduino15/packages/esp32/hardware/esp32/3.3.13,/Users/guillem.arias/Library/Arduino15/packages/esp32/hardware/esp32/3.3.13",
+  "otherLibrariesFolders": "/Users/guillem.arias/Documents/Arduino/libraries",
+  "sketchLocation": "/Users/guillem.arias/Documents/gariasf/evey-session-refresh/firmware"
+}
