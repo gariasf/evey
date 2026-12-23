@@ -18,6 +18,7 @@ env:
 jobs:
   verify:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - runner: ubuntu-24.04
@@ -41,6 +42,11 @@ jobs:
         run: |
           echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker build --quiet --target runtime --tag "$IMAGE" .
+          for pause_seconds in 10 30 60 120; do
+            docker push --quiet "$IMAGE" && exit 0
+            echo "::warning::Pushing $IMAGE failed: trying again in $pause_seconds seconds"
+            sleep "$pause_seconds"
+          done
           docker push --quiet "$IMAGE"
 
   publish:
