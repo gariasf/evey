@@ -168,6 +168,7 @@ export function createApp(
         (slot) => `${rectangleText(slot)},${slot.endsAtUnixSeconds}`,
       );
       const now = clock();
+      // Must match what the firmware's requestScheduledFrame sends.
       const scheduledWake = context.req.header(terminalHeaders.wakeReason) === "refresh";
       return context.body(frame, 200, {
         "Content-Type": "image/png",

@@ -975,19 +975,19 @@ void showCurrentFrame(const Reply& reply) {
   if (reply.answered) {
     adoptReply(reply);
     const bool unchanged = memcmp(frame, shownFrame, frameBytes) == 0;
-    const char* refreshName = "none";
+    const char* refreshRun = "none";
     if (asksPartialRefresh(reply)) {
       if (!unchanged) {
         refreshPartially();
-        refreshName = "partial";
+        refreshRun = "partial";
       }
     } else if (!unchanged || partialSinceFullRefresh) {
       fullRefresh();
-      refreshName = "full";
+      refreshRun = "full";
     }
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
     Serial.printf("%s frame_id=%s refresh=%s visible_ms=%.1f\n", unchanged ? "unchanged" : "shown",
-                  shownFrameId, refreshName, msSince(pendingRequest.startUs));
+                  shownFrameId, refreshRun, msSince(pendingRequest.startUs));
   } else if (!booting) {
     Serial.printf("refresh_failed wake_reason=%s\n", pendingRequest.wakeReason);
     showStamp();

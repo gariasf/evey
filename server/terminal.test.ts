@@ -778,7 +778,7 @@ test("session start and a step frame with no gloss send no Move stops", async ()
   const terminal = freshTerminal();
   const step = await openFirstStep(terminal, "fixture-plain-rice");
   assert.equal(step.headers.get(terminalHeaders.moveStops), null);
-  assert.equal(step.headers.get(terminalHeaders.refreshKind), "partial");
+  assert.equal(answersInSession(step), true);
   terminal.store.removeFromPlan("fixture-plain-rice", fixedNow);
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   const home = await terminal.post();
