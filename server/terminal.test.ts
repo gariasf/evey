@@ -145,7 +145,6 @@ test("POST /terminal with the token answers home's empty state as a 1-bit frame"
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/png");
   assert.match(response.headers.get(terminalHeaders.frameId) ?? "", /^[0-9a-f]{16}$/);
-  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
   assert.equal(response.headers.get("date"), fixedNow.toUTCString(), "Date is the server's clock");
   const frame = Buffer.from(await response.arrayBuffer());
   assert.deepEqual(
@@ -177,8 +176,7 @@ for (const recipe of store.recipes()) {
       assert.equal(response.status, 200);
       const frame = Buffer.from(await response.arrayBuffer());
       await context.test(frameName, () => {
-        const refreshKind = frameName.startsWith("step-") ? "partial" : "full";
-        assert.equal(response.headers.get(terminalHeaders.refreshKind), refreshKind);
+        assert.equal(response.headers.get(terminalHeaders.refreshKind), "partial");
         assertMatchesGolden(frameName, frame);
       });
       body = nextPress(response.headers.get(terminalHeaders.frameId));
@@ -210,6 +208,21 @@ test("each reply says how long a press keeps the terminal awake: 30 s, and 10 mi
   assert.equal(home.headers.get(terminalHeaders.stayAwakeSeconds), "30");
   const firstStep = await openFirstStep(terminal, "fixture-plain-rice");
   assert.equal(firstStep.headers.get(terminalHeaders.stayAwakeSeconds), "600");
+});
+
+function answersInSession(response: Response) {
+  return response.headers.get(terminalHeaders.stayAwakeSeconds) === "600";
+}
+
+test("a scheduled wake gets a full refresh on home and a partial one on a step screen", async () => {
+  const terminal = freshTerminal();
+  const refreshKindOnScheduledWake = async () => {
+    const response = await terminal.post(undefined, { [terminalHeaders.wakeReason]: "refresh" });
+    return response.headers.get(terminalHeaders.refreshKind);
+  };
+  assert.equal(await refreshKindOnScheduledWake(), "full");
+  await openFirstStep(terminal, "fixture-plain-rice");
+  assert.equal(await refreshKindOnScheduledWake(), "partial");
 });
 
 const hourMs = 60 * 60 * 1000;
@@ -255,13 +268,13 @@ test("a running walk-away timer keeps the session open past 12 h; it ages out 12
   );
   assert.equal(cookStepShown?.stepId, "cook");
   await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
-  const refreshKindAfter = async (elapsedMs: number) => {
+  const inSessionAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
-    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+    return answersInSession(await terminal.post());
   };
-  assert.equal(await refreshKindAfter(12 * hourMs + 60_000), "partial", "timer still running");
-  assert.equal(await refreshKindAfter(25 * hourMs - 60_000), "partial", "timer ended 11 h 59 ago");
-  assert.equal(await refreshKindAfter(25 * hourMs), "full");
+  assert.equal(await inSessionAfter(12 * hourMs + 60_000), true, "timer still running");
+  assert.equal(await inSessionAfter(25 * hourMs - 60_000), true, "timer ended 11 h 59 ago");
+  assert.equal(await inSessionAfter(25 * hourMs), false);
   assert.deepEqual(terminal.store.plan(now), []);
 });
 
@@ -336,13 +349,13 @@ test("a session saved before sessions carried an idle time ages out 12 h after i
   const terminal = freshTerminal(() => now);
   await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   execFileSync("sqlite3", [terminal.storePath, "UPDATE session SET idle_from = NULL"]);
-  const refreshKindAfter = async (elapsedMs: number) => {
+  const inSessionAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
-    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+    return answersInSession(await terminal.post());
   };
-  assert.equal(await refreshKindAfter(13 * hourMs), "partial", "first read");
-  assert.equal(await refreshKindAfter(25 * hourMs - 60_000), "partial");
-  assert.equal(await refreshKindAfter(25 * hourMs), "full");
+  assert.equal(await inSessionAfter(13 * hourMs), true, "first read");
+  assert.equal(await inSessionAfter(25 * hourMs - 60_000), true);
+  assert.equal(await inSessionAfter(25 * hourMs), false);
   assert.deepEqual(terminal.store.plan(now), []);
 });
 
@@ -425,7 +438,6 @@ test("with three recipes planned, Next with nothing highlighted opens the first'
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 2), true);
   const { sessionStart, homeAfter } = await walkToSessionEnd(terminal, 6);
   assertMatchesGolden(`session-start-${curryId}`, await frameOf(sessionStart));
-  assert.equal(homeAfter.headers.get(terminalHeaders.refreshKind), "full");
   assertMatchesGolden("home-two-planned", await frameOf(homeAfter.clone()));
   assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×1", "Ginger pork rice bowl ×2"]);
   const nextSessionStart = await terminal.post(
@@ -562,7 +574,7 @@ test("at ×2, Next walks the pancake's steps with scaled amounts and runs its on
     await context.test(frameName, () => assertMatchesGolden(frameName, frame));
   }
   response = await postTerminal(token, nextPress(response.headers.get(terminalHeaders.frameId)));
-  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+  assert.equal(answersInSession(response), false);
 });
 
 test("two Next presses naming the same round's frame finish one round", async () => {
@@ -645,7 +657,7 @@ test("after a server restart mid-session, the next POST answers the same step sc
   for (let i = 0; i < 4; i++) {
     response = await postRestarted(nextPress(response.headers.get(terminalHeaders.frameId)));
   }
-  assert.equal(response.headers.get(terminalHeaders.refreshKind), "full");
+  assert.equal(answersInSession(response), false);
   restartedStore.close();
 });
 
@@ -887,12 +899,12 @@ test("a Grid press counts as a press: the session ages out 12 h after it, not af
   const step = await openFirstStep(terminal, "fixture-chicken-vegetable-curry");
   now = new Date(fixedNow.getTime() + 11 * hourMs);
   await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId), now));
-  const refreshKindAfter = async (elapsedMs: number) => {
+  const inSessionAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
-    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+    return answersInSession(await terminal.post());
   };
-  assert.equal(await refreshKindAfter(23 * hourMs - 60_000), "partial");
-  assert.equal(await refreshKindAfter(23 * hourMs), "full");
+  assert.equal(await inSessionAfter(23 * hourMs - 60_000), true);
+  assert.equal(await inSessionAfter(23 * hourMs), false);
 });
 
 async function openStep(
@@ -959,12 +971,12 @@ test("marking a word known counts as a press: the session ages out 12 h after it
   const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
   now = new Date(fixedNow.getTime() + 11 * hourMs);
   await pressStop(terminal, step, 0, now);
-  const refreshKindAfter = async (elapsedMs: number) => {
+  const inSessionAfter = async (elapsedMs: number) => {
     now = new Date(fixedNow.getTime() + elapsedMs);
-    return (await terminal.post()).headers.get(terminalHeaders.refreshKind);
+    return answersInSession(await terminal.post());
   };
-  assert.equal(await refreshKindAfter(23 * hourMs - 60_000), "partial");
-  assert.equal(await refreshKindAfter(23 * hourMs), "full");
+  assert.equal(await inSessionAfter(23 * hourMs - 60_000), true);
+  assert.equal(await inSessionAfter(23 * hourMs), false);
 });
 
 const fixedUnixSeconds = 1796581800;
@@ -1316,7 +1328,7 @@ test("undo after the session aged out changes nothing and logs no input", async 
   const step = await openStep(terminal, "fixture-plain-rice", 2);
   now = new Date(fixedNow.getTime() + 13 * hourMs);
   const home = await terminal.post(undoPress(step.headers.get(terminalHeaders.frameId), now));
-  assert.equal(home.headers.get(terminalHeaders.refreshKind), "full");
+  assert.equal(answersInSession(home), false);
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned"],

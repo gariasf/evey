@@ -195,6 +195,7 @@ RTC_DATA_ATTR uint32_t shownNextStartsTimerSeconds = 0;
 RTC_DATA_ATTR time_t shownFrameUnixSeconds = 0;
 RTC_DATA_ATTR int16_t shownUtcOffsetMinutes = 0;
 RTC_DATA_ATTR bool stampShown = false;
+RTC_DATA_ATTR bool partialSinceFullRefresh = false;
 RTC_DATA_ATTR time_t nextWakeUnixSeconds = 0;
 RTC_DATA_ATTR uint32_t stayAwakeSeconds = betweenSessionsAwakeSeconds;
 RTC_DATA_ATTR bool frameSaved = false;
@@ -330,6 +331,7 @@ void fullRefresh() {
   refreshPanel();
   powerOffPanel();
   memcpy(shownFrame, frame, frameBytes);
+  partialSinceFullRefresh = false;
   configurePartialRefresh();
 }
 
@@ -343,6 +345,7 @@ uint32_t refreshPartially() {
   refreshPanel();
   memcpy(shownFrame, frame, frameBytes);
   controllerHoldsShownFrame = true;
+  partialSinceFullRefresh = true;
   powerOffPanel();
   return firstPassShownUs;
 }
@@ -972,11 +975,19 @@ void showCurrentFrame(const Reply& reply) {
   if (reply.answered) {
     adoptReply(reply);
     const bool unchanged = memcmp(frame, shownFrame, frameBytes) == 0;
-    if (!unchanged && asksPartialRefresh(reply)) refreshPartially();
-    else if (!unchanged) fullRefresh();
+    const char* refreshName = "none";
+    if (asksPartialRefresh(reply)) {
+      if (!unchanged) {
+        refreshPartially();
+        refreshName = "partial";
+      }
+    } else if (!unchanged || partialSinceFullRefresh) {
+      fullRefresh();
+      refreshName = "full";
+    }
     strlcpy(shownFrameId, reply.frameId, sizeof shownFrameId);
-    Serial.printf("%s frame_id=%s visible_ms=%.1f\n", unchanged ? "unchanged" : "shown",
-                  shownFrameId, msSince(pendingRequest.startUs));
+    Serial.printf("%s frame_id=%s refresh=%s visible_ms=%.1f\n", unchanged ? "unchanged" : "shown",
+                  shownFrameId, refreshName, msSince(pendingRequest.startUs));
   } else if (!booting) {
     Serial.printf("refresh_failed wake_reason=%s\n", pendingRequest.wakeReason);
     showStamp();
@@ -1066,6 +1077,7 @@ void showPress(const Reply& reply) {
     secondPassMs = msSince(keyEdgeUs);
     memcpy(shownFrame, frame, frameBytes);
     controllerHoldsShownFrame = true;
+    partialSinceFullRefresh = true;
   }
   powerOffPanel();
   if (!partial) {
