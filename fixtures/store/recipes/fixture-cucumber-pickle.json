@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "fixture-cucumber-pickle",
   "source": {
     "name": { "romaji": "Kyūri no asazuke", "english": "Quick cucumber pickle" },
@@ -7,7 +7,7 @@
       "author": "Fixture Cook",
       "series": "Fixture Kitchen",
       "day": 6,
-      "video": "https://example.com/fixture-kitchen/6"
+      "link": "https://example.com/fixture-kitchen/6"
     },
     "ingredients": [
       { "id": "cucumber", "ingredientKey": "cucumber", "quantity": 2, "unit": "pc" },

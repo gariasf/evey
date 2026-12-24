@@ -171,7 +171,7 @@ function recipeDocument(recipe: JbkRecipe, id: string, shippedSet: ShippedSet): 
         author,
         series,
         day: recipe.d,
-        video: `https://www.tiktok.com/@aisletotokyo/video/${recipe.v}`,
+        link: `https://www.tiktok.com/@aisletotokyo/video/${recipe.v}`,
       },
       ingredients: recipe.i.map(([key, quantity, unit, note], index) => ({
         id: `i${index}`,

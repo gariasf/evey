@@ -33,7 +33,7 @@ function recipesByDay(liveStorePath: string) {
 
 function tofuRiceBowl(id: string): RecipeDocument {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id,
     source: {
       name: { romaji: "Tōfu don", english: "Fixture tofu rice bowl" },
@@ -41,7 +41,7 @@ function tofuRiceBowl(id: string): RecipeDocument {
         author: "Shota Horii",
         series: "100 Tesco Japanese Recipe",
         day: 7,
-        video: "https://www.tiktok.com/@aisletotokyo/video/7000000000000000007",
+        link: "https://www.tiktok.com/@aisletotokyo/video/7000000000000000007",
       },
       ingredients: [
         { id: "i0", ingredientKey: "tofu", quantity: 300, unit: "g", note: "pressed" },
@@ -100,7 +100,7 @@ test("a fixture JBK checkout imports into ADR 0006 documents, reporting ids and 
 
   const recipes = recipesByDay(liveStorePath);
   assert.deepEqual(
-    [...recipes.keys()].sort((first, second) => first - second),
+    [...recipes.keys()].sort((first = 0, second = 0) => first - second),
     [7, 9, 10, 11, 12],
   );
   const bowl = recipes.get(7);

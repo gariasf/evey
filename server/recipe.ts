@@ -1,4 +1,4 @@
-export const schemaVersion = 1;
+export const schemaVersion = 2;
 
 export const equipmentKinds: Record<string, { onBurner: boolean }> = {
   "frying-pan": { onBurner: true },
@@ -42,7 +42,7 @@ export type RecipeDocument = {
   id: string;
   source: {
     name: { romaji: string; english: string };
-    reference: { author: string; series: string; day: number; video: string };
+    reference: { author: string; link: string; series?: string; day?: number };
     ingredients: IngredientLine[];
     steps: Step[];
     displayOrder: string[];
@@ -115,9 +115,9 @@ function hasShape({ id, source, additions }: RecipeDocument) {
     isText(source?.name?.romaji) &&
     isText(source.name.english) &&
     isText(source.reference?.author) &&
-    isText(source.reference.series) &&
-    typeof source.reference.day === "number" &&
-    isText(source.reference.video) &&
+    isText(source.reference.link) &&
+    ["string", "undefined"].includes(typeof source.reference.series) &&
+    ["number", "undefined"].includes(typeof source.reference.day) &&
     Array.isArray(source.ingredients) &&
     source.ingredients.every((line) => isText(line?.id) && isText(line.ingredientKey)) &&
     Array.isArray(source.steps) &&

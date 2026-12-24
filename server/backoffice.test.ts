@@ -650,6 +650,17 @@ test("a recipe's page shows the dish's names, its source link, its adaptation an
   assert.ok(!pork.includes("Adapted:"));
 });
 
+test("a recipe from a source with no series is credited by its author alone, linked to the source", async () => {
+  const backofficeApp = freshBackoffice();
+  const rice = backofficeApp.store.recipe("fixture-plain-rice") ?? assert.fail("no rice");
+  const reference = { author: "Fixture Site", link: "https://example.com/plain-rice" };
+  const credited = { ...rice, source: { ...rice.source, reference } };
+  assert.deepEqual(backofficeApp.store.importRecipe(credited), []);
+  const page = await backofficeApp.page("/recipes/fixture-plain-rice");
+  assert.ok(linesShown(page).includes("Source: Fixture Site"));
+  assert.ok(page.includes('href="https://example.com/plain-rice"'));
+});
+
 test("a recipe's page shows our additions under a heading that says they are ours", async () => {
   const oursOn = async (recipeId: string) =>
     linesUnder(

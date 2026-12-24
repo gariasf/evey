@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "fixture-miso-soup",
   "source": {
     "name": { "romaji": "Tōfu no misoshiru", "english": "Tofu miso soup" },
@@ -7,7 +7,7 @@
       "author": "Fixture Cook",
       "series": "Fixture Kitchen",
       "day": 5,
-      "video": "https://example.com/fixture-kitchen/5"
+      "link": "https://example.com/fixture-kitchen/5"
     },
     "ingredients": [
       { "id": "water", "ingredientKey": "water", "quantity": 400, "unit": "ml" },

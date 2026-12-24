@@ -260,6 +260,11 @@ function showGridWhereItFits() {
   );
 }
 
+// Empty when the source is no series.
+export function placeInSeries({ series, day }: RecipeDocument["source"]["reference"]) {
+  return [series, day !== undefined && `day ${day}`].filter(Boolean).join(", ");
+}
+
 export async function sessionStart(
   { recipe, multiplier }: PlanEntry,
   ingredientByKey: (key: string) => Ingredient | undefined,
@@ -268,7 +273,7 @@ export async function sessionStart(
   const listItems = ingredients.map(
     (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier)}</li>`,
   );
-  const credit = html`${reference.author} · ${reference.series}, day ${reference.day}`;
+  const credit = [reference.author, placeInSeries(reference)].filter(Boolean).join(" · ");
   const foot = html`<div class="foot"><span>${getOutLine(recipe)}</span><b>Next: start</b></div>`;
   return String(
     await html`<!doctype html>

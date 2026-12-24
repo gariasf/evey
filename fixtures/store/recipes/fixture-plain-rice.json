@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "fixture-plain-rice",
   "source": {
     "name": { "romaji": "Gohan", "english": "Plain rice" },
@@ -7,7 +7,7 @@
       "author": "Fixture Cook",
       "series": "Fixture Kitchen",
       "day": 2,
-      "video": "https://example.com/fixture-kitchen/2"
+      "link": "https://example.com/fixture-kitchen/2"
     },
     "ingredients": [
       { "id": "rice", "ingredientKey": "rice", "quantity": 300, "unit": "mlraw" },
