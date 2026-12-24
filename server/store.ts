@@ -415,13 +415,15 @@ export function openStore(path: string) {
     changePantry(ingredientKey, null, at);
   }
 
+  function putIngredient(ingredient: Ingredient) {
+    inTransaction(() => {
+      insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
+      addMissingShops.run();
+    });
+  }
+
   return {
-    putIngredient(ingredient: Ingredient) {
-      inTransaction(() => {
-        insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
-        addMissingShops.run();
-      });
-    },
+    putIngredient,
     ingredient,
     editIngredient(key: string, owner: OwnerHalf, at: Date) {
       inTransaction(() => {
@@ -498,10 +500,12 @@ export function openStore(path: string) {
       return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
     },
     importRecipe,
-    // Imports a recipe the owner approved in review. One the store holds already is left as it is.
-    approveRecipe(document: RecipeDocument, at: Date) {
+    // Imports a recipe the owner approved in review, with the ingredients it brings. One the store
+    // holds already is left as it is.
+    approveRecipe(document: RecipeDocument, newIngredients: Ingredient[], at: Date) {
       inTransaction(() => {
         if (selectRecipe.get(document.id) !== undefined) return;
+        newIngredients.forEach(putIngredient);
         const broken = importRecipe(document);
         if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
         insertInput.run("recipe imported", at.toISOString());

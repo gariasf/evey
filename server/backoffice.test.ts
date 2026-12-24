@@ -723,9 +723,12 @@ function toastDocument() {
 }
 type ToastDocument = ReturnType<typeof toastDocument>;
 
+const unescaped = (text: string) =>
+  text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+
 function promptShown(page: string) {
   const [, prompt = ""] = page.match(/<textarea id="prompt"[^>]*>([\s\S]*?)<\/textarea>/) ?? [];
-  return prompt.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+  return unescaped(prompt);
 }
 
 test("Add a recipe shows a prompt that names every equipment kind, every ingredient by key and name, and the document's types", async () => {
@@ -807,9 +810,9 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
     ({ source }) => source.steps[0].inputs.pop(),
   ],
   [
-    "an ingredient evey doesn't know",
-    "known ingredient keys: goose-egg in egg",
-    ({ source }) => Object.assign(source.ingredients[0], { ingredientKey: "goose-egg" }),
+    "a new ingredient whose key isn't one",
+    "new ingredient key: Goose egg should be lower-case words joined by dashes",
+    ({ source }) => Object.assign(source.ingredients[0], { ingredientKey: "Goose egg" }),
   ],
   [
     "an equipment kind evey doesn't know",
@@ -914,6 +917,111 @@ test("a document pasted among words that hold braces and quotes of their own is 
   const response = await freshBackoffice().post("/recipes/review", { pasted });
   assert.equal(response.status, 200);
 });
+
+function pastedWithTwoNewIngredients() {
+  const document = toastDocument();
+  document.source.ingredients[0].ingredientKey = "goose-egg";
+  document.source.ingredients[1].ingredientKey = "nut-butter";
+  return JSON.stringify(document);
+}
+
+// What a browser posts when the owner presses Approve without touching a field.
+function approvalAsShown(review: string): Record<string, string> {
+  const [, form = ""] =
+    review.match(/<form [^>]*action="\/recipes\/approve"[^>]*>([\s\S]*?)<\/form>/) ?? [];
+  const pasted = form.match(/<textarea name="pasted"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
+  const inputs = [...form.matchAll(/<input [^>]*name="([^"]+)" value="([^"]*)"/g)];
+  const selects = [...form.matchAll(/<select name="([^"]+)">([\s\S]*?)<\/select>/g)];
+  return Object.fromEntries([
+    ["pasted", unescaped(pasted)],
+    ...inputs.map(([, name, value]) => [name, unescaped(value)]),
+    ...selects.map(([, name, options]) => [
+      name,
+      (options.match(/value="([^"]*)" selected/) ?? options.match(/value="([^"]*)"/))?.[1],
+    ]),
+  ]);
+}
+
+async function reviewOfTwoNewIngredients() {
+  const backofficeApp = freshBackoffice();
+  const response = await backofficeApp.post("/recipes/review", {
+    pasted: pastedWithTwoNewIngredients(),
+  });
+  assert.equal(response.status, 200);
+  const review = await response.text();
+  const approve = (answers: Record<string, string> = {}) =>
+    backofficeApp.post("/recipes/approve", { ...approvalAsShown(review), ...answers });
+  return { ...backofficeApp, review, approve };
+}
+
+test("a pasted document with two ingredients evey doesn't know reaches review, which lists both and marks neither on hand", async () => {
+  const { store, review } = await reviewOfTwoNewIngredients();
+  const listed = [...review.matchAll(/<legend>(.*?)<\/legend>/g)].map(([, name]) => name);
+  assert.deepEqual(listed, ["goose egg", "nut butter"]);
+  assert.deepEqual(linesUnder("Ingredients", review), ["2 goose egg", "10 g nut butter soft"]);
+  assert.ok(review.includes(`Each joins as fresh food from ${store.shops()[0].name}`));
+  assert.equal(store.ingredient("goose-egg"), undefined);
+});
+
+test("new ingredients approved with nothing answered join as fresh from the first shop, and are on Shopping once the recipe is planned", async () => {
+  const { store, approve, post, page } = await reviewOfTwoNewIngredients();
+  const response = await approve();
+  assert.equal(response.status, 303);
+  const owner = { staple: false, shop: store.shops()[0].id };
+  assert.deepEqual(store.ingredient("goose-egg"), { key: "goose-egg", name: "goose egg", owner });
+  assert.deepEqual(store.ingredient("nut-butter"), {
+    key: "nut-butter",
+    name: "nut butter",
+    owner,
+  });
+  const id = response.headers.get("location")?.split("/").at(-1) ?? "";
+  await post("/plan", { recipe: id, multiplier: "1" });
+  const shopping = await page("/shopping");
+  assert.ok(shopping.includes("goose egg") && shopping.includes("nut butter"));
+});
+
+test("a new ingredient joins with the name, kind, shop and shelf name the owner gives it", async () => {
+  const { store, approve } = await reviewOfTwoNewIngredients();
+  const shop = store.shops()[1].id;
+  await approve({
+    "goose-egg.name": "goose egg, large",
+    "goose-egg.kind": "staple",
+    "goose-egg.shop": shop,
+    "goose-egg.shelfName": "Big eggs",
+  });
+  assert.deepEqual(store.ingredient("goose-egg"), {
+    key: "goose-egg",
+    name: "goose egg, large",
+    owner: { staple: true, shop, shelfName: "Big eggs" },
+  });
+});
+
+test("a new ingredient matched to one evey knows makes the recipe use that one, and only the other joins", async () => {
+  const { store, approve } = await reviewOfTwoNewIngredients();
+  const ingredientsBefore = store.ingredients().length;
+  const response = await approve({ "goose-egg.sameAs": "egg" });
+  const id = response.headers.get("location")?.split("/").at(-1) ?? "";
+  assert.deepEqual(
+    store.recipe(id)?.source.ingredients.map(({ ingredientKey }) => ingredientKey),
+    ["egg", "nut-butter"],
+  );
+  assert.equal(store.ingredient("goose-egg"), undefined);
+  assert.equal(store.ingredients().length, ingredientsBefore + 1);
+});
+
+for (const [field, answer] of [
+  ["nut-butter.sameAs", "no-such-ingredient"],
+  ["nut-butter.shop", "no-such-shop"],
+  ["nut-butter.kind", "frozen"],
+]) {
+  test(`an approval that answers ${field} with "${answer}" adds neither the recipe nor an ingredient`, async () => {
+    const { store, approve } = await reviewOfTwoNewIngredients();
+    const before = [store.recipes(), store.ingredients(), store.shops()];
+    assert.equal((await approve({ [field]: answer })).status, 400);
+    assert.deepEqual([store.recipes(), store.ingredients(), store.shops()], before);
+    assert.deepEqual(inputKindsLogged(store), []);
+  });
+}
 
 test("a document approved twice joins once", async () => {
   const backofficeApp = freshBackoffice();

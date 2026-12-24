@@ -1,11 +1,14 @@
 // Reads a recipe document pasted with other text around it, and says what keeps it out of the
 // corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
 import { createHash } from "node:crypto";
-import { breaches, type RecipeDocument, schemaVersion } from "./recipe.ts";
+import { breaches, type Ingredient, type RecipeDocument, schemaVersion } from "./recipe.ts";
 import { readShape } from "./recipe-shape.ts";
-import type { Store } from "./store.ts";
+import type { Shop, Store } from "./store.ts";
 
-export type PastedRecipe = { recipe: RecipeDocument } | { problems: string[] };
+// newIngredients are the ones evey doesn't know, as they join when the owner changes nothing.
+export type PastedRecipe =
+  | { recipe: RecipeDocument; newIngredients: Ingredient[] }
+  | { problems: string[] };
 
 function documentTextIn(pastedText: string) {
   const start = pastedText.search(/\{\s*"/);
@@ -39,10 +42,37 @@ function missingSubRecipes({ source }: RecipeDocument, store: Pick<Store, "recip
   );
 }
 
+function unknownKeys({ source }: RecipeDocument, store: Pick<Store, "ingredient">) {
+  const keys = new Set(source.ingredients.map(({ ingredientKey }) => ingredientKey));
+  return [...keys].filter((key) => store.ingredient(key) === undefined);
+}
+
+function malformedKeys(keys: string[]) {
+  return keys
+    .filter((key) => !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(key))
+    .map((key) => `new ingredient key: ${key} should be lower-case words joined by dashes`);
+}
+
+function newIngredient(key: string, shops: Shop[]): Ingredient {
+  const owner = { staple: false, ...(shops.length > 0 && { shop: shops[0].id }) };
+  return { key, name: key.replaceAll("-", " "), owner };
+}
+
+export function withIngredientKeys(
+  recipe: RecipeDocument,
+  keysByPastedKey: Map<string, string>,
+): RecipeDocument {
+  const ingredients = recipe.source.ingredients.map((line) => ({
+    ...line,
+    ingredientKey: keysByPastedKey.get(line.ingredientKey) ?? line.ingredientKey,
+  }));
+  return { ...recipe, source: { ...recipe.source, ingredients } };
+}
+
 // The same document always gets the same id.
 export function readPastedRecipe(
   pastedText: string,
-  store: Pick<Store, "ingredient" | "recipe">,
+  store: Pick<Store, "ingredient" | "recipe" | "shops">,
 ): PastedRecipe {
   let parsed: Partial<RecipeDocument>;
   try {
@@ -56,12 +86,14 @@ export function readPastedRecipe(
   const id = createHash("sha256").update(JSON.stringify(parsed)).digest("hex").slice(0, 12);
   const { document: recipe, problems: shapeProblems } = readShape({ ...parsed, id });
   if (shapeProblems.length > 0) return { problems: shapeProblems };
+  const newKeys = unknownKeys(recipe, store);
   const problems = [
-    ...breaches(recipe, (key) => store.ingredient(key) !== undefined).map(
-      ({ rule, where }) => `${rule}: ${where}`,
-    ),
+    ...breaches(recipe, () => true).map(({ rule, where }) => `${rule}: ${where}`),
+    ...malformedKeys(newKeys),
     ...missingEstimates(recipe),
     ...missingSubRecipes(recipe, store),
   ];
-  return problems.length > 0 ? { problems } : { recipe };
+  if (problems.length > 0) return { problems };
+  const shops = store.shops();
+  return { recipe, newIngredients: newKeys.map((key) => newIngredient(key, shops)) };
 }

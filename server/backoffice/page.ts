@@ -78,6 +78,9 @@ h2.shop { position: sticky; top: 0; z-index: 1; background: #fff; margin-bottom:
 summary { min-height: var(--tap-target); display: flex; align-items: center; color: var(--quiet); cursor: pointer; }
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked label { display: grid; gap: 0.25rem; }
+fieldset { min-width: 0; margin: 0; padding: 0.2rem 0.8rem 0.6rem; border: 1px solid var(--rule); border-radius: 0.5rem; }
+legend { padding: 0 0.3rem; font-weight: 600; }
+details label + label { margin-top: 0.9rem; }
 .shop-fields { display: flex; gap: 0.3rem; }
 .shown-last { order: 1; }
 html:not([data-unreachable]) .as-of { display: none; }

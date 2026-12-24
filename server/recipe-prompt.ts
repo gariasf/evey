@@ -56,7 +56,7 @@ YOUR PART ("additions")
 - When I ask you to leave out or swap a food, say what changed and why in adaptation.
 
 INGREDIENTS
-For ingredientKey, use one of the keys below when it is the same food. When none is, write a new key in the same style.
+For ingredientKey, use one of the keys below when it is the same food. When none is, write a new key in the same style: lower-case words joined by dashes.
 ${ingredients.join("\n")}
 
 THE FORM
