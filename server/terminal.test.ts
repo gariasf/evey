@@ -1521,6 +1521,7 @@ test("a dish whose two names are the same shows its name once on home and sessio
   const [firstPlanned] = terminal.store.plan(fixedNow);
   const gridAndList = await sessionStart(firstPlanned, terminal.store.ingredient);
   assert.equal(gridAndList.split("Traybake").length - 1, 2, "once in each layout");
+});
 
 async function tightStepFrame(textRepeats: number) {
   const terminal = freshTerminal();
@@ -1561,7 +1562,13 @@ async function tightStepFrame(textRepeats: number) {
   const stops = response.headers.get(terminalHeaders.moveStops)?.split(" ") ?? [];
   const shown = terminal.store.shownByFrame(response.headers.get(terminalHeaders.frameId) ?? "");
   const words = shown?.glossedEntries?.map((entry) => "word" in entry && entry.word);
-  return { frame: await frameOf(response), stopCount: stops.length, words };
+  return {
+    terminal,
+    response,
+    frame: await frameOf(response.clone()),
+    stopCount: stops.length,
+    words,
+  };
 }
 
 test("a step that doesn't fit gives up its Then line, its Next line and its how-tos, in that order, and Move stops only at what is left", async (context: TestContext) => {
@@ -1577,4 +1584,15 @@ test("a step that doesn't fit gives up its Then line, its Next line and its how-
     const frameName = `step-tight-without-${gone}`;
     await context.test(frameName, () => assertMatchesGolden(frameName, frame));
   }
+});
+
+test("Next on a how-to that is left marks its word known, not the one that went", async () => {
+  const { terminal, response } = await tightStepFrame(42);
+  const frameId = response.headers.get(terminalHeaders.frameId);
+  await terminal.post(nextPress(frameId, "1"));
+  const known = terminal.store.vocabulary().filter((entry) => entry.known);
+  assert.deepEqual(
+    known.map((entry) => "word" in entry && entry.word),
+    ["shave"],
+  );
 });

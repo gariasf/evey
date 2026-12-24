@@ -1,5 +1,5 @@
 // How large each step's text settles on the step screen: a report over the corpus, and the steps of
-// one recipe that don't fit at all.
+// one recipe that don't fit whole.
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 import { createRenderer, type Renderer } from "./renderer.ts";
 import { roundCount } from "./scaling.ts";
@@ -70,8 +70,8 @@ async function settledSizePx(
   return Number(settledPx);
 }
 
-// The ids of the steps the terminal can't show whole at some multiplier once every timer they carry is
-// done, which takes the most room.
+// The ids of the steps the terminal can't show whole at some multiplier once every timer they carry
+// is done, which takes the most room.
 export async function unfitSteps(
   recipe: RecipeDocument,
   lookups: Lookups,
