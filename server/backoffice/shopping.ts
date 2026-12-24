@@ -22,9 +22,9 @@ function shoppingPage(store: Store, now: Date) {
       shop,
       toBuy,
       onHand,
-    }) => html`<h2 class="shop">${shop.name} <span class="count">${toBuy.length} to buy</span></h2>
-<ul class="lines">${toBuy.map((line) => listLine(line, false))}</ul>
-${onHand.length > 0 && html`<div class="folds"><details id="on-hand-${shop.id}"><summary>On hand <span class="count">${onHand.length}</span></summary><ul class="lines">${onHand.map((line) => listLine(line, true))}</ul></details></div>`}`,
+    }) => html`<section><h2 class="shop">${shop.name} <span class="count">${toBuy.length} to buy</span></h2>
+<ul class="lines" id="to-buy-${shop.id}">${toBuy.map((line) => listLine(line, false))}</ul>
+${onHand.length > 0 && html`<div class="folds"><details id="on-hand-${shop.id}"><summary>On hand <span class="count">${onHand.length}</span></summary><ul class="lines">${onHand.map((line) => listLine(line, true))}</ul></details></div>`}</section>`,
   );
   return page(
     "shopping",
@@ -32,7 +32,7 @@ ${onHand.length > 0 && html`<div class="folds"><details id="on-hand-${shop.id}">
 <p class="as-of quiet">as of ${weekdayAndTime(now)}</p>
 ${
   shops.length > 0
-    ? html`<form method="post" action="/shopping/taps" data-queues-taps>${shops}</form>`
+    ? html`<form method="post" action="/shopping/taps" class="columns shops" data-queues-taps>${shops}</form>`
     : html`<p class="quiet">Nothing to buy. What the recipes planned on Week need shows here, and any staple flagged out.</p>`
 }`,
   );

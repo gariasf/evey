@@ -33,15 +33,17 @@ export function page(section: Section, body: unknown) {
 <title>evey · ${sectionTitles[section]}</title>
 <style>
 /* A sheet is a white box on the paper ground: a list, a group of folds, a set of fields. */
-:root { --tap-target: 44px; --bar-height: 54px; --press: hsl(40 22% 88%); --glide: cubic-bezier(0.2, 0.8, 0.2, 1); --corner: 6px; --ink: hsl(35 12% 10%); --quiet: hsl(35 8% 34%); --ground: hsl(42 26% 93%); --rule: hsl(38 16% 85%); --sheet-edge: hsl(38 12% 72%); --field-edge: hsl(35 7% 46%); --have: hsl(162 78% 25%); --danger: hsl(5 65% 39%); }
+:root { --tap-target: 44px; --bar-height: 54px; --rail-width: 88px; --press: hsl(40 22% 88%); --hover: hsl(42 28% 95%); --glide: cubic-bezier(0.2, 0.8, 0.2, 1); --corner: 6px; --ink: hsl(35 12% 10%); --quiet: hsl(35 8% 34%); --ground: hsl(42 26% 93%); --rule: hsl(38 16% 85%); --sheet-edge: hsl(38 12% 72%); --field-edge: hsl(35 7% 46%); --have: hsl(162 78% 25%); --danger: hsl(5 65% 39%); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { background: var(--ground); font-size: 17px; }
+html { background: var(--ground); font-size: 17px; scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom)); }
 /* Only iOS has the property, and there the body font is the text size set on the phone. */
 @supports (-webkit-touch-callout: none) { html { font: -apple-system-body; } }
 body { margin: 0 auto; max-width: 40rem; font: 1rem/1.35 system-ui, sans-serif; color: var(--ink); -webkit-text-size-adjust: 100%; }
-main { container-type: inline-size; padding: 0 12px calc(var(--bar-height) + 2.5rem + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
-main > p { margin-left: 4px; margin-right: 4px; }
+main { container: page / inline-size; padding: 0 12px calc(var(--bar-height) + 2.5rem + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
+/* Columns are what a wide page puts side by side. */
+.columns, .columns > section { display: contents; }
+:where(main, .columns > section) > p { margin-left: 4px; margin-right: 4px; }
 main > p:has(> button) { margin-left: 0; }
 h1 { font-size: 1.76rem; line-height: 1.15; letter-spacing: -0.02em; margin: 1.25rem 4px 0.75rem; }
 h2 { font-size: 1.18rem; line-height: 1.2; letter-spacing: -0.01em; margin: 1.75rem 4px 0.5rem; display: flex; align-items: baseline; }
@@ -104,6 +106,7 @@ form.stacked > button, button[data-copies] { min-height: 48px; }
 button:disabled { opacity: 0.35; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 :is(form.stacked > button, button[data-copies], .title-row .control, .chips [aria-current], .cooking button):focus-visible { outline-color: #fff; }
+:is(input[type="checkbox"], h1, h2):focus-visible { outline-offset: 2px; }
 .chips { display: flex; margin: 0 0 0.5rem; border: 1px solid var(--field-edge); border-radius: var(--corner); overflow: hidden; background: #fff; }
 .chips a { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 0.88rem; font-weight: 500; }
 .chips a + a { border-left: 1px solid var(--rule); }
@@ -180,7 +183,7 @@ h2 + .folds { margin-top: 0; }
 .cooking b { font-weight: 600; }
 .cooking button { background: none; border-color: hsl(40 20% 80%); }
 h2.shop { position: sticky; top: 0; z-index: 1; background: var(--ground); margin: 1.25rem -12px 0; padding: 0.6rem 16px 0.5rem; }
-h2.shop:first-child { margin-top: 0; }
+section:first-child > h2.shop { margin-top: 0; }
 h2.shop::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 1px; background: var(--sheet-edge); }
 .stays { position: sticky; bottom: calc(var(--bar-height) + env(safe-area-inset-bottom)); background: var(--ground); padding: 0.6rem 0; }
 .deletes { width: 100%; min-height: 48px; border-color: var(--danger); color: var(--danger); }
@@ -200,8 +203,38 @@ html:not([data-unreachable]) .as-of { display: none; }
 }
 
 button, summary, .control, a.line-text, .line-link, .chevron { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; transition: background-color 0.2s; }
-:is(button, summary, .chips a:not([aria-current]), a.chevron):active, .lines > li:has(> :is(.line-link, a.line-text):active) { background-color: var(--press); transition-duration: 0s; }
+@media (hover: hover) {
+  :is(button:where(:not(:disabled)), summary, a.chevron, :is(.chips, nav) a:where(:not([aria-current]))):hover, .lines > li:has(> :is(.line-link, a.line-text):hover) { background-color: var(--hover); }
+  :is(form.stacked > button, .title-row .control, button[data-copies], .cooking button):hover { background-color: hsl(35 10% 20%); }
+  .text-link:hover { text-decoration: underline; }
+}
+:is(button, summary, .chips a:where(:not([aria-current])), a.chevron):active, .lines > li:has(> :is(.line-link, a.line-text):active) { background-color: var(--press); transition-duration: 0s; }
 :is(form.stacked > button, .title-row .control, button[data-copies], .cooking button):active { background-color: hsl(35 8% 28%); }
+
+@media (min-width: 60rem) {
+  html { scroll-padding: 3.5rem 0 5rem; }
+  body { max-width: none; padding-left: var(--rail-width); }
+  nav { top: 0; right: auto; width: var(--rail-width); flex-direction: column; gap: 0.35rem; padding: 1.1rem 8px; border-top: 0; border-right: 1px solid var(--sheet-edge); }
+  nav a { flex: none; min-height: 62px; border-radius: var(--corner); }
+  nav a[aria-current] { background: var(--ink); color: #fff; }
+  nav a[aria-current]:focus-visible { outline-color: #fff; }
+  main { max-width: 76rem; margin: 0 auto; padding: 0 32px 3rem; }
+  main:not(:has(> .columns)) > *, main > :is(form.stacked, .folds) { max-width: 40rem; }
+  .plan-control { width: fit-content; }
+  .stays { bottom: 0; }
+}
+/* Measured in the text's own size, so large text keeps one column. The phone's page is never this wide. */
+@container page (min-width: 42rem) {
+  .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; align-items: start; margin-top: 1rem; }
+  .columns.recipe { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+  .columns.shops { grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.5rem; }
+  .columns.shops > section { max-width: 40rem; }
+  .columns > section { display: block; container-type: inline-size; }
+  .columns > section > h2:first-child { margin-top: 0; }
+  .keeps-in-view { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
+  /* A time picked above the list reloads Week at this heading, and the page's top holds the plan. */
+  #pick { scroll-margin-top: 100vh; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
   @view-transition { navigation: auto; }
@@ -210,6 +243,8 @@ button, summary, .control, a.line-text, .line-link, .chevron { -webkit-tap-highl
   ::view-transition-group(bar) { z-index: 5; }
   ::view-transition-old(bar), ::view-transition-new(bar) { animation: none; mix-blend-mode: normal; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.16s; }
+}
+@media (prefers-reduced-motion: no-preference) and (width < 60rem) {
   html:active-view-transition-type(deeper)::view-transition-new(root) { animation: from-right 0.32s var(--glide); }
   html:active-view-transition-type(deeper)::view-transition-old(root) { animation: to-left 0.32s var(--glide); }
   html:active-view-transition-type(back)::view-transition-new(root) { animation: from-left 0.32s var(--glide); }
@@ -260,23 +295,59 @@ function redrawFrom(drawnText) {
   for (const { id } of document.querySelectorAll("main details[open]")) {
     main.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
   }
-  const before = topsOfBlocksAndLines();
+  const before = placesOfBlocksAndLines();
+  const columnScrollsPx = [...document.querySelectorAll(".keeps-in-view")].map((column) => column.scrollTop);
+  const held = focusHeld();
   document.querySelector("main").replaceWith(main);
   queuedTaps().forEach(showTap);
   applyFilter();
   showTickedCount();
+  main.querySelectorAll(".keeps-in-view").forEach((column, index) => { column.scrollTop = columnScrollsPx[index]; });
+  if (held) returnFocus(held);
   glideFrom(before);
   return true;
 }
-function topsOfBlocksAndLines() {
+const linesIn = (region) => [...region.querySelectorAll("li:not([hidden])")];
+// What a control does, in words that stay the same when its press changes its value.
+function controlKey(control) {
+  const { localName, name, value, form } = control;
+  if (form?.matches(".stepper")) return (control === form.lastElementChild ? "more " : "fewer ") + form.elements.recipe.value;
+  const acted = name === "tap" ? value.slice(value.indexOf(" ")) : localName === "button" ? value : "";
+  return [localName, name, acted, form?.getAttribute("action"), control.getAttribute("href")].join("|");
+}
+// A list or fold whose lines change needs an id: it is where the focus is looked for after a redraw.
+function focusHeld() {
+  const control = document.activeElement;
+  if (!control.matches("main :focus-visible")) return undefined;
+  // On a touch screen a field given the focus again would bring its keyboard back.
+  if (control.matches("input, textarea") && matchMedia("(pointer: coarse)").matches) return undefined;
+  const region = control.parentElement.closest("main [id], main");
+  const line = control.closest("li, .plan-control");
+  return { regionId: region.id, key: controlKey(control), inPlanControl: line?.matches(".plan-control"), lineIndex: linesIn(region).indexOf(line) };
+}
+// The focus returns to the same control or, without it, to a place where a second press does nothing.
+function returnFocus({ regionId, key, inPlanControl, lineIndex }) {
+  const main = document.querySelector("main");
+  const region = regionId ? document.getElementById(regionId) : main;
+  const controls = [...(region?.querySelectorAll("a, summary, button, input:not([type=hidden]), select, textarea, [tabindex]") ?? [])];
+  const control = controls.find((candidate) => controlKey(candidate) === key && candidate.checkVisibility());
+  if (control && !control.disabled) return control.focus({ focusVisible: true });
+  const lines = lineIndex >= 0 && region ? linesIn(region) : [];
+  const heading = region?.previousElementSibling?.matches("h2") && region.previousElementSibling;
+  const place = control?.parentElement ?? (inPlanControl ? main.querySelector(".plan-control") : lines[Math.min(lineIndex, lines.length - 1)]) ?? (heading || main.querySelector("h1"));
+  if (!place) return;
+  place.tabIndex = -1;
+  place.focus({ focusVisible: true });
+}
+function placesOfBlocksAndLines() {
   const blocks = [...document.querySelectorAll("main h2, main .lines, main details, main .folds")]
     .filter((block) => !block.parentElement.closest("details, .folds"))
-    .map((block) => ({ element: block, top: block.getBoundingClientRect().top }));
+    .map((block) => ({ element: block, place: block.getBoundingClientRect() }));
   const lines = new Map();
   for (const { element: block } of blocks) {
     if (!block.matches(".lines")) continue;
     for (const line of block.querySelectorAll("[data-line]")) {
-      lines.set(line.dataset.line, { element: line, block, pressed: pressedIn(line), top: line.getBoundingClientRect().top });
+      lines.set(line.dataset.line, { element: line, block, pressed: pressedIn(line), place: line.getBoundingClientRect() });
     }
   }
   return { blocks, lines };
@@ -284,26 +355,30 @@ function topsOfBlocksAndLines() {
 const pressedIn = (line) => line.querySelector('[name="tap"]')?.value;
 function glideFrom(before) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const after = topsOfBlocksAndLines();
+  const after = placesOfBlocksAndLines();
   const easing = getComputedStyle(document.documentElement).getPropertyValue("--glide");
-  const glide = (element, distance, raised = {}) => {
-    if (Math.abs(distance) < 1) return;
-    element.animate([{ ...raised, transform: "translateY(" + distance + "px)" }, { ...raised, transform: "none" }], {
+  const moveBetween = (earlier, later) => ({ x: earlier.left - later.left, y: earlier.top - later.top });
+  const glide = (element, { x, y }, raised = {}) => {
+    if (Math.abs(x) < 1 && Math.abs(y) < 1) return;
+    element.animate([{ ...raised, transform: "translate(" + x + "px, " + y + "px)" }, { ...raised, transform: "none" }], {
       duration: 280,
       easing,
     });
   };
   const movedBy = new Map();
   if (before.blocks.length === after.blocks.length) {
-    after.blocks.forEach(({ element, top }, index) => {
-      const distance = before.blocks[index].top - top;
-      movedBy.set(element, distance);
-      glide(element, distance);
+    after.blocks.forEach(({ element, place }, index) => {
+      const move = moveBetween(before.blocks[index].place, place);
+      movedBy.set(element, move);
+      glide(element, move);
     });
   }
-  for (const [key, { element, block, top }] of after.lines) {
+  for (const [key, { element, block, place }] of after.lines) {
     const earlier = before.lines.get(key);
-    if (earlier) glide(element, earlier.top - top - (movedBy.get(block) ?? 0), earlier.pressed === pressedIn(element) ? {} : { zIndex: 1 });
+    if (!earlier) continue;
+    const move = moveBetween(earlier.place, place);
+    const blockMove = movedBy.get(block) ?? { x: 0, y: 0 };
+    glide(element, { x: move.x - blockMove.x, y: move.y - blockMove.y }, earlier.pressed === pressedIn(element) ? {} : { zIndex: 1 });
   }
 }
 document.addEventListener("click", (event) => {

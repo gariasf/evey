@@ -65,12 +65,15 @@ ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multip
 ${store.batteryLow() && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
 ${backupDay === undefined ? html`<p role="alert"><b>No backup yet.</b></p>` : backupStale && html`<p role="alert"><b>Backup stale:</b> last pushed ${backupDay}.</p>`}
 ${cookedRecipe && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cookedRecipe.source.name.english}</b></span><button>End session</button></form>`}
+<div class="columns"><section class="keeps-in-view">
 <h2>Plan ${plan.length > 0 && html`<span class="count">${plan.length} ${plan.length === 1 ? "dish" : "dishes"}</span>`}</h2>
-${plan.length > 0 ? html`<ol class="lines">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
+${plan.length > 0 ? html`<ol class="lines" id="plan">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
+</section><section>
 <h2 id="pick">Pick recipes <span class="count">ready within</span></h2>
 <p class="chips">${chips}</p>
 ${nameFilter("recipes")}
-<ul class="lines">${pickerLines}</ul>
+<ul class="lines" id="picker">${pickerLines}</ul>
+</section></div>
 ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
   );
 }
