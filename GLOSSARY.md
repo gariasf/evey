@@ -81,7 +81,15 @@ Something this project adds to a recipe and labels as its own: a batch rating, k
 A labelled change to a recipe so that it keeps a diet rule.
 
 **Diet rule**:
-A food the owner's diet excludes. A recipe that breaks one is dropped or adapted.
+A food the owner's diet excludes, listed on Kitchen. A recipe that names one breaks the rule, and is dropped or adapted.
+
+**Import**:
+How a recipe joins the corpus or replaces one there: a recipe document is pasted on Recipes, checked, and approved in review.
+_Avoid_: add, upload, sync
+
+**Review**:
+The page an import stops at, showing the recipe as evey read it and what is still to settle. Nothing joins the corpus until the owner approves it there.
+_Avoid_: preview, draft
 
 **Batch rating**:
 How well a recipe suits batch cooking: batch hero, batch OK, or cook fresh.

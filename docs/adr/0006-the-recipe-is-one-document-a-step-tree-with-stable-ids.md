@@ -13,7 +13,7 @@ The process grid ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three
 
 ## Decisions
 
-- **Ids.** Each recipe has an opaque id that never changes, plus a source reference (series, day, video link as credit). Each step and each ingredient line has an id that is unique within its recipe, assigned at creation, and never renumbered or reused. Display order is a separate list.
+- **Ids.** Each recipe has an opaque id that never changes, plus a source reference as credit: the author or site, a link, and the series and day when the source has them. The series, the day and a video were required until [M3 Import charting](https://github.com/gariasf/evey/issues/2#issuecomment-8025764990), 2026-12-24, which only fitted japanese-batch-kitchen's source. Each step and each ingredient line has an id that is unique within its recipe, assigned at creation, and never renumbered or reused. Display order is a separate list.
 - **Tree.** Exactly one root, the finished dish. No cycles and no references to later steps. Every ingredient line and every step output is used exactly once.
 - **Steps with no food input.** Preheating and boiling water are allowed as leaf steps that name only equipment and feed the step that uses it. The conductor can bring them forward as "start this now".
 - **One main action per step.** A source step may be split in several when each part keeps the source's words in the source's order, with no words added, and each quantity moves with the words that use it. That is transcription, so it is not labelled. Rewording, reordering and merging steps stay forbidden. Splitting is optional: an unsplit recipe still cooks.
@@ -31,7 +31,7 @@ The process grid ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three
   - Servings are the source's when it states them, otherwise an optional estimate.
 - **Adaptations.** A recipe that breaks a diet rule is stored already adapted, with an adaptation note saying what changed and which rule it keeps. The backoffice shows the note beside the recipe's source link, and the terminal doesn't show it ([Show a recipe's adaptation note on the phone, not the terminal](https://github.com/gariasf/evey/issues/120), 2026-12-06). The unadapted original is not kept: it cannot be cooked, and the source link covers it.
 - **Ingredients have two halves.** A line names an ingredient by key, and one key may appear on several lines. The identity half (key, English name, unit conversions such as cooked to raw rice) belongs to this model. The shelf name, shop routing, staple flag and shelf life are owner data in the private store, with their meaning set by [Pantry and leftovers: what evey knows without asking for discipline](https://github.com/gariasf/evey/issues/17).
-- **Validation and versions.** Every save and every import is checked: the tree rules above, ingredient keys and equipment kinds that exist, and unique ids. An invalid recipe is rejected with the reason. Each document carries a schema version, and migrations run when a document is loaded.
+- **Validation and versions.** Every save and every import is checked: the tree rules above, ingredient keys and equipment kinds that exist, and unique ids. An invalid recipe is rejected with the reason. Import review can add an ingredient evey doesn't know, so there a missing key is a question and not a rejection ([M3 Import charting](https://github.com/gariasf/evey/issues/2#issuecomment-8025764990), 2026-12-24). Each document carries a schema version, and migrations run when a document is loaded.
 
 ## Consequences
 
