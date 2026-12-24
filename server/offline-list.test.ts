@@ -11,7 +11,7 @@ import { after, before, type TestContext, test } from "node:test";
 import { serve } from "@hono/node-server";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { createBackoffice } from "./backoffice.ts";
-import { chromiumPath } from "./renderer.ts";
+import { chromiumPath, createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-offline-list-"));
@@ -41,6 +41,7 @@ async function phoneAtHome(testContext: TestContext) {
     store,
     () => drawnAt ?? new Date(),
     () => undefined,
+    createRenderer(),
   );
   const home = { beforeList: async () => {} };
   const fetch = async (request: Request) => {

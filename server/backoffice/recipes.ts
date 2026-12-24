@@ -7,11 +7,14 @@ import { needsLabel } from "../owned.ts";
 import type { Ingredient, RecipeDocument, Step, Timer } from "../recipe.ts";
 import {
   dietProblems,
+  fitProblems,
+  ingredientLookup,
   type ReadRecipe,
   readPastedRecipe,
   withIngredientKeys,
 } from "../recipe-import.ts";
 import { recipePrompt } from "../recipe-prompt.ts";
+import type { Renderer } from "../renderer.ts";
 import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Shop, Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
@@ -104,10 +107,10 @@ function recipeText(
   const series = placeInSeries(reference);
   const today = dayOf(now);
   const needs = needsLabel(store, recipe);
-  const newByKey = new Map(newIngredients.map((ingredient) => [ingredient.key, ingredient]));
-  const ingredientByKey = (key: string) => newByKey.get(key) ?? store.ingredient(key);
+  const newKeys = new Set(newIngredients.map(({ key }) => key));
+  const ingredientByKey = ingredientLookup({ newIngredients }, store);
   const ingredientLines = source.ingredients.map((line) => {
-    const onHand = !newByKey.has(line.ingredientKey) && store.onHand(line.ingredientKey, today);
+    const onHand = !newKeys.has(line.ingredientKey) && store.onHand(line.ingredientKey, today);
     const shown = shownIngredient(line, ingredientByKey, plan?.multiplier ?? 1, true);
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
@@ -254,13 +257,15 @@ function backLink(from: string | undefined, within: string | undefined): BackLin
     : { section: "recipes", href: "/recipes" };
 }
 
-export function recipes(store: Store, clock: Clock) {
+export function recipes(store: Store, clock: Clock, renderer: Renderer) {
   return new Hono()
     .get("/recipes", (context) => context.html(recipesPage(store, clock())))
     .get("/recipes/add", (context) => context.html(addPage(store)))
     .post("/recipes/review", async (context) => {
       const { pastedText, read } = await readPaste(context, store);
       if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
+      const problems = await fitProblems(read, store, renderer);
+      if (problems.length > 0) return context.html(addPage(store, pastedText, problems), 400);
       return context.html(reviewPage(store, clock(), read, pastedText));
     })
     .post("/recipes/approve", async (context) => {
@@ -277,7 +282,10 @@ export function recipes(store: Store, clock: Clock) {
           400,
         );
       }
-      const problems = dietProblems(approved, store);
+      const problems = [
+        ...dietProblems(approved, store),
+        ...(await fitProblems(approved, store, renderer)),
+      ];
       if (problems.length > 0) return context.html(addPage(store, pastedText, problems), 400);
       store.approveRecipe(approved.recipe, approved.newIngredients, clock());
       return context.redirect(`/recipes/${approved.recipe.id}`, 303);

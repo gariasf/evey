@@ -1401,3 +1401,20 @@ test("a session that ages out after 12 h, is ended from the phone, or has its re
     assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"], way);
   }
 });
+
+test("the terminal is answered while a pasted recipe is still being measured", async () => {
+  const { store: freshStore, post, postFromPhone } = freshTerminal();
+  const answered: string[] = [];
+  const pasted = JSON.stringify(freshStore.recipe("fixture-chicken-vegetable-curry"));
+  const reviewed = async () => {
+    const { status } = await postFromPhone("/recipes/review", { pasted });
+    assert.equal(status, 200);
+    answered.push("review");
+  };
+  const review = reviewed();
+  await renderer.render("<p>Drawn once the first step is measured</p>");
+  await post();
+  answered.push("terminal");
+  await review;
+  assert.deepEqual(answered, ["terminal", "review"]);
+});

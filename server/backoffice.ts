@@ -8,11 +8,17 @@ import { recipes } from "./backoffice/recipes.ts";
 import { shopping } from "./backoffice/shopping.ts";
 import { week } from "./backoffice/week.ts";
 import type { Clock } from "./clock.ts";
+import type { Renderer } from "./renderer.ts";
 import type { Store } from "./store.ts";
 
 const workerScript = readFileSync(new URL("backoffice/worker.js", import.meta.url), "utf8");
 
-export function createBackoffice(store: Store, clock: Clock, lastBackup: () => Date | undefined) {
+export function createBackoffice(
+  store: Store,
+  clock: Clock,
+  lastBackup: () => Date | undefined,
+  renderer: Renderer,
+) {
   return new Hono()
     .use(
       csrf({
@@ -31,5 +37,5 @@ export function createBackoffice(store: Store, clock: Clock, lastBackup: () => D
     .route("/", week(store, clock, lastBackup))
     .route("/", shopping(store, clock))
     .route("/", kitchen(store, clock))
-    .route("/", recipes(store, clock));
+    .route("/", recipes(store, clock, renderer));
 }
