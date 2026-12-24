@@ -98,6 +98,7 @@ export const inputKinds = [
   "marked not owned",
   "recipe imported",
   "recipe corrected",
+  "recipe deleted",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -210,6 +211,7 @@ export function openStore(path: string) {
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
+  const deleteRecipe = database.prepare("DELETE FROM recipes WHERE id = ?");
   const upsertPlanEntry = database.prepare(
     `INSERT INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES (?1, ?2, ?3, ?3)
     ON CONFLICT (recipe_id) DO UPDATE SET multiplier = excluded.multiplier, planned_at = excluded.planned_at`,
@@ -334,6 +336,10 @@ export function openStore(path: string) {
     return broken;
   }
 
+  function recipes(): RecipeDocument[] {
+    return selectRecipes.all().map((row) => JSON.parse(row.document as string));
+  }
+
   function defaultValue(name: string): number {
     return Number(selectDefault.get(name)?.value);
   }
@@ -449,6 +455,26 @@ export function openStore(path: string) {
     inTransaction(() => {
       insertIngredient.run(ingredient.key, JSON.stringify(ingredient));
       addMissingShops.run();
+    });
+  }
+
+  // Says why these recipes can't be deleted together, if they can't.
+  function deletionRefusal(ids: string[], at: Date): string | undefined {
+    return inTransaction(() => {
+      ageOutPlan(at);
+      const cookedRecipeId = session(at)?.recipeId;
+      const held = recipes();
+      const staying = held.filter(({ id }) => !ids.includes(id));
+      for (const { id, source } of held) {
+        if (!ids.includes(id)) continue;
+        const name = source.name.english;
+        if (id === cookedRecipeId) return `${name} is being cooked`;
+        if (selectPlanEntry.get(id) !== undefined) return `${name} is planned`;
+        const user = staying.find((recipe) =>
+          recipe.source.ingredients.some(({ subRecipeId }) => subRecipeId === id),
+        );
+        if (user !== undefined) return `${user.source.name.english} uses ${name}`;
+      }
     });
   }
 
@@ -575,8 +601,19 @@ export function openStore(path: string) {
       const row = selectRecipe.get(id);
       return row && JSON.parse(row.document as string);
     },
-    recipes(): RecipeDocument[] {
-      return selectRecipes.all().map((row) => JSON.parse(row.document as string));
+    recipes,
+    deletionRefusal,
+    // Deletes every recipe named, or none and answers false. An id the store doesn't hold is skipped.
+    deleteRecipes(ids: string[], at: Date): boolean {
+      return inTransaction(() => {
+        if (deletionRefusal(ids, at) !== undefined) return false;
+        for (const { id } of recipes().filter((recipe) => ids.includes(recipe.id))) {
+          deleteTrailToRecipe.run(id);
+          deleteRecipe.run(id);
+          insertInput.run("recipe deleted", at.toISOString());
+        }
+        return true;
+      });
     },
     planRecipe(recipeId: string, at: Date, multiplier = 1): boolean {
       if (!multipliers.includes(multiplier) || selectRecipe.get(recipeId) === undefined) {
