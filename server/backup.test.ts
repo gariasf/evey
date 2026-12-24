@@ -77,8 +77,10 @@ test("a garbled last-backup file reads as no backup", () => {
 test("a dump restored into a fresh store has the same rows in every dumped table, and an empty frames table", async () => {
   const evening = new Date("2026-12-07T19:00:00Z");
   store.mintToken();
-  store.planRecipe("fixture-plain-rice", evening);
   const progress = { recipeId: "fixture-plain-rice", stepsDone: ["rinse"], roundsDone: 0 };
+  store.saveSession({ ...progress, idleFrom: evening, timers: [] });
+  store.endSession(evening, { cooked: true });
+  store.planRecipe("fixture-plain-rice", evening);
   store.saveSession({ ...progress, idleFrom: evening, timers: [] });
   store.pushTrail({ undoes: "step done", ...progress, timers: [] });
   store.saveOpened({ screen: "session start", recipeId: "fixture-plain-rice" });

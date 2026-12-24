@@ -61,6 +61,7 @@ type SessionEndTrailEntry = {
   plannedAt?: string | null;
   firstPlannedAt?: string | null;
   usedUp?: { ingredientKey: string; putOn: string | null }[];
+  cookedSessionId?: number;
 } & SessionProgress;
 type SessionProgress = {
   recipeId: string;
@@ -142,6 +143,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS not_owned (name TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS cooked_sessions (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
   `);
@@ -314,6 +316,16 @@ export function openStore(path: string) {
   const selectPantry = database.prepare(
     "SELECT ingredient_key, put_on FROM pantry ORDER BY ingredient_key",
   );
+  const insertCookedSession = database.prepare(
+    "INSERT INTO cooked_sessions (recipe_id, cooked_at) VALUES (?, ?)",
+  );
+  const deleteCookedSession = database.prepare("DELETE FROM cooked_sessions WHERE id = ?");
+  const deleteRecipeCookedSessions = database.prepare(
+    "DELETE FROM cooked_sessions WHERE recipe_id = ?",
+  );
+  const countCookedSessions = database.prepare(
+    "SELECT count(*) AS count FROM cooked_sessions WHERE recipe_id = ?",
+  );
   const selectNotOwned = database.prepare("SELECT 1 FROM not_owned WHERE name = ?");
   const insertNotOwned = database.prepare("INSERT OR IGNORE INTO not_owned (name) VALUES (?)");
   const deleteNotOwned = database.prepare("DELETE FROM not_owned WHERE name = ?");
@@ -362,7 +374,8 @@ export function openStore(path: string) {
     trimTrail.run(trailLength);
   }
 
-  function endSession(at: Date): boolean {
+  // cooked says that the session was taken to its last step.
+  function endSession(at: Date, { cooked = false } = {}): boolean {
     return inTransaction(() => {
       const row = selectSession.get();
       const recipe = row && selectRecipe.get(row.recipe_id as string);
@@ -377,6 +390,9 @@ export function openStore(path: string) {
         const pantryRow = deletePantryRow.get(ingredientKey);
         return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
       });
+      const cookedSessionId = cooked
+        ? Number(insertCookedSession.run(document.id, at.toISOString()).lastInsertRowid)
+        : undefined;
       pushTrail({
         undoes: "session end",
         recipeId: document.id,
@@ -387,6 +403,7 @@ export function openStore(path: string) {
         plannedAt: planEntry?.planned_at as string | null | undefined,
         firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
         usedUp,
+        cookedSessionId,
       });
       return true;
     });
@@ -602,6 +619,9 @@ export function openStore(path: string) {
       return row && JSON.parse(row.document as string);
     },
     recipes,
+    timesCooked(recipeId: string): number {
+      return Number(countCookedSessions.get(recipeId)?.count);
+    },
     deletionRefusal,
     // Deletes every recipe named, or none and answers false. An id the store doesn't hold is skipped.
     deleteRecipes(ids: string[], at: Date): boolean {
@@ -610,6 +630,7 @@ export function openStore(path: string) {
         for (const { id } of recipes().filter((recipe) => ids.includes(recipe.id))) {
           deleteTrailToRecipe.run(id);
           deleteRecipe.run(id);
+          deleteRecipeCookedSessions.run(id);
           insertInput.run("recipe deleted", at.toISOString());
         }
         return true;
@@ -767,7 +788,9 @@ export function openStore(path: string) {
       plannedAt,
       firstPlannedAt,
       usedUp,
+      cookedSessionId,
     }: SessionEndTrailEntry) {
+      if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
       putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
       for (const { ingredientKey, putOn } of usedUp ?? []) {
         putBackPantryRow.run(ingredientKey, putOn);
