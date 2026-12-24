@@ -145,6 +145,23 @@ function pickerListed(page: string) {
   ].map(([, name, estimate]) => `${name}: ${estimate}`);
 }
 
+// Week's picker as its groups, each recipe with what it says it lacks.
+function pickerGroups(page: string): Record<string, string[]> {
+  const [, picker] = page.split('id="picker"');
+  return Object.fromEntries(
+    picker
+      .split("<h2>")
+      .map((group) => [
+        group.split("</h2>")[0],
+        [...group.matchAll(/<span class="name">(.*?)<\/span>([\s\S]*?)<\/a>/g)].map(
+          ([, name, details]) =>
+            [name, ...(details.match(/(?<=>)(?:needs|\d+ to buy)[^<]*/g) ?? [])].join(" | "),
+        ),
+      ])
+      .slice(1),
+  );
+}
+
 test("Week's picker has the five time chips, and Any lists every recipe with its time to eating", async () => {
   const page = await (await backoffice.request("/week")).text();
   assert.deepEqual(chipsShown(page), [
@@ -156,12 +173,12 @@ test("Week's picker has the five time chips, and Any lists every recipe with its
   ]);
   assert.ok(page.includes('id="pick"'));
   assert.deepEqual(pickerListed(page), [
-    "Chicken and cabbage pancake: about 20 min · 20 hands-on · cook fresh",
-    "Chicken and vegetable curry: about 50 min · 30 hands-on · batch hero",
-    "Ginger pork rice bowl: about 15 min · 15 hands-on · batch OK",
     "Plain rice: about 45 min · 5 hands-on · batch hero",
     "Quick cucumber pickle: about 5 min · 5 hands-on · batch OK",
     "Tofu miso soup: about 5 min · 5 hands-on · cook fresh",
+    "Ginger pork rice bowl: about 15 min · 15 hands-on · batch OK",
+    "Chicken and cabbage pancake: about 20 min · 20 hands-on · cook fresh",
+    "Chicken and vegetable curry: about 50 min · 30 hands-on · batch hero",
   ]);
 });
 
@@ -172,23 +189,23 @@ test("a chip lists exactly the recipes whose time to eating fits, marks itself c
       (line) => line.split(":")[0],
     );
   assert.deepEqual(pickerListed(await backofficeApp.page("/week?within=30")), [
-    "Chicken and cabbage pancake: about 20 min · 20 hands-on · cook fresh",
-    "Ginger pork rice bowl: about 15 min · 15 hands-on · batch OK",
     "Quick cucumber pickle: about 5 min · 5 hands-on · batch OK",
     "Tofu miso soup: about 5 min · 5 hands-on · cook fresh",
+    "Ginger pork rice bowl: about 15 min · 15 hands-on · batch OK",
+    "Chicken and cabbage pancake: about 20 min · 20 hands-on · cook fresh",
   ]);
   assert.deepEqual(await namesUnder("20"), [
-    "Chicken and cabbage pancake",
-    "Ginger pork rice bowl",
     "Quick cucumber pickle",
     "Tofu miso soup",
+    "Ginger pork rice bowl",
+    "Chicken and cabbage pancake",
   ]);
   assert.deepEqual(await namesUnder("45"), [
-    "Chicken and cabbage pancake",
-    "Ginger pork rice bowl",
     "Plain rice",
     "Quick cucumber pickle",
     "Tofu miso soup",
+    "Ginger pork rice bowl",
+    "Chicken and cabbage pancake",
   ]);
   assert.equal((await namesUnder("60")).length, 6);
   assert.equal((await namesUnder("25")).length, 6);
@@ -276,10 +293,10 @@ test("a chip leaves the name filter on the page, over the lines the chip lists",
   assert.deepEqual(
     [...page.matchAll(/<li data-name="(.*?)">/g)].map(([, names]) => names),
     [
-      "chicken and cabbage pancake chikin okonomiyaki",
-      "ginger pork rice bowl shōga-yaki don",
       "quick cucumber pickle kyūri no asazuke",
       "tofu miso soup tōfu no misoshiru",
+      "ginger pork rice bowl shōga-yaki don",
+      "chicken and cabbage pancake chikin okonomiyaki",
     ],
   );
 });
@@ -2121,6 +2138,121 @@ test("a tap marks an item not owned and a second tap marks it owned again, each 
   ]);
 });
 
+const cucumberPickle = ["cucumber", "salt"];
+const plainRice = ["rice", "kombu"];
+const misoSoup = ["tofu", "miso"];
+const porkBowl = ["pork-shoulder", "ginger", "soy-sauce", "mirin", "neutral-oil", "salt"];
+const pancake = [
+  "flour",
+  "egg",
+  "cabbage",
+  "chicken-thigh",
+  "neutral-oil",
+  "okonomi-sauce",
+  "mayonnaise",
+];
+
+async function weekWithOnHand(...ingredientKeys: string[]) {
+  const backofficeApp = freshBackoffice();
+  for (const key of new Set(ingredientKeys)) await backofficeApp.tapOnKitchen(key);
+  return backofficeApp;
+}
+
+test("a recipe that needs something not owned is in neither of the first two groups with everything on hand, and comes after the recipes that need nothing", async () => {
+  const backofficeApp = await weekWithOnHand(...porkBowl, ...plainRice);
+  await backofficeApp.tapOnEquipment("grater");
+  await backofficeApp.tapOnEquipment("rice cooker");
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week")), {
+    "One item away": ["Quick cucumber pickle | needs cucumber"],
+    "The rest": [
+      "Tofu miso soup | 2 to buy",
+      "Chicken and cabbage pancake | 6 to buy",
+      "Ginger pork rice bowl | needs: grater",
+      "Plain rice | needs: rice cooker",
+      "Chicken and vegetable curry | 17 to buy | needs: grater",
+    ],
+  });
+});
+
+test("an ingredient on two lines counts once, and one with no shop is never missing", async () => {
+  const backofficeApp = await weekWithOnHand("salt", ...misoSoup);
+  const pickle = backofficeApp.store.recipe(cucumberId) ?? assert.fail(cucumberId);
+  const [cucumberLine, ...otherLines] = pickle.source.ingredients;
+  const [firstStep, ...laterSteps] = pickle.source.steps;
+  const secondLine = { ...cucumberLine, id: "second-cucumber" };
+  assert.deepEqual(
+    backofficeApp.store.importRecipe({
+      ...pickle,
+      source: {
+        ...pickle.source,
+        ingredients: [cucumberLine, secondLine, ...otherLines],
+        steps: [{ ...firstStep, inputs: [...firstStep.inputs, secondLine.id] }, ...laterSteps],
+      },
+    }),
+    [],
+  );
+  const groups = pickerGroups(await backofficeApp.page("/week"));
+  assert.deepEqual(groups["One item away"], ["Quick cucumber pickle | needs cucumber"]);
+  assert.deepEqual(groups["Can cook now"], ["Tofu miso soup"], "its water has no shop");
+});
+
+test("food a planned recipe uses still counts for the others", async () => {
+  const backofficeApp = await weekWithOnHand(...porkBowl, ...cucumberPickle);
+  const both = ["Ginger pork rice bowl", "Quick cucumber pickle"];
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], both);
+  await backofficeApp.post("/plan", { recipe: porkId, multiplier: "6" });
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], both);
+});
+
+test("each chip filters all three groups, a group with no recipe that fits is left out, and + plans from each group", async () => {
+  const backofficeApp = await weekWithOnHand(
+    ...cucumberPickle,
+    ...plainRice,
+    ...porkBowl.filter((key) => key !== "mirin"),
+    ...pancake.filter((key) => key !== "egg"),
+  );
+  const slowPancake =
+    backofficeApp.store.recipe("fixture-chicken-cabbage-pancake") ?? assert.fail("no pancake");
+  backofficeApp.store.importRecipe({
+    ...slowPancake,
+    additions: { ...slowPancake.additions, handsOnMinutes: 35 },
+  });
+  const [pickle, rice] = ["Quick cucumber pickle", "Plain rice"];
+  const [porkAway, pancakeAway] = [
+    "Ginger pork rice bowl | needs mirin",
+    "Chicken and cabbage pancake | needs egg",
+  ];
+  const [soup, curry] = ["Tofu miso soup | 2 to buy", "Chicken and vegetable curry | 16 to buy"];
+  const quick = { "Can cook now": [pickle], "One item away": [porkAway], "The rest": [soup] };
+  const all = {
+    "Can cook now": [rice, pickle],
+    "One item away": [pancakeAway, porkAway],
+    "The rest": [soup, curry],
+  };
+  const groupsWithin = async (within: string) =>
+    pickerGroups(await backofficeApp.page(`/week?within=${within}`));
+  assert.deepEqual(await groupsWithin("20"), quick);
+  assert.deepEqual(await groupsWithin("30"), quick);
+  assert.deepEqual(await groupsWithin("45"), { ...all, "The rest": [soup] });
+  assert.deepEqual(await groupsWithin("60"), all);
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week")), all);
+
+  const [, picker] = (await backofficeApp.page("/week?within=20")).split('id="picker"');
+  for (const [, recipe, multiplier] of picker.matchAll(
+    /name="recipe" value="(.*?)">[\s\S]*?name="multiplier" value="(\d)"/g,
+  )) {
+    await backofficeApp.post("/plan", { recipe, multiplier });
+  }
+  assert.deepEqual(planListed(await backofficeApp.page("/week")), [
+    "Quick cucumber pickle ×1",
+    "Ginger pork rice bowl ×1",
+    "Tofu miso soup ×1",
+  ]);
+
+  for (const key of ["egg", "mirin"]) await backofficeApp.tapOnKitchen(key);
+  assert.deepEqual(Object.keys(await groupsWithin("20")), ["Can cook now", "The rest"]);
+});
+
 async function needsShown(app: { page: (path: string) => Promise<string> }, freshStore: Store) {
   const [, picker] = (await app.page("/week")).split("Pick recipes");
   const onPicker = picker.split("<li ").flatMap((line) => {
@@ -2135,14 +2267,13 @@ async function needsShown(app: { page: (path: string) => Promise<string> }, fres
     );
     if (needsLine) onPages.push(`${source.name.english}: ${needsLine.slice("needs: ".length)}`);
   }
-  return { onPicker, onPages: onPages.sort() };
+  return { onPicker: onPicker.sort(), onPages: onPages.sort() };
 }
 
-test("every recipe that names an item not owned, and no other, says it needs it on Week's picker and on its page, and the picker keeps its recipes in order", async () => {
+test("every recipe that names an item not owned, and no other, says it needs it on Week's picker and on its page", async () => {
   const backofficeApp = freshBackoffice();
   const { store: freshStore } = backofficeApp;
   assert.deepEqual(await needsShown(backofficeApp, freshStore), { onPicker: [], onPages: [] });
-  const listedBefore = pickerListed(await backofficeApp.page("/week"));
 
   await backofficeApp.tapOnEquipment("grater");
   const needGrater = ["Chicken and vegetable curry: grater", "Ginger pork rice bowl: grater"];
@@ -2162,7 +2293,6 @@ test("every recipe that names an item not owned, and no other, says it needs it 
     onPicker: needMore,
     onPages: needMore,
   });
-  assert.deepEqual(pickerListed(await backofficeApp.page("/week")), listedBefore);
 });
 
 test("a recipe that fries needs the fryer, unless it carries an air-fryer note and the air fryer is owned", async () => {

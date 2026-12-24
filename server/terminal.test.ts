@@ -1416,6 +1416,85 @@ async function cookedOnWeek(terminal: ReturnType<typeof freshTerminal>, recipeNa
   return line.match(/cooked [^<]*/)?.[0];
 }
 
+// Week's picker as its groups, each recipe with what it says it lacks.
+async function groupsOnWeek(
+  terminal: ReturnType<typeof freshTerminal>,
+): Promise<Record<string, string[]>> {
+  const page = await (await terminal.backoffice.request("/week")).text();
+  const [, picker] = page.split('id="picker"');
+  return Object.fromEntries(
+    picker
+      .split("<h2>")
+      .map((group) => [
+        group.split("</h2>")[0],
+        [...group.matchAll(/<span class="name">(.*?)<\/span>([\s\S]*?)<\/a>/g)].map(
+          ([, name, details]) =>
+            [name, ...(details.match(/(?<=>)(?:needs|\d+ to buy)[^<]*/g) ?? [])].join(" | "),
+        ),
+      ])
+      .slice(1),
+  );
+}
+
+async function tapOnKitchen(
+  terminal: ReturnType<typeof freshTerminal>,
+  change: "put-on" | "take-out",
+  ...ingredientKeys: string[]
+) {
+  for (const key of ingredientKeys) {
+    const response = await terminal.postFromPhone("/kitchen/taps", { tap: `${change} ${key}` });
+    assert.equal(response.status, 303);
+  }
+}
+
+const porkBowlKeys = ["pork-shoulder", "ginger", "soy-sauce", "mirin", "neutral-oil", "salt"];
+
+test("food ticked on Saturday and one recipe cooked on Sunday: on Thursday, with nothing pressed since, Week's groups count every staple not flagged out and the fresh food still within its shelf life", async () => {
+  let now = new Date("2026-12-05T10:00:00Z");
+  const terminal = freshTerminal(() => now);
+  await terminal.postFromPhone("/kitchen/ingredients/cucumber", {
+    kind: "fresh",
+    shelfLifeDays: "3",
+    shop: "market",
+    shelfName: "Mini cucumbers",
+  });
+  await tapOnKitchen(terminal, "put-on", ...porkBowlKeys, "cucumber", "tofu", "miso");
+  await tapOnKitchen(terminal, "put-on", "flour", "egg", "cabbage", "chicken-thigh");
+  await tapOnKitchen(terminal, "put-on", "okonomi-sauce", "mayonnaise", "rice", "kombu");
+  await tapOnKitchen(terminal, "take-out", "kombu");
+  now = fixedNow;
+  await terminal.postFromPhone("/plan", { recipe: porkBowlId, multiplier: "1" });
+  await walkToSessionEnd(terminal, 4);
+  now = new Date("2026-12-10T18:30:00Z");
+  assert.deepEqual(await groupsOnWeek(terminal), {
+    "Can cook now": ["Chicken and cabbage pancake", "Tofu miso soup"],
+    "One item away": ["Plain rice | needs kombu", "Quick cucumber pickle | needs cucumber"],
+    "The rest": ["Ginger pork rice bowl | 2 to buy", "Chicken and vegetable curry | 17 to buy"],
+  });
+});
+
+test("a tick, a flag-out and a session's end each move a recipe between Week's groups", async () => {
+  const terminal = freshTerminal();
+  const groupOfPorkBowl = async () =>
+    Object.entries(await groupsOnWeek(terminal)).flatMap(([group, recipes]) =>
+      recipes.filter((recipe) => recipe.startsWith("Ginger pork")).map((recipe) => [group, recipe]),
+    );
+  await tapOnKitchen(terminal, "put-on", ...porkBowlKeys.slice(1));
+  assert.deepEqual(await groupOfPorkBowl(), [
+    ["One item away", "Ginger pork rice bowl | needs pork shoulder"],
+  ]);
+  await tapOnKitchen(terminal, "put-on", "pork-shoulder");
+  assert.deepEqual(await groupOfPorkBowl(), [["Can cook now", "Ginger pork rice bowl"]]);
+  await tapOnKitchen(terminal, "take-out", "salt");
+  assert.deepEqual(await groupOfPorkBowl(), [
+    ["One item away", "Ginger pork rice bowl | needs salt"],
+  ]);
+  await tapOnKitchen(terminal, "put-on", "salt");
+  await terminal.postFromPhone("/plan", { recipe: porkBowlId, multiplier: "1" });
+  await walkToSessionEnd(terminal, 4);
+  assert.deepEqual(await groupOfPorkBowl(), [["The rest", "Ginger pork rice bowl | 2 to buy"]]);
+});
+
 test("each last Next adds one to how often Week's picker says that recipe was cooked, and to no other's", async () => {
   const terminal = freshTerminal();
   const labels: (string | undefined)[] = [];

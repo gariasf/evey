@@ -2,18 +2,12 @@
 // post to.
 import { Hono } from "hono";
 import { html } from "hono/html";
+import { type CookGroup, cookGroups, type RecipeToCook, recipesToCook } from "../can-cook.ts";
 import type { Clock } from "../clock.ts";
 import { needsLabel } from "../owned.ts";
-import type { RecipeDocument } from "../recipe.ts";
 import type { Store } from "../store.ts";
+import { chipMinutes, chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
 import {
-  chipMinutes,
-  chipMinutesFrom,
-  timeToEatingLabel,
-  timeToEatingMinutes,
-} from "../time-to-eating.ts";
-import {
-  byEnglishName,
   filterableNames,
   nameFilter,
   page,
@@ -32,13 +26,23 @@ function cookedLabel(timesCooked: number) {
   return `cooked ${timesCooked} times`;
 }
 
+const groupTitles: Record<CookGroup, string> = {
+  "can cook now": "Can cook now",
+  "one item away": "One item away",
+  "the rest": "The rest",
+};
+
+function toBuyLabel({ group, missing }: RecipeToCook) {
+  if (missing.length === 0) return "";
+  return group === "one item away" ? `needs ${missing[0].name}` : `${missing.length} to buy`;
+}
+
 function weekPage(
   store: Store,
   now: Date,
   lastBackup: Date | undefined,
   withinMinutes: number | undefined,
 ) {
-  const recipes = store.recipes().toSorted(byEnglishName);
   const plan = store.plan(now);
   const backupDay = lastBackup?.toISOString().slice(0, 10);
   const backupStale =
@@ -51,21 +55,25 @@ function weekPage(
       html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
 ${stepper(recipe.id, multiplier)}</li>`,
   );
-  const needsLine = (recipe: RecipeDocument) => {
-    const needs = needsLabel(store, recipe);
-    return needs && html`<span class="quiet">${needs}</span>`;
+  const pickerLine = (recipeToCook: RecipeToCook) => {
+    const { recipe } = recipeToCook;
+    const labels = [
+      toBuyLabel(recipeToCook),
+      cookedLabel(store.timesCooked(recipe.id)),
+      needsLabel(recipeToCook.notOwned),
+    ];
+    return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${labels.map((label) => label && html`<span class="quiet">${label}</span>`)}</a>
+${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`;
   };
-  const cookedLine = (recipe: RecipeDocument) => {
-    const cooked = cookedLabel(store.timesCooked(recipe.id));
-    return cooked && html`<span class="quiet">${cooked}</span>`;
-  };
-  const pickerLines = recipes
-    .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
-    .map(
-      (recipe) =>
-        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${cookedLine(recipe)}${needsLine(recipe)}</a>
-${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`,
+  const toCook = recipesToCook(store, now, withinMinutes);
+  const pickerGroups = cookGroups.map((group) => {
+    const lines = toCook.filter((recipeToCook) => recipeToCook.group === group).map(pickerLine);
+    return (
+      lines.length > 0 &&
+      html`<section><h2>${groupTitles[group]}</h2>
+<ul class="lines">${lines}</ul></section>`
     );
+  });
   const chips = [...chipMinutes, undefined].map(
     (minutes) =>
       html`<a class="control" href="${weekPickerPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes === undefined ? "Any" : `${minutes} min`}</a>`,
@@ -83,7 +91,7 @@ ${plan.length > 0 ? html`<ol class="lines" id="plan">${planLines}</ol>` : html`<
 <h2 id="pick">Pick recipes <span class="count">ready within</span></h2>
 <p class="chips">${chips}</p>
 ${nameFilter("recipes")}
-<ul class="lines" id="picker">${pickerLines}</ul>
+<div id="picker">${pickerGroups}</div>
 </section></div>
 ${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
   );

@@ -78,6 +78,7 @@ nav a[href="/recipes"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xm
 .lines, .read, .folds, fieldset, .plan-control { background: #fff; border: 1px solid var(--sheet-edge); border-radius: var(--corner); }
 .lines, .folds { overflow: hidden; }
 .lines:empty { display: none; }
+#picker > section:not(:has(li:not([hidden]))) { display: none; }
 .lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; padding: 0 12px; border-bottom: 1px solid var(--rule); }
 .lines > li:last-child, .read li:last-child { border-bottom: 0; }
 .line-text { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 0.45rem 0; }
