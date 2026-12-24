@@ -104,7 +104,8 @@ export type Rule =
   | "no reference to a later step"
   | "each ingredient line used once"
   | "one root"
-  | "each step output used once";
+  | "each step output used once"
+  | "no excluded food";
 
 export type Breach = { rule: Rule; where: string };
 

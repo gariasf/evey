@@ -20,8 +20,17 @@ const { id: _id, ...example } = JSON.parse(
   (name, value) => (name === "subRecipeId" ? undefined : value),
 );
 
-export function recipePrompt(store: Pick<Store, "ingredients">): string {
+export function recipePrompt(store: Pick<Store, "excludedFoods" | "ingredients">): string {
   const ingredients = store.ingredients().map(({ key, name }) => `${key}: ${name}`);
+  const excludedFoods = store.excludedFoods();
+  const dietRules =
+    excludedFoods.length > 0
+      ? `
+FOODS I DON'T EAT
+${excludedFoods.join(", ")}.
+If the recipe uses one, or something made from one, leave it out or swap it. The ingredient lines, their notes and the steps must no longer name it; the adaptation does. This is the one change to the source's part you make without being asked.
+`
+      : "";
   return `Turn the recipe I give you into one JSON document. Answer with the JSON document and nothing else. If I haven't given you a recipe, or you can't open its link, say so and stop: never fill in a recipe from memory.
 
 THE SOURCE'S PART ("source")
@@ -53,8 +62,8 @@ YOUR PART ("additions")
 - servings is the source's number when it gives one, otherwise your estimate.
 - handsOnMinutes is always needed: the minutes the cook is busy, without the walk-away timers.
 - batchRating says how well the dish keeps and reheats. keepTime.days is whole days in the fridge, at least 1. Leave it out for less.
-- When I ask you to leave out or swap a food, say what changed and why in adaptation.
-
+- When you leave out or swap a food, say in adaptation what changed and which food that avoids.
+${dietRules}
 INGREDIENTS
 For ingredientKey, use one of the keys below when it is the same food. When none is, write a new key in the same style: lower-case words joined by dashes.
 ${ingredients.join("\n")}

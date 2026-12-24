@@ -5,7 +5,12 @@ import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
 import { needsLabel } from "../owned.ts";
 import type { Ingredient, RecipeDocument, Step, Timer } from "../recipe.ts";
-import { type PastedRecipe, readPastedRecipe, withIngredientKeys } from "../recipe-import.ts";
+import {
+  dietProblems,
+  type ReadRecipe,
+  readPastedRecipe,
+  withIngredientKeys,
+} from "../recipe-import.ts";
 import { recipePrompt } from "../recipe-prompt.ts";
 import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Shop, Store } from "../store.ts";
@@ -163,8 +168,6 @@ ${pasteForm(pastedText)}`,
 // Enter in a field presses a form's first button, so a disabled one keeps it from approving.
 const noApprovalByEnter = html`<button disabled hidden></button>`;
 
-type ReviewedRecipe = Exclude<PastedRecipe, { problems: string[] }>;
-
 function newIngredientFields(
   { key, name, owner }: Ingredient,
   knownOptions: unknown[],
@@ -196,9 +199,9 @@ ${newIngredients.map((ingredient) => newIngredientFields(ingredient, knownOption
 
 function withAnswers(
   store: Store,
-  { recipe, newIngredients }: ReviewedRecipe,
+  { recipe, newIngredients }: ReadRecipe,
   fields: Record<string, unknown>,
-): ReviewedRecipe | undefined {
+): ReadRecipe | undefined {
   const knownKeys = new Map<string, string>();
   const joining: Ingredient[] = [];
   for (const { key, name } of newIngredients) {
@@ -218,7 +221,7 @@ function withAnswers(
 function reviewPage(
   store: Store,
   now: Date,
-  { recipe, newIngredients }: ReviewedRecipe,
+  { recipe, newIngredients }: ReadRecipe,
   pastedText: string,
 ) {
   return page(
@@ -274,6 +277,8 @@ export function recipes(store: Store, clock: Clock) {
           400,
         );
       }
+      const problems = dietProblems(approved, store);
+      if (problems.length > 0) return context.html(addPage(store, pastedText, problems), 400);
       store.approveRecipe(approved.recipe, approved.newIngredients, clock());
       return context.redirect(`/recipes/${approved.recipe.id}`, 303);
     })
