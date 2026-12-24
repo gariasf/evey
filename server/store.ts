@@ -174,6 +174,7 @@ export function openStore(path: string) {
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
   const selectIngredient = database.prepare("SELECT ingredient FROM ingredients WHERE key = ?");
+  const selectIngredients = database.prepare("SELECT ingredient FROM ingredients ORDER BY key");
   const addMissingShops = database.prepare(
     `INSERT INTO shops (id, name, position)
     SELECT shop, shop, (SELECT coalesce(max(position), 0) FROM shops) + row_number() OVER (ORDER BY shop)
@@ -492,6 +493,9 @@ export function openStore(path: string) {
         if (changes > 0)
           insertInput.run(owned ? "marked owned" : "marked not owned", at.toISOString());
       });
+    },
+    ingredients(): Ingredient[] {
+      return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
     },
     importRecipe,
     // Imports a recipe the owner approved in review. One the store holds already is left as it is.

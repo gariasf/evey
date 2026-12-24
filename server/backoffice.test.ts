@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { createApp } from "./app.ts";
+import { equipmentKinds } from "./recipe.ts";
 import { createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
@@ -721,6 +722,49 @@ function toastDocument() {
   };
 }
 type ToastDocument = ReturnType<typeof toastDocument>;
+
+function promptShown(page: string) {
+  const [, prompt = ""] = page.match(/<textarea id="prompt"[^>]*>([\s\S]*?)<\/textarea>/) ?? [];
+  return prompt.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
+}
+
+test("Add a recipe shows a prompt that names every equipment kind, every ingredient by key and name, and the document's types", async () => {
+  const backofficeApp = freshBackoffice();
+  backofficeApp.store.putIngredient({ key: "sumac", name: "sumac" });
+  const prompt = promptShown(await backofficeApp.page("/recipes/add"));
+  for (const kind of Object.keys(equipmentKinds)) assert.ok(prompt.includes(kind), kind);
+  for (const { key, name } of backofficeApp.store.ingredients()) {
+    assert.ok(prompt.includes(`\n${key}: ${name}\n`), key);
+  }
+  assert.ok(prompt.includes("\nsumac: sumac\n"));
+  for (const type of ["IngredientLine", "Timer", "Step", "RecipeDocument"]) {
+    assert.ok(prompt.includes(`export type ${type} = {`), type);
+  }
+  assert.ok(!prompt.includes("export type OwnerHalf"));
+});
+
+test("the prompt holds no shelf name, shop or on-hand state", async () => {
+  const backofficeApp = freshBackoffice();
+  const before = promptShown(await backofficeApp.page("/recipes/add"));
+  for (const { key, name, owner } of backofficeApp.store.ingredients()) {
+    if (owner?.shelfName && owner.shelfName.toLowerCase() !== name.toLowerCase()) {
+      assert.ok(!before.includes(owner.shelfName), key);
+    }
+  }
+  for (const { id, name } of backofficeApp.store.shops()) {
+    assert.ok(!before.includes(id) && !before.includes(name), id);
+  }
+  await backofficeApp.tapOnKitchen("cabbage");
+  assert.equal(promptShown(await backofficeApp.page("/recipes/add")), before);
+});
+
+test("the example in the prompt reaches review when it is pasted", async () => {
+  const backofficeApp = freshBackoffice();
+  const prompt = promptShown(await backofficeApp.page("/recipes/add"));
+  const [, example = ""] = prompt.match(/AN EXAMPLE\n([\s\S]*?)\n\nTHE RECIPE/) ?? [];
+  const response = await backofficeApp.post("/recipes/review", { pasted: example });
+  assert.equal(response.status, 200, await response.text());
+});
 
 test("a document pasted with an assistant's words and a code fence around it reaches review as its page will show it, and nothing joins the corpus", async () => {
   const backofficeApp = freshBackoffice();

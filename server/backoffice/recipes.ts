@@ -6,6 +6,7 @@ import { dayOf } from "../days.ts";
 import { needsLabel } from "../owned.ts";
 import type { RecipeDocument, Step, Timer } from "../recipe.ts";
 import { readPastedRecipe } from "../recipe-import.ts";
+import { recipePrompt } from "../recipe-prompt.ts";
 import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
@@ -123,15 +124,21 @@ const pasteForm = (pastedText: string) =>
 <button>Review</button>
 </form>`;
 
-function addPage(pastedText = "", problems: string[] = []) {
+const promptToCopy = (store: Store) =>
+  html`<p>Copy this prompt into an assistant, with the recipe's text or link after it. Then paste its answer below.</p>
+<textarea id="prompt" class="prompt" readonly aria-label="The prompt">${recipePrompt(store)}</textarea>
+<p><button type="button" data-copies="prompt">Copy the prompt</button></p>`;
+
+function addPage(store: Store, pastedText = "", problems: string[] = []) {
   return page(
     "recipes",
     html`${wayBackToRecipes}
 <h1>Add a recipe</h1>
 ${
-  problems.length > 0 &&
-  html`<div role="alert"><p>This recipe can't join yet:</p>
+  problems.length > 0
+    ? html`<div role="alert"><p>This recipe can't join yet:</p>
 <ul>${problems.map((problem) => html`<li>${problem}</li>`)}</ul></div>`
+    : promptToCopy(store)
 }
 ${pasteForm(pastedText)}`,
   );
@@ -168,15 +175,15 @@ function backLink(from: string | undefined, within: string | undefined): BackLin
 export function recipes(store: Store, clock: Clock) {
   return new Hono()
     .get("/recipes", (context) => context.html(recipesPage(store, clock())))
-    .get("/recipes/add", (context) => context.html(addPage()))
+    .get("/recipes/add", (context) => context.html(addPage(store)))
     .post("/recipes/review", async (context) => {
       const { pastedText, read } = await readPaste(context, store);
-      if ("problems" in read) return context.html(addPage(pastedText, read.problems), 400);
+      if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
       return context.html(reviewPage(store, clock(), read.recipe, pastedText));
     })
     .post("/recipes/approve", async (context) => {
       const { pastedText, read } = await readPaste(context, store);
-      if ("problems" in read) return context.html(addPage(pastedText, read.problems), 400);
+      if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
       store.approveRecipe(read.recipe, clock());
       return context.redirect(`/recipes/${read.recipe.id}`, 303);
     })
