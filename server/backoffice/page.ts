@@ -1,10 +1,11 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place and queues taps), the name filter, the line that says what is on hand or owned and
+// in place, queues taps and counts what is ticked to delete), the name filter, the line that says what is on hand or owned and
 // changes it in one tap, the plan's stepper and the way to Week's picker. A section's own page and
 // routes are in the file named after it.
 import { html } from "hono/html";
-import type { RecipeDocument } from "../recipe.ts";
+import type { Ingredient, RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
+import { timeToEatingLabel } from "../time-to-eating.ts";
 
 export const sectionTitles = {
   week: "Week",
@@ -51,7 +52,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .back .text-link { text-decoration: none; font-weight: 500; }
 .back + h1 { margin-top: 0; }
 .under-title { margin-top: -0.35rem; line-height: 1.5; }
-.under-title .text-link { display: inline; }
+.under-title .text-link { display: inline-block; min-height: 0; padding: 14px 0; margin: -14px 0; }
 
 nav { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: hsl(42 26% 97%); border-top: 1px solid var(--sheet-edge); padding-bottom: env(safe-area-inset-bottom); }
 nav a { flex: 1; min-width: 0; min-height: var(--bar-height); display: grid; place-items: center; align-content: center; gap: 0.1rem; text-decoration: none; color: var(--quiet); font-size: 0.72rem; font-weight: 500; }
@@ -73,7 +74,7 @@ nav a[href="/recipes"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xm
 .lines > li:last-child, .read li:last-child { border-bottom: 0; }
 .line-text { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 0.45rem 0; }
 .lines > li:has(> .stepper) > .line-text { flex-basis: 9rem; }
-a.line-text, .line-link { color: inherit; text-decoration: none; }
+a.line-text, .line-link { text-decoration: none; }
 .line-link { flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.4rem; }
 .name { font-weight: 500; line-height: 1.25; }
 .aside { flex: none; max-width: 45%; margin-left: auto; padding-left: 0.6rem; text-align: right; font-size: 0.94rem; font-variant-numeric: tabular-nums; }
@@ -90,13 +91,14 @@ a.chevron { width: var(--tap-target); line-height: var(--tap-target); margin-rig
 .ours .read { background: none; border: 0; padding: 0; }
 
 button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--field-edge); border-radius: var(--corner); background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
-.control { display: grid; place-items: center; text-decoration: none; color: inherit; }
+.control { display: grid; place-items: center; text-decoration: none; }
 form.stacked > button, button[data-copies], .title-row .control { background: var(--ink); border-color: var(--ink); color: #fff; }
 form.stacked > button, button[data-copies] { min-height: 48px; }
 .title-row .control { padding: 0 1.1rem; }
 button:disabled { opacity: 0.35; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+:is(form.stacked > button, button[data-copies], .title-row .control, .chips [aria-current], .cooking button):focus-visible { outline-color: #fff; }
 .chips { display: flex; margin: 0 0 0.5rem; border: 1px solid var(--field-edge); border-radius: var(--corner); overflow: hidden; background: #fff; }
-main > .chips { margin-left: 0; margin-right: 0; }
 .chips a { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 0.94rem; font-weight: 500; }
 .chips a + a { border-left: 1px solid var(--rule); }
 .chips a[aria-current] { background: var(--ink); color: #fff; }
@@ -105,7 +107,7 @@ main > .chips { margin-left: 0; margin-right: 0; }
 output, .times { background: var(--ink); color: #fff; border-radius: 2px; font-weight: 600; font-variant-numeric: tabular-nums; }
 output { min-width: 2rem; margin: 0 0.25rem; padding: 0.1rem 0.35rem; text-align: center; }
 .times { flex: none; margin-left: auto; padding: 0.05rem 0.35rem; font-size: 0.94rem; }
-.bin { display: block; width: 1.15rem; height: 1.15rem; margin: auto; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5h16M9 6.500V3.500h6v3M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5h16M9 6.500V3.500h6v3M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6'/%3E%3C/svg%3E") center / contain no-repeat; }
+.bin { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5h16M9 6.500V3.500h6v3M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6'/%3E%3C/svg%3E"); display: block; width: 1.15rem; height: 1.15rem; margin: auto; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
 .plan-control { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem 0.4rem 12px; }
 .plan-control b { font-weight: 500; }
 
@@ -138,7 +140,7 @@ form.stacked > fieldset + fieldset { margin-top: 0; }
 /* Floated, a legend sits inside its box and not across the edge. */
 legend { float: left; width: 100%; padding: 0.5rem 0 0.3rem; font-weight: 600; }
 legend + * { clear: both; }
-details label + label { margin-top: 0.9rem; }
+fieldset label + label { margin-top: 0.9rem; }
 .shop-fields { display: flex; gap: 0.3rem; }
 .shown-last { order: 1; }
 
@@ -173,7 +175,6 @@ h2 + .folds { margin-top: 0; }
 .cooking button { background: none; border-color: hsl(40 20% 80%); }
 h2.shop { position: sticky; top: 0; z-index: 1; background: var(--ground); margin: 1.25rem -12px 0; padding: 0.6rem 16px 0.5rem; }
 h2.shop:first-child { margin-top: 0; }
-/* The sheet's top edge stays under its shop's name while the name is pinned. */
 h2.shop::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 1px; background: var(--sheet-edge); }
 .stays { position: sticky; bottom: calc(var(--bar-height) + env(safe-area-inset-bottom)); background: var(--ground); padding: 0.6rem 0; }
 .deletes { width: 100%; min-height: 48px; border-color: var(--danger); color: var(--danger); }
@@ -206,6 +207,7 @@ function applyFilter() {
   if (search.value !== text) search.value = text;
   for (const line of document.querySelectorAll("[data-name]")) {
     line.hidden = !line.dataset.name.includes(text.toLowerCase());
+    if (text && !line.hidden) line.closest("details")?.setAttribute("open", "");
   }
 }
 let fieldEdited = false;
@@ -401,4 +403,13 @@ ${multiplier > 0 && html`${!addsOnly && fewer}<output>×${multiplier}</output>`}
 
 export function weekPickerPath(withinMinutes: number | undefined) {
   return `/week${withinMinutes === undefined ? "" : `?within=${withinMinutes}`}#pick`;
+}
+
+// Undefined where the shelf says what the ingredient's name already does.
+export function ownShelfName({ name, owner }: Ingredient) {
+  return owner?.shelfName?.toLowerCase() === name.toLowerCase() ? undefined : owner?.shelfName;
+}
+
+export function recipeDetail(recipe: RecipeDocument) {
+  return [timeToEatingLabel(recipe), recipe.additions.batchRating].filter(Boolean).join(" · ");
 }

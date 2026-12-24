@@ -24,7 +24,7 @@ import {
   shopField,
   textIn,
 } from "./ingredient-fields.ts";
-import { nameFilter, page, refused, tapButton } from "./page.ts";
+import { nameFilter, ownShelfName, page, refused, tapButton } from "./page.ts";
 
 const defaultLabels: Record<DefaultName, string> = {
   "plan age days": "Days a recipe stays in the plan",
@@ -73,7 +73,7 @@ function kitchenPage(store: Store, now: Date) {
     const detail = [
       flaggedOutKeys.includes(key) && "on the shopping list",
       shopNames.get(owner?.shop ?? ""),
-      owner?.shelfName?.toLowerCase() !== name.toLowerCase() && owner?.shelfName,
+      ownShelfName(ingredient),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -90,7 +90,7 @@ function kitchenPage(store: Store, now: Date) {
     );
   };
   const noShopLine = (ingredient: Ingredient) => {
-    const shelfName = ingredient.owner?.shelfName;
+    const shelfName = ownShelfName(ingredient);
     return editableLine(
       ingredient,
       html`<span class="line-text"><span class="name">${ingredient.name}</span> ${shelfName && html`<span class="quiet">${shelfName}</span>`}</span>`,

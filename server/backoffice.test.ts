@@ -667,7 +667,7 @@ test("a recipe's page shows our additions under a heading that says they are our
     const [, ours] = page.match(/<section class="ours">([\s\S]*?)<\/section>/) ?? [];
     return linesUnder("Added by evey, not the source", `<main>${ours}</main>`);
   };
-  const italics = "In the ingredients and steps, what is in italics is evey's too.";
+  const italics = "Above, what is in italics is evey's too.";
   assert.deepEqual(await oursOn("fixture-chicken-vegetable-curry"), [
     "Batch rating: batch hero",
     "Keeps: 4 days. Freezes well in portions.",
@@ -1590,11 +1590,17 @@ test("a recipe approved from another site is refused", async () => {
   assert.deepEqual(store.recipes(), recipesBefore);
 });
 
-test("a recipe's page sets in italics the shelf names, equipment and attention marks, which are ours, and nothing of the source's", async () => {
+test("a recipe's page sets in italics its time to eating, batch rating, shelf names, equipment and attention marks, which are ours, and nothing of the source's", async () => {
   const page = await (await backoffice.request("/recipes/fixture-plain-rice")).text();
   assert.deepEqual(
     [...page.matchAll(/<i>(.*?)<\/i>/g)].map(([, text]) => text),
-    ["Sushi rice", "Dried kelp", "walk-away", "rice cooker"],
+    [
+      "about 45 min · 5 hands-on · batch hero",
+      "Sushi rice",
+      "Dried kelp",
+      "walk-away",
+      "rice cooker",
+    ],
   );
 });
 

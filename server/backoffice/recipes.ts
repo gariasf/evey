@@ -29,7 +29,7 @@ import {
   stepsInDisplayOrder,
 } from "../screens.ts";
 import type { Shop, Store } from "../store.ts";
-import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
+import { chipMinutesFrom } from "../time-to-eating.ts";
 import { isVocabularyEntry, type NewWords, newWords, type VocabularyEntry } from "../vocabulary.ts";
 import {
   kindField,
@@ -44,16 +44,13 @@ import {
   filterableNames,
   nameFilter,
   page,
+  recipeDetail,
   refused,
   type Section,
   sectionTitles,
   stepper,
   weekPickerPath,
 } from "./page.ts";
-
-function recipeDetail(recipe: RecipeDocument) {
-  return [timeToEatingLabel(recipe), recipe.additions.batchRating].filter(Boolean).join(" · ");
-}
 
 function recipesPage(store: Store, now: Date) {
   const recipes = store.recipes().toSorted(byEnglishName);
@@ -94,9 +91,9 @@ function deletePage(store: Store, now: Date, tickedIds: string[]) {
 <h1>Delete recipes</h1>
 ${refusal && html`<div role="alert">Nothing deleted yet: ${refusal}.</div>`}
 <p>Tick the ones to delete. They can't be brought back from here.</p>
-<form method="post" action="/recipes/delete" data-opens-next-page onsubmit="return confirm('Delete for good: ' + this.querySelectorAll(':checked').length + ' ticked?')">
+<form method="post" action="/recipes/delete" data-opens-next-page onsubmit="return confirm(this.querySelector('.deletes').textContent + ' for good?')">
 <ul class="lines">${lines}</ul>
-<div class="stays"><button class="deletes" data-deletes-ticked${tickedIds.length === 0 && " disabled"}>Delete</button></div>
+<div class="stays"><button class="deletes" data-deletes-ticked>Delete</button></div>
 </form>`,
   );
 }
@@ -158,7 +155,7 @@ function recipeText(
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
-<p class="quiet under-title">${hasOwnName(name) && html`${name.romaji}<br>`}${recipeDetail(recipe)}<br>From <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && ` by ${reference.author}`}</p>
+<p class="quiet under-title">${hasOwnName(name) && html`${name.romaji}<br>`}<i>${recipeDetail(recipe)}</i><br>From <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && ` by ${reference.author}`}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}
 ${plan?.control}
@@ -169,7 +166,7 @@ ${plan?.control}
 ${notes.length > 0 && html`<h2>Notes from the source</h2><ul class="read">${notes.map((note) => html`<li>${note}</li>`)}</ul>`}
 <section class="ours"><h2>Added by evey, not the source</h2>
 <ul class="read">${ourAdditions(recipe)}</ul>
-<p class="quiet">In the ingredients and steps, what is in italics is evey's too.</p></section>`;
+<p class="quiet">Above, what is in italics is evey's too.</p></section>`;
 }
 
 function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackLink) {

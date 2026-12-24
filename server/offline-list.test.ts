@@ -262,3 +262,27 @@ test("a list whose server never answers opens from the kept copy", async (testCo
   home.beforeList = () => new Promise(() => {});
   assert.equal(await stampShown(await open("/shopping")), "as of Sat 10:12");
 });
+
+test("Kitchen's filter opens the fold that holds a match", async (testContext) => {
+  const { open } = await phoneAtHome(testContext);
+  const kitchen = await open("/kitchen");
+  const waterShown = () => kitchen.$eval('[data-name="water"]', (line) => line.checkVisibility());
+  assert.equal(await waterShown(), false);
+  await kitchen.type("[data-filter]", "water");
+  assert.equal(await waterShown(), true);
+});
+
+test("the delete button is off until a recipe is ticked, then says how many are", async (testContext) => {
+  const { open } = await phoneAtHome(testContext);
+  const deletePage = await open("/recipes/delete");
+  const button = () =>
+    deletePage.$eval(".deletes", (element) => {
+      const { disabled, textContent } = element as HTMLButtonElement;
+      return { disabled, textContent };
+    });
+  assert.deepEqual(await button(), { disabled: true, textContent: "Tick what to delete" });
+  await deletePage.click('[value="fixture-plain-rice"]');
+  assert.deepEqual(await button(), { disabled: false, textContent: "Delete 1 recipe" });
+  await deletePage.click('[value="fixture-miso-soup"]');
+  assert.deepEqual(await button(), { disabled: false, textContent: "Delete 2 recipes" });
+});

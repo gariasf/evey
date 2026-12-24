@@ -17,6 +17,7 @@ import {
   filterableNames,
   nameFilter,
   page,
+  recipeDetail,
   refused,
   stepper,
   weekPickerPath,
@@ -51,7 +52,7 @@ ${stepper(recipe.id, multiplier)}</li>`,
     .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
     .map(
       (recipe) =>
-        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${[timeToEatingLabel(recipe), recipe.additions.batchRating].filter(Boolean).join(" · ")}</span>${needsLine(recipe)}</a>
+        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${needsLine(recipe)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`,
     );
   const chips = [...chipMinutes, undefined].map(
