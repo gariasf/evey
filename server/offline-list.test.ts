@@ -235,6 +235,7 @@ test("ticks sent from Kitchen leave what is being typed there", async (testConte
   };
   const kitchen = await open("/kitchen");
   await listAsked.promise;
+  await kitchen.click("#shops summary");
   await kitchen.type('[name="new shop"]', "Corner shop");
   listAnswered.resolve();
   await kitchen.waitForNetworkIdle({ idleTime: 200 });

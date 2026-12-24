@@ -11,9 +11,9 @@ const tapKinds = ["tick", "untick"] as const;
 const oldestTapAgeMs = 30 * 24 * 60 * 60 * 1000;
 
 function listLine({ ingredient, shelfName, amounts }: ShoppingLine, onHand: boolean) {
-  const detail = amounts ? `${amounts} · ${ingredient.name}` : ingredient.name;
+  const detail = shelfName.toLowerCase() === ingredient.name.toLowerCase() ? "" : ingredient.name;
   const tap = `${onHand ? "untick" : "tick"} ${ingredient.key}`;
-  return html`<li>${tapButton({ tap, pressed: onHand, name: shelfName, detail })}</li>`;
+  return html`<li>${tapButton({ tap, pressed: onHand, name: shelfName, detail, aside: amounts })}</li>`;
 }
 
 function shoppingPage(store: Store, now: Date) {
@@ -22,9 +22,9 @@ function shoppingPage(store: Store, now: Date) {
       shop,
       toBuy,
       onHand,
-    }) => html`<h2 class="shop">${shop.name} <span class="quiet">${toBuy.length} to buy</span></h2>
+    }) => html`<h2 class="shop">${shop.name} <span class="count">${toBuy.length} to buy</span></h2>
 <ul class="lines">${toBuy.map((line) => listLine(line, false))}</ul>
-${onHand.length > 0 && html`<details id="on-hand-${shop.id}"><summary>On hand (${onHand.length})</summary><ul class="lines">${onHand.map((line) => listLine(line, true))}</ul></details>`}`,
+${onHand.length > 0 && html`<div class="folds"><details id="on-hand-${shop.id}"><summary>On hand <span class="count">${onHand.length}</span></summary><ul class="lines">${onHand.map((line) => listLine(line, true))}</ul></details></div>`}`,
   );
   return page(
     "shopping",

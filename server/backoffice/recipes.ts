@@ -61,12 +61,11 @@ function recipesPage(store: Store, now: Date) {
   const lines = recipes.map((recipe) => {
     const planned = plan.find((entry) => entry.recipe.id === recipe.id);
     return html`<li data-name="${filterableNames(recipe)}"><a class="line-link" href="/recipes/${encodeURIComponent(recipe.id)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span></span>
-${planned && html`<b>×${planned.multiplier}</b>`}<span class="chevron" aria-hidden="true">›</span></a></li>`;
+${planned && html`<b class="times">×${planned.multiplier}</b>`}<span class="chevron" aria-hidden="true">›</span></a></li>`;
   });
   return page(
     "recipes",
-    html`<h1>Recipes <span class="quiet">${recipes.length}</span></h1>
-<p><a class="control" href="/recipes/add">Add a recipe</a></p>
+    html`<div class="title-row"><h1>Recipes <span class="count">${recipes.length}</span></h1><a class="control" href="/recipes/add">Add</a></div>
 ${nameFilter("recipes")}
 <ul class="lines">${lines}</ul>
 <p><a class="text-link" href="/recipes/delete">Delete recipes</a></p>`,
@@ -96,8 +95,8 @@ function deletePage(store: Store, now: Date, tickedIds: string[]) {
 ${refusal && html`<div role="alert">Nothing deleted yet: ${refusal}.</div>`}
 <p>Tick the ones to delete. They can't be brought back from here.</p>
 <form method="post" action="/recipes/delete" data-opens-next-page onsubmit="return confirm('Delete for good: ' + this.querySelectorAll(':checked').length + ' ticked?')">
-<div class="stays"><button>Delete ticked</button></div>
 <ul class="lines">${lines}</ul>
+<div class="stays"><button class="deletes" data-deletes-ticked${tickedIds.length === 0 && " disabled"}>Delete</button></div>
 </form>`,
   );
 }
@@ -159,12 +158,11 @@ function recipeText(
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
-${hasOwnName(name) && html`<p class="quiet">${name.romaji}</p>`}
-<p>Source: <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && `, by ${reference.author}`}</p>
+<p class="quiet under-title">${hasOwnName(name) && html`${name.romaji}<br>`}${recipeDetail(recipe)}<br>From <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && ` by ${reference.author}`}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}
 ${plan?.control}
-<h2>Ingredients</h2>
+<h2>Ingredients ${plan?.multiplier && html`<span class="count">for ×${plan.multiplier}</span>`}</h2>
 <ul class="read">${ingredientLines}</ul>
 <h2>Steps</h2>
 <ol class="read">${stepsInDisplayOrder(source).map(stepLine)}</ol>
@@ -179,17 +177,16 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   const control = html`<div class="plan-control"><b>${multiplier === undefined ? "Not planned" : "Planned"}</b>${stepper(recipe.id, multiplier ?? 0)}</div>`;
   return page(
     back.section,
-    html`<p><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
+    html`<p class="back"><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
 ${recipeText(store, now, recipe, { plan: { multiplier, control } })}
-<h2>Correct this recipe</h2>
-<details id="correct"><summary>Its document</summary>
+<div class="folds"><details id="correct"><summary>Correct this recipe</summary>
 <p>Copy this document to an assistant and say what is wrong. Then <a class="text-link" href="/recipes/add">paste its answer</a>. You review it before it replaces this recipe.</p>
 <textarea id="document" class="prompt" readonly aria-label="The recipe's document">${JSON.stringify(recipe, null, 2)}</textarea>
-<p><button type="button" data-copies="document">Copy the document</button></p></details>`,
+<p><button type="button" data-copies="document">Copy the document</button></p></details></div>`,
   );
 }
 
-const wayBackToRecipes = html`<p><a class="text-link" href="/recipes">‹ Recipes</a></p>`;
+const wayBackToRecipes = html`<p class="back"><a class="text-link" href="/recipes">‹ Recipes</a></p>`;
 
 const pasteForm = (pastedText: string) =>
   html`<form method="post" action="/recipes/review" class="stacked">
@@ -258,7 +255,7 @@ function newWordsSection(
   const count = words.length + noAmountIngredientKeys.length;
   if (count === 0) return "";
   return html`<h2>New words</h2>
-<details id="new-words"><summary>${count} you may not know</summary>
+<div class="folds"><details id="new-words"><summary>${count} you may not know</summary>
 <p>What you type is shown on the terminal, next to the step. Leave the ones you know empty.</p>
 ${words.map(
   (word) => html`<fieldset><legend>${word}</legend>
@@ -268,7 +265,7 @@ ${words.map(
 ${noAmountIngredientKeys.map(
   (key) => html`<fieldset><legend>${ingredientByKey(key)?.name ?? key}, no amount given</legend>
 <label>How much, or how to judge it <input type="text" name="noAmount.${key}.gloss" value=""></label></fieldset>`,
-)}</details>`;
+)}</details></div>`;
 }
 
 function vocabularyFrom(
@@ -347,8 +344,8 @@ ${newWordsSection(newWords(recipe, store.recipes(), store.vocabulary()), ingredi
 <button>Approve</button>
 </form>
 ${recipeText(store, now, recipe, { newIngredients })}
-<details id="pasted"><summary>Change the document</summary>
-${pasteForm(pastedText)}</details>`,
+<div class="folds"><details id="pasted"><summary>Change the document</summary>
+${pasteForm(pastedText)}</details></div>`,
   );
 }
 
