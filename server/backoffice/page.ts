@@ -78,6 +78,7 @@ nav a[href="/recipes"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xm
 .lines, .read, .folds, fieldset, .plan-control { background: #fff; border: 1px solid var(--sheet-edge); border-radius: var(--corner); }
 .lines, .folds { overflow: hidden; }
 .lines:empty { display: none; }
+#picker > section:not(:has(li:not([hidden]))) { display: none; }
 .lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; padding: 0 12px; border-bottom: 1px solid var(--rule); }
 .lines > li:last-child, .read li:last-child { border-bottom: 0; }
 .line-text { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 0.45rem 0; }
@@ -368,7 +369,10 @@ function glideFrom(before) {
   const movedBy = new Map();
   if (before.blocks.length === after.blocks.length) {
     after.blocks.forEach(({ element, place }, index) => {
-      const move = moveBetween(before.blocks[index].place, place);
+      const earlier = before.blocks[index].place;
+      const wasHidden = earlier.height === 0;
+      if (wasHidden) return;
+      const move = moveBetween(earlier, place);
       movedBy.set(element, move);
       glide(element, move);
     });
@@ -549,10 +553,6 @@ export function refused(section: Section, title: string, message: string) {
 <p>${message}</p>
 <p><a class="control" href="/${section}">Back to ${sectionTitles[section]}</a></p>`,
   );
-}
-
-export function byEnglishName(first: RecipeDocument, second: RecipeDocument) {
-  return first.source.name.english.localeCompare(second.source.name.english);
 }
 
 export function nameFilter(listed: "recipes" | "ingredients") {

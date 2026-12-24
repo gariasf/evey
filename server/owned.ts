@@ -11,11 +11,16 @@ export function ownableNames(store: Store): string[] {
   return [...new Set([...kinds, ...utensils])].sort((first, second) => first.localeCompare(second));
 }
 
-// "needs: mortar · small pot", or undefined when everything the recipe needs is owned.
-export function needsLabel(store: Store, recipe: RecipeDocument): string | undefined {
+// The equipment and utensils the recipe needs that are not owned, by name.
+export function notOwned(store: Store, recipe: RecipeDocument): string[] {
   const airFryerStandsIn = Boolean(recipe.additions.airFryerNote) && store.isOwned("air fryer");
-  const missing = itemsToGetOut(recipe).filter(
+  const itemsNotOwned = itemsToGetOut(recipe).filter(
     (name) => !store.isOwned(name) && !(name === "fryer" && airFryerStandsIn),
   );
-  return missing.length > 0 ? `needs: ${[...new Set(missing)].join(" · ")}` : undefined;
+  return [...new Set(itemsNotOwned)];
+}
+
+// "needs: mortar · small pot", or undefined when everything the recipe needs is owned.
+export function needsLabel(itemsNotOwned: string[]): string | undefined {
+  return itemsNotOwned.length > 0 ? `needs: ${itemsNotOwned.join(" · ")}` : undefined;
 }

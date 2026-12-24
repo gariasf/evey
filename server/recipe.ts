@@ -194,3 +194,7 @@ export function brokenRules(
   if (readShape(document).problems.length > 0) return ["document shape"];
   return [...new Set(breaches(document, isKnownIngredient).map(({ rule }) => rule))];
 }
+
+export function byEnglishName(first: RecipeDocument, second: RecipeDocument) {
+  return first.source.name.english.localeCompare(second.source.name.english);
+}

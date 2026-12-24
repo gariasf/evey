@@ -3,8 +3,9 @@ import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
-import { needsLabel } from "../owned.ts";
+import { needsLabel, notOwned } from "../owned.ts";
 import {
+  byEnglishName,
   contentHash,
   type Ingredient,
   type RecipeDocument,
@@ -40,7 +41,6 @@ import {
   textIn,
 } from "./ingredient-fields.ts";
 import {
-  byEnglishName,
   filterableNames,
   nameFilter,
   page,
@@ -146,7 +146,7 @@ function recipeText(
   const { name, reference, notes = [] } = source;
   const series = placeInSeries(reference);
   const today = dayOf(now);
-  const needs = needsLabel(store, recipe);
+  const needs = needsLabel(notOwned(store, recipe));
   const newKeys = new Set(newIngredients.map(({ key }) => key));
   const ingredientByKey = ingredientLookup({ newIngredients }, store);
   const ingredientLines = source.ingredients.map((line) => {
