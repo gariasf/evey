@@ -19,7 +19,8 @@
     "grid-sizes": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/grid-sizes.ts",
     "step-sizes": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/step-sizes.ts",
     "time-to-eating": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/time-to-eating.ts",
-    "import:jbk": "npm run --silent image && import_jbk() { docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --mount type=bind,source=\"$(cd \"$1\" && pwd)\",target=/jbk,readonly --env EVEY_LIVE_STORE_PATH evey node server/import-jbk.ts /jbk; }; import_jbk"
+    "import:jbk": "npm run --silent image && import_jbk() { docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --mount type=bind,source=\"$(cd \"$1\" && pwd)\",target=/jbk,readonly --env EVEY_LIVE_STORE_PATH evey node server/import-jbk.ts /jbk; }; import_jbk",
+    "looks": "node prototype/backoffice-looks.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

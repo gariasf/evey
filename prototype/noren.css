@@ -1,0 +1,42 @@
+/* 3 Noren: each section hangs its own dyed cloth. Bold colour bands, big heavy type, few boxes. */
+:root { --accent: hsl(222 58% 30%); --tint: hsl(222 60% 94%); --rule: hsl(222 25% 86%); --quiet: hsl(222 12% 38%); }
+body:has(nav [href="/shopping"][aria-current]) { --accent: hsl(164 80% 21%); --tint: hsl(158 45% 91%); --rule: hsl(158 20% 84%); --quiet: hsl(160 10% 34%); }
+body:has(nav [href="/kitchen"][aria-current]) { --accent: hsl(20 82% 34%); --tint: hsl(32 85% 91%); --rule: hsl(30 35% 84%); --quiet: hsl(24 14% 36%); }
+body:has(nav [href="/recipes"][aria-current]) { --accent: hsl(348 65% 34%); --tint: hsl(350 70% 95%); --rule: hsl(350 25% 87%); --quiet: hsl(348 10% 38%); }
+body { font-family: "Avenir Next", system-ui, sans-serif; color: hsl(222 25% 12%); }
+h1 { font-size: 2.3rem; font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; color: #fff; background: var(--accent); margin: 0 -1rem 1rem; padding: 2.2rem 1rem 1.1rem; }
+h1 .quiet { color: inherit; font-size: 1.1rem; font-weight: 600; }
+main > p:first-child:has(> .text-link) { background: var(--accent); margin: 0 -1rem; padding: 0.4rem 1rem 0; }
+main > p:first-child > .text-link { color: #fff; text-decoration: none; font-weight: 600; }
+main > p:first-child:has(> .text-link) + h1 { padding-top: 0.3rem; font-size: 1.9rem; }
+h2 { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.015em; color: var(--accent); margin: 2.2rem 0 0.4rem; }
+.name { font-size: 1.1rem; font-weight: 700; }
+.lines > li { padding: 0.15rem 0; }
+.planned { background: var(--tint); border: 0 !important; border-radius: 0.4rem; margin-bottom: 0.5rem; padding: 0.2rem 0.8rem !important; border-left: 6px solid var(--accent) !important; }
+.planned form[action="/plan/remove"]:not(.stepper) button { background: none; border: 0; color: var(--accent); }
+input, select, textarea { border: 0; border-bottom: 2px solid var(--accent); border-radius: 0.3rem 0.3rem 0 0; background: var(--tint); }
+button, .control { border: 0; border-radius: 0.35rem; background: var(--tint); color: var(--accent); font-weight: 700; }
+.planned .stepper button { background: #fff; }
+form.stacked > button, .stays button, button[data-copies], main > p:not(.chips) > .control { background: var(--accent); color: #fff; min-height: 52px; font-size: 1.05rem; }
+.chips a { border-radius: 2rem; }
+.chips [aria-current] { background: var(--accent); color: #fff; }
+.stepper output { font-size: 1.15rem; font-weight: 800; color: var(--accent); }
+.tick { background: none; color: inherit; }
+.tick .line-text { font-weight: 400; }
+.mark { width: 1.9rem; height: 1.9rem; border: 3px solid var(--accent); border-radius: 0.35rem; }
+h2.shop { background: #fff; border-bottom: 5px solid var(--accent); padding: 0.7rem 0 0.4rem; display: flex; justify-content: space-between; align-items: baseline; }
+h2.shop .quiet { font-weight: 700; color: var(--accent); }
+nav { border: 0; background: #fff; box-shadow: 0 -2px 12px hsl(222 30% 20% / 0.12); }
+nav a { font-weight: 700; min-height: 54px; }
+nav a[aria-current] { background: var(--accent); color: #fff; box-shadow: none; }
+[role="alert"], .cooking { border-radius: 0.35rem; }
+.cooking { background: hsl(44 95% 70%); color: hsl(30 60% 14%); font-weight: 700; }
+.cooking button { background: hsl(30 60% 14%); color: #fff; }
+.ours { background: var(--tint); border-radius: 0.4rem; padding-bottom: 0.4rem; }
+.ours h2 { font-size: 1.05rem; margin-top: 0.8rem; }
+.read .number, .amount { color: var(--accent); font-weight: 800; }
+fieldset { border: 0; border-left: 6px solid var(--accent); border-radius: 0; padding: 0 0 0.4rem 0.9rem; }
+legend { font-size: 1.1rem; font-weight: 800; }
+form > h2.shop:first-child { margin-top: 0; }
+nav { z-index: 2; }
+select { -webkit-appearance: none; appearance: none; padding-right: 2.2rem; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.8rem center; background-size: 0.8rem; }

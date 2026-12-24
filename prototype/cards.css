@@ -1,0 +1,47 @@
+/* 2 Cards: a calm phone app. Soft ground, white rounded groups, one green, filled buttons, icons. */
+:root { --accent: hsl(162 78% 25%); --tint: hsl(158 42% 91%); --rule: hsl(150 14% 90%); --quiet: hsl(156 8% 38%); --ground: hsl(144 20% 95%); --shadow: 0 1px 3px hsl(156 30% 20% / 0.1), 0 1px 2px hsl(156 30% 20% / 0.06); }
+html { background: var(--ground); }
+body { background: var(--ground); color: hsl(160 25% 12%); font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.01em; margin: 1.4rem 0 0.7rem; }
+h2 { font-size: 0.95rem; font-weight: 600; color: var(--quiet); margin: 1.8rem 0.3rem 0.5rem; }
+.name { font-weight: 600; }
+.lines, .read { background: #fff; border-radius: 1rem; box-shadow: var(--shadow); padding: 0 0.9rem; }
+.lines > li:last-child, .read li:last-child { border-bottom: 0; }
+.lines:empty { display: none; }
+input, select, textarea { border: 1px solid var(--rule); border-radius: 0.8rem; }
+input[type="search"] { background: hsl(150 14% 89%); border-color: transparent; margin-bottom: 0.7rem; }
+input[type="search"]::placeholder { color: var(--quiet); }
+button, .control { border: 0; border-radius: 0.8rem; background: var(--tint); color: var(--accent); }
+form.stacked > button, .stays button, button[data-copies] { background: var(--accent); color: #fff; border-radius: 1rem; min-height: 50px; padding: 0 1.4rem; box-shadow: var(--shadow); }
+.planned form[action="/plan/remove"]:not(.stepper) button { background: none; color: var(--quiet); font-weight: 500; }
+.chips { background: hsl(150 14% 89%); border-radius: 0.9rem; padding: 3px; gap: 0; }
+.chips a { background: none; color: var(--quiet); border-radius: 0.75rem; }
+.chips [aria-current] { background: #fff; color: var(--accent); box-shadow: var(--shadow); }
+.stepper { background: var(--tint); border-radius: 1.4rem; }
+.stepper button { border-radius: 50%; background: none; }
+.stepper output { color: var(--accent); min-width: 1.8rem; }
+.tick { background: none; color: inherit; border-radius: 0; }
+.mark { width: 1.7rem; height: 1.7rem; border-color: hsl(150 10% 72%); }
+h2.shop { background: var(--ground); border: 0; color: inherit; font-size: 1.15rem; font-weight: 700; padding: 0.6rem 0.3rem; margin: 1.2rem 0 0; display: flex; justify-content: space-between; align-items: center; }
+h2.shop .quiet { background: var(--tint); color: var(--accent); font-weight: 600; font-size: 0.85rem; padding: 0.15rem 0.6rem; border-radius: 1rem; }
+nav { background: hsl(0 0% 100% / 0.97); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--rule); }
+nav a { font-size: 0.75rem; align-content: center; gap: 0.15rem; min-height: 56px; }
+nav a::before { content: ""; width: 1.5rem; height: 1.5rem; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+nav a[aria-current] { box-shadow: none; }
+nav a[href="/week"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='3'/%3E%3Cpath d='M8 3v4M16 3v4M3.5 10.5h17'/%3E%3C/svg%3E"); }
+nav a[href="/shopping"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9.5h16l-1.5 9a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7zM8 9.5l3-6M16 9.5l-3-6'/%3E%3C/svg%3E"); }
+nav a[href="/kitchen"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2.5 12.5H5M19 12.5h2.5M4 7h16M12 7V4.5'/%3E%3C/svg%3E"); }
+nav a[href="/recipes"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5h12.5v17H6a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM4 18a2 2 0 0 1 2-2h12.5M9 8h5.5'/%3E%3C/svg%3E"); }
+[role="alert"], .cooking { border-radius: 1rem; padding: 0.8rem 0.9rem; }
+.cooking { background: var(--accent); color: #fff; font-weight: 600; }
+.cooking button { background: #fff; }
+.ours { background: var(--tint); border-radius: 1rem; padding: 0.1rem 0.9rem 0.4rem; }
+.ours h2 { margin-top: 0.8rem; }
+.ours .read { background: none; box-shadow: none; padding: 0; }
+.ours .read li { border-color: hsl(158 30% 83%); }
+fieldset { background: #fff; border: 0; border-radius: 1rem; box-shadow: var(--shadow); padding: 0.9rem; }
+fieldset legend { float: left; padding: 0 0 0.5rem; font-size: 1.05rem; }
+fieldset legend + * { clear: both; }
+a.text-link { text-decoration: none; font-weight: 600; }
+nav { z-index: 2; }
+select { -webkit-appearance: none; appearance: none; padding-right: 2.2rem; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.8rem center; background-size: 0.8rem; }
