@@ -7,7 +7,7 @@ evey is a kitchen terminal on the fridge door and the backoffice behind it, for 
 ### The product
 
 **Terminal**:
-The dedicated screen on the fridge door that shows recipes, runs sessions and knows what can be cooked now.
+The dedicated screen on the fridge door that shows the plan and its recipes, and runs sessions.
 _Avoid_: device, screen, display, kiosk
 
 **Backoffice**:
@@ -17,6 +17,10 @@ _Avoid_: admin, dashboard, web app
 **Kitchen**:
 The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group which equipment and utensils are owned. It also edits ingredients, diet rules, shops and defaults.
 _Avoid_: pantry page, inventory
+
+**Assistant**:
+The AI assistant the owner already talks to, outside evey. It tells evey what is on hand, asks what can be cooked now, and plans a recipe.
+_Avoid_: agent (that builds evey), bot, chatbot
 
 **Server**:
 What renders the terminal's frames, runs sessions and the conductor, and serves the backoffice.
@@ -111,6 +115,10 @@ _Avoid_: weekend session, prep session
 What picks the next step across a session's recipes, as the session runs, within the limits of the equipment.
 _Avoid_: scheduler
 
+**Cooked before**:
+A recipe that a session has taken to its last step. A session ended early or aged out does not count.
+_Avoid_: history, made
+
 **Session start**:
 The terminal's screen before a session's first step: the dish, its source credit, its process grid (or its ingredients when the grid doesn't fit) and the equipment and utensils to get out. Next starts the session.
 _Avoid_: recipe screen, overview
@@ -192,11 +200,11 @@ How long a fresh ingredient stays in the pantry after it comes in.
 _Avoid_: expiry
 
 **Can cook now**:
-A recipe whose ingredients are all in the pantry.
+A recipe whose ingredients are all in the pantry and that needs nothing the owner does not own. Food another planned recipe also uses still counts.
 _Avoid_: crafting, cookable
 
 **One item away**:
-A recipe missing exactly one ingredient from the pantry.
+A recipe that would be can cook now with one more ingredient in the pantry.
 
 ### Planning and shopping
 
