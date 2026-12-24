@@ -1,4 +1,4 @@
-import type { RecipeDocument, Step } from "./recipe.ts";
+import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
 import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
@@ -67,7 +67,11 @@ export function pressNext(
     const openedEntry = shown.home ? plan[0] : planEntryFor(plan, shown.recipeId);
     if (openedEntry === undefined) return;
     const recipeId = openedEntry.recipe.id;
-    if (shown.home || shown.multiplier !== openedEntry.multiplier) {
+    if (
+      shown.home ||
+      shown.multiplier !== openedEntry.multiplier ||
+      shown.recipeVersion !== contentHash(openedEntry.recipe)
+    ) {
       return { screen: "session start", recipeId };
     }
     store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
@@ -211,7 +215,11 @@ export async function currentScreen(
   if (openedEntry) {
     return {
       screen: await sessionStart(openedEntry, store.ingredient),
-      shown: { recipeId: openedEntry.recipe.id, multiplier: openedEntry.multiplier },
+      shown: {
+        recipeId: openedEntry.recipe.id,
+        multiplier: openedEntry.multiplier,
+        recipeVersion: contentHash(openedEntry.recipe),
+      },
     };
   }
   const plannedShown = plan.slice(0, mostPlannedOnHome);

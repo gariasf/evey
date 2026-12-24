@@ -15,6 +15,7 @@ import {
 } from "./pantry.ts";
 import {
   brokenRules,
+  contentHash,
   type Ingredient,
   type OwnerHalf,
   type RecipeDocument,
@@ -46,6 +47,7 @@ export type Shown = {
   plannedRecipeIds?: string[];
   recipeId?: string;
   multiplier?: number;
+  recipeVersion?: string;
   stepId?: string;
   roundsDone?: number;
   grid?: boolean;
@@ -94,6 +96,7 @@ export const inputKinds = [
   "marked owned",
   "marked not owned",
   "recipe imported",
+  "recipe corrected",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -278,6 +281,10 @@ export function openStore(path: string) {
     "DELETE FROM trail WHERE id = (SELECT max(id) FROM trail) RETURNING entry",
   );
   const deleteTrail = database.prepare("DELETE FROM trail");
+  // Entries older than the recipe's go too, or undoing would skip to them.
+  const deleteTrailToRecipe = database.prepare(
+    "DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.recipeId') = ?)",
+  );
   const unmarkVocabularyEntryKnown = database.prepare(
     "UPDATE vocabulary SET known = 0 WHERE key = ?",
   );
@@ -531,15 +538,33 @@ export function openStore(path: string) {
       return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
     },
     importRecipe,
-    // Imports a recipe the owner approved in review, with the ingredients it brings. One the store
-    // holds already is left as it is.
-    approveRecipe(document: RecipeDocument, newIngredients: Ingredient[], at: Date) {
-      inTransaction(() => {
-        if (selectRecipe.get(document.id) !== undefined) return;
+    // Imports a recipe the owner approved in review, with the ingredients it brings, or says why not.
+    // replacedVersion is the contentHash of the held recipe the review showed as replaced; without
+    // it, a recipe the store holds already is left as it is.
+    approveRecipe(
+      document: RecipeDocument,
+      newIngredients: Ingredient[],
+      at: Date,
+      replacedVersion?: string,
+    ): string | undefined {
+      return inTransaction(() => {
+        const heldRow = selectRecipe.get(document.id);
+        if (heldRow !== undefined) {
+          const held = JSON.parse(heldRow.document as string);
+          if (replacedVersion === undefined || isDeepStrictEqual(held, document)) return;
+          if (session(at)?.recipeId === document.id) {
+            return "it is being cooked: review it again once the session ends";
+          }
+          if (contentHash(held) !== replacedVersion) {
+            return "it was corrected since you reviewed this: start again from its page";
+          }
+          deleteTrailToRecipe.run(document.id);
+        }
         newIngredients.forEach(putIngredient);
         const broken = importRecipe(document);
         if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
-        insertInput.run("recipe imported", at.toISOString());
+        const kind = heldRow === undefined ? "recipe imported" : "recipe corrected";
+        insertInput.run(kind, at.toISOString());
       });
     },
     recipe(id: string): RecipeDocument | undefined {

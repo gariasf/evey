@@ -69,7 +69,7 @@ For ingredientKey, use one of the keys below when it is the same food. When none
 ${ingredients.join("\n")}
 
 THE FORM
-schemaVersion is ${schemaVersion}. Leave out the recipe's own id. The document has the type RecipeDocument:
+schemaVersion is ${schemaVersion}. Leave out the recipe's own id, unless the recipe I give you is already such a document with an id: then keep it. The document has the type RecipeDocument:
 
 ${documentTypes}
 

@@ -46,11 +46,11 @@ test("the usage report prints one row per week, oldest first, and one column per
   assert.equal(
     usageReport(store, fixedNow, 4),
     [
-      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick  marked on hand  marked not on hand  flagged out  ingredient edited  marked owned  marked not owned  recipe imported",
-      "2026-11-08         1               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0",
-      "2026-11-15         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0",
-      "2026-11-22         2               0               0         0         0          0           0       0               0                  0     0                0                             0     2       0               0                   0            0                  1             0                 1                0",
-      "2026-11-29         1               2               1         1         1          1           2       0               0                  0     0                0                             0     1       1               2                   1            1                  1             1                 2                0",
+      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick  marked on hand  marked not on hand  flagged out  ingredient edited  marked owned  marked not owned  recipe imported  recipe corrected",
+      "2026-11-08         1               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0                 0",
+      "2026-11-15         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0                 0",
+      "2026-11-22         2               0               0         0         0          0           0       0               0                  0     0                0                             0     2       0               0                   0            0                  1             0                 1                0                 0",
+      "2026-11-29         1               2               1         1         1          1           2       0               0                  0     0                0                             0     1       1               2                   1            1                  1             1                 2                0                 0",
     ].join("\n"),
   );
   store.close();
@@ -61,9 +61,9 @@ test("with no inputs logged, the usage report prints zeros", () => {
   assert.equal(
     usageReport(store, fixedNow, 2),
     [
-      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick  marked on hand  marked not on hand  flagged out  ingredient edited  marked owned  marked not owned  recipe imported",
-      "2026-11-22         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0",
-      "2026-11-29         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0",
+      "week from   plan set  recipe planned  recipe removed  finished  froze it  froze all  froze some  thawed  leftover added  word marked known  undo  default changed  session ended from the phone  tick  untick  marked on hand  marked not on hand  flagged out  ingredient edited  marked owned  marked not owned  recipe imported  recipe corrected",
+      "2026-11-22         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0                 0",
+      "2026-11-29         0               0               0         0         0          0           0       0               0                  0     0                0                             0     0       0               0                   0            0                  0             0                 0                0                 0",
     ].join("\n"),
   );
   store.close();

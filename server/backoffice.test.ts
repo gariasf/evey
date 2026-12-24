@@ -790,13 +790,13 @@ test("a document pasted with an assistant's words and a code fence around it rea
   assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
 });
 
-test("approving a pasted document adds it under an id evey made, logs it once and opens its page, where it can be planned", async () => {
+test("approving a pasted document whose id evey doesn't hold adds it under an id evey made, logs it once and opens its page, where it can be planned", async () => {
   const backofficeApp = freshBackoffice();
-  const pasted = JSON.stringify({ ...toastDocument(), id: "fixture-plain-rice", rating: 5 });
+  const pasted = JSON.stringify({ ...toastDocument(), id: "from-elsewhere", rating: 5 });
   const response = await backofficeApp.post("/recipes/approve", { pasted });
   assert.equal(response.status, 303);
   const [, id = ""] = (response.headers.get("location") ?? "").match(/^\/recipes\/(.+)$/) ?? [];
-  assert.notEqual(id, "fixture-plain-rice");
+  assert.notEqual(id, "from-elsewhere");
   assert.deepEqual(backofficeApp.store.recipe(id), { ...toastDocument(), id });
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe imported"]);
   assert.ok((await backofficeApp.page("/recipes")).includes("Egg on toast"));
@@ -894,7 +894,7 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
   ],
   [
     "a sub-recipe evey doesn't hold",
-    "source.ingredients[1].subRecipeId: evey holds no such recipe",
+    "source.ingredients[1].subRecipeId: evey holds no such other recipe",
     ({ source }) => Object.assign(source.ingredients[1], { subRecipeId: "fixture-missing" }),
   ],
   [
@@ -1206,6 +1206,125 @@ for (const [field, answer] of [
   });
 }
 
+const documentOnPage = (page: string) =>
+  unescaped(page.match(/<textarea id="document"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "");
+
+async function correctionOf(
+  { page, post }: ReturnType<typeof freshBackoffice>,
+  id: string,
+  change: (document: RecipeDocument) => void,
+) {
+  const document = JSON.parse(documentOnPage(await page(`/recipes/${id}`)));
+  change(document);
+  const response = await post("/recipes/review", { pasted: JSON.stringify(document) });
+  const review = await response.text();
+  return { review, approve: () => post("/recipes/approve", approvalAsShown(review)) };
+}
+const porkId = "fixture-ginger-pork-bowl";
+
+test("a recipe's document, taken from its page and pasted unchanged, reaches review, which says what it replaces, and approving it changes nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  const recipesBefore = store.recipes();
+  const { review, approve } = await correctionOf(backofficeApp, porkId, () => {});
+  assert.ok(review.includes("This replaces Ginger pork rice bowl"));
+  assert.equal((await approve()).headers.get("location"), `/recipes/${porkId}`);
+  assert.deepEqual(store.recipes(), recipesBefore);
+  assert.deepEqual(inputKindsLogged(store), []);
+});
+
+test("a corrected recipe replaces the held one under its id, logs it once, and stays planned at its multiplier", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store, page } = backofficeApp;
+  const recipeCount = store.recipes().length;
+  store.planRecipe(porkId, fixedNow, 3);
+  const { approve } = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.steps[0].text = "Grate the ginger finely";
+  });
+  assert.equal((await approve()).status, 303);
+  assert.equal((await approve()).status, 303);
+  const steps = linesUnder("Steps", await page(`/recipes/${porkId}`));
+  assert.ok(steps.some((line) => line.includes("Grate the ginger finely")));
+  assert.equal(store.recipes().length, recipeCount);
+  assert.deepEqual(
+    store.plan(fixedNow).map(({ recipe, multiplier }) => [recipe.id, multiplier]),
+    [[porkId, 3]],
+  );
+  assert.deepEqual(inputKindsLogged(store), ["recipe planned", "recipe corrected"]);
+});
+
+test("a correction reviewed before another one was approved is refused, and the other one stays", async () => {
+  const backofficeApp = freshBackoffice();
+  const first = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.notes = ["First."];
+  });
+  const second = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.notes = ["Second."];
+  });
+  assert.equal((await first.approve()).status, 303);
+  const refused = await second.approve();
+  assert.equal(refused.status, 409);
+  assert.ok((await refused.text()).includes("it was corrected since you reviewed this"));
+  assert.deepEqual(backofficeApp.store.recipe(porkId)?.source.notes, ["First."]);
+});
+
+test("the first paste of a recipe, pasted again after a correction, changes nothing, and review says so", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store, post } = backofficeApp;
+  const pasted = JSON.stringify(toastDocument());
+  const response = await post("/recipes/approve", { pasted });
+  const id = response.headers.get("location")?.split("/").at(-1) ?? "";
+  const { approve } = await correctionOf(backofficeApp, id, ({ source }) => {
+    source.steps[1].text = "Lift onto a warm plate";
+  });
+  await approve();
+  const review = await (await post("/recipes/review", { pasted })).text();
+  assert.ok(review.includes("evey already has this as Egg on toast"));
+  await post("/recipes/approve", { pasted });
+  assert.equal(store.recipe(id)?.source.steps[1].text, "Lift onto a warm plate");
+});
+
+test("a recipe can't be corrected while it is being cooked, and can once its session ends", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  const notes = ["Slice it thinner."];
+  const { approve } = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.notes = notes;
+  });
+  store.planRecipe(porkId, fixedNow);
+  store.saveSession({
+    recipeId: porkId,
+    stepsDone: ["grate"],
+    roundsDone: 0,
+    idleFrom: fixedNow,
+  });
+  const refused = await approve();
+  assert.equal(refused.status, 409);
+  assert.ok((await refused.text()).includes("it is being cooked"));
+  assert.notDeepEqual(store.recipe(porkId)?.source.notes, notes);
+  store.endSession(fixedNow);
+  assert.equal((await approve()).status, 303);
+  assert.deepEqual(store.recipe(porkId)?.source.notes, notes);
+});
+
+test("a correction can't make a recipe its own sub-recipe", async () => {
+  const { review } = await correctionOf(freshBackoffice(), porkId, ({ source }) => {
+    source.ingredients[0].subRecipeId = porkId;
+  });
+  assert.ok(review.includes("source.ingredients[0].subRecipeId: evey holds no such other recipe"));
+});
+
+test("a pasted id that isn't text is ignored", async () => {
+  const { store, post } = freshBackoffice();
+  const porkBefore = store.recipe(porkId);
+  for (const id of [{ toString: 1 }, [porkId], 7]) {
+    const pasted = JSON.stringify({ ...toastDocument(), id });
+    const response = await post("/recipes/approve", { pasted });
+    assert.equal(response.status, 303, JSON.stringify(id));
+  }
+  assert.deepEqual(store.recipe(porkId), porkBefore);
+});
+
 test("a document approved twice joins once", async () => {
   const backofficeApp = freshBackoffice();
   const recipeCount = backofficeApp.store.recipes().length;
@@ -1265,7 +1384,7 @@ test("every fixture recipe that has its estimates keeps every field when it is p
     document.additions.handsOnMinutes ??= 5;
     for (const { timer } of document.source.steps) if (timer) timer.attention ??= "walk-away";
     const response = await backofficeApp.post("/recipes/approve", {
-      pasted: JSON.stringify(document),
+      pasted: JSON.stringify({ ...document, id: undefined }),
     });
     assert.equal(response.status, 303, recipe.id);
     const id = (response.headers.get("location") ?? "").replace("/recipes/", "");

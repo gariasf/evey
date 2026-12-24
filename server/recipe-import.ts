@@ -1,10 +1,10 @@
 // Reads a recipe document pasted with other text around it, and says what keeps it out of the
 // corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
-import { createHash } from "node:crypto";
 import { dietBreaches } from "./diet-rules.ts";
 import {
   type Breach,
   breaches,
+  contentHash,
   type Ingredient,
   type RecipeDocument,
   schemaVersion,
@@ -15,7 +15,12 @@ import { unfitSteps } from "./step-sizes.ts";
 import type { Shop, Store } from "./store.ts";
 
 // newIngredients are the ones evey doesn't know, as they join when the owner changes nothing.
-export type ReadRecipe = { recipe: RecipeDocument; newIngredients: Ingredient[] };
+// replaces is the recipe evey holds under the id the pasted document names.
+export type ReadRecipe = {
+  recipe: RecipeDocument;
+  newIngredients: Ingredient[];
+  replaces?: RecipeDocument;
+};
 export type PastedRecipe = ReadRecipe | { problems: string[] };
 
 function documentTextIn(pastedText: string) {
@@ -42,10 +47,10 @@ function missingEstimates({ source, additions }: RecipeDocument) {
   ];
 }
 
-function missingSubRecipes({ source }: RecipeDocument, store: Pick<Store, "recipe">) {
+function missingSubRecipes({ id, source }: RecipeDocument, store: Pick<Store, "recipe">) {
   return source.ingredients.flatMap(({ subRecipeId }, index) =>
-    subRecipeId !== undefined && store.recipe(subRecipeId) === undefined
-      ? [`source.ingredients[${index}].subRecipeId: evey holds no such recipe`]
+    subRecipeId !== undefined && (subRecipeId === id || store.recipe(subRecipeId) === undefined)
+      ? [`source.ingredients[${index}].subRecipeId: evey holds no such other recipe`]
       : [],
   );
 }
@@ -110,7 +115,8 @@ export function withIngredientKeys(
   return { ...recipe, source: { ...recipe.source, ingredients } };
 }
 
-// The same document always gets the same id.
+// A document keeps the id of a recipe evey holds. Any other gets one made from its text, so the same
+// document always gets the same id.
 export function readPastedRecipe(
   pastedText: string,
   store: Pick<Store, "excludedFoods" | "ingredient" | "recipe" | "shops">,
@@ -124,7 +130,8 @@ export function readPastedRecipe(
   if (parsed.schemaVersion !== schemaVersion) {
     return { problems: [`schemaVersion: should be ${schemaVersion}`] };
   }
-  const id = createHash("sha256").update(JSON.stringify(parsed)).digest("hex").slice(0, 12);
+  const replaces = typeof parsed.id === "string" ? store.recipe(parsed.id) : undefined;
+  const id = replaces?.id ?? contentHash(parsed);
   const { document: recipe, problems: shapeProblems } = readShape({ ...parsed, id });
   if (shapeProblems.length > 0) return { problems: shapeProblems };
   const newKeys = unknownKeys(recipe, store);
@@ -137,5 +144,5 @@ export function readPastedRecipe(
   ];
   if (problems.length > 0) return { problems };
   const shops = store.shops();
-  return { recipe, newIngredients: newKeys.map((key) => newIngredient(key, shops)) };
+  return { recipe, newIngredients: newKeys.map((key) => newIngredient(key, shops)), replaces };
 }

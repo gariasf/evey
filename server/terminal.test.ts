@@ -11,6 +11,7 @@ import { PNG } from "pngjs";
 import { createApp, pressFields, terminalHeaders, tokenScheme } from "./app.ts";
 import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
+import { contentHash } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
@@ -1417,4 +1418,70 @@ test("the terminal is answered while a pasted recipe is still being measured", a
   answered.push("terminal");
   await review;
   assert.deepEqual(answered, ["terminal", "review"]);
+});
+
+function correctedPork(freshStore: Store) {
+  const recipe = freshStore.recipe("fixture-ginger-pork-bowl");
+  assert.ok(recipe);
+  const [grate, ...laterSteps] = recipe.source.steps;
+  const steps = [{ ...grate, id: "grate-finely" }, ...laterSteps].map((step) => ({
+    ...step,
+    inputs: step.inputs.map((input) => (input === "grate" ? "grate-finely" : input)),
+  }));
+  const displayOrder = steps.map(({ id }) => id);
+  const name = { romaji: "Shōga-yaki", english: "Ginger pork" };
+  return { ...recipe, source: { ...recipe.source, name, steps, displayOrder } };
+}
+
+function correctPork(freshStore: Store) {
+  const held = freshStore.recipe("fixture-ginger-pork-bowl");
+  assert.ok(held);
+  const refusal = freshStore.approveRecipe(
+    correctedPork(freshStore),
+    [],
+    fixedNow,
+    contentHash(held),
+  );
+  assert.equal(refusal, undefined);
+}
+
+test("Next on a session start drawn before its recipe was corrected answers the new version's session start, and Next there starts the session", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
+  const home = await terminal.post();
+  const before = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  correctPork(terminal.store);
+  const after = await terminal.post(nextPress(before.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow), undefined);
+  assert.notDeepEqual(await frameOf(after.clone()), await frameOf(before.clone()));
+  await terminal.post(nextPress(after.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow)?.recipeId, "fixture-ginger-pork-bowl");
+});
+
+test("a long Move can't reopen a session of a recipe corrected since it ended", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
+  const { homeAfter } = await walkToSessionEnd(terminal, 4);
+  correctPork(terminal.store);
+  await terminal.post(undoPress(homeAfter.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow), undefined);
+});
+
+test("a long Move after a correction doesn't skip to the session that ended before the corrected one", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-plain-rice", fixedNow);
+  await walkToSessionEnd(terminal, 4);
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
+  terminal.store.pushTrail({
+    undoes: "session end",
+    recipeId: "fixture-ginger-pork-bowl",
+    multiplier: 1,
+    stepsDone: [],
+    roundsDone: 0,
+    timers: [],
+  });
+  correctPork(terminal.store);
+  const home = await terminal.post();
+  await terminal.post(undoPress(home.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow), undefined);
 });

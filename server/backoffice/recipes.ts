@@ -4,7 +4,13 @@ import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
 import { needsLabel } from "../owned.ts";
-import type { Ingredient, RecipeDocument, Step, Timer } from "../recipe.ts";
+import {
+  contentHash,
+  type Ingredient,
+  type RecipeDocument,
+  type Step,
+  type Timer,
+} from "../recipe.ts";
 import {
   dietProblems,
   fitProblems,
@@ -136,7 +142,12 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   return page(
     back.section,
     html`<p><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
-${recipeText(store, now, recipe, { plan: { multiplier, control } })}`,
+${recipeText(store, now, recipe, { plan: { multiplier, control } })}
+<h2>Correct this recipe</h2>
+<details id="correct"><summary>Its document</summary>
+<p>Copy this document to an assistant and say what is wrong. Then <a class="text-link" href="/recipes/add">paste its answer</a>. You review it before it replaces this recipe.</p>
+<textarea id="document" class="prompt" readonly aria-label="The recipe's document">${JSON.stringify(recipe, null, 2)}</textarea>
+<p><button type="button" data-copies="document">Copy the document</button></p></details>`,
   );
 }
 
@@ -157,10 +168,10 @@ function addPage(store: Store, pastedText = "", problems: string[] = []) {
   return page(
     "recipes",
     html`${wayBackToRecipes}
-<h1>Add a recipe</h1>
+<h1>Add or correct a recipe</h1>
 ${
   problems.length > 0
-    ? html`<div role="alert"><p>This recipe can't join yet:</p>
+    ? html`<div role="alert"><p>This recipe can't be approved yet:</p>
 <ul>${problems.map((problem) => html`<li>${problem}</li>`)}</ul></div>`
     : promptToCopy(store)
 }
@@ -202,7 +213,7 @@ ${newIngredients.map((ingredient) => newIngredientFields(ingredient, knownOption
 
 function withAnswers(
   store: Store,
-  { recipe, newIngredients }: ReadRecipe,
+  { recipe, newIngredients, replaces }: ReadRecipe,
   fields: Record<string, unknown>,
 ): ReadRecipe | undefined {
   const knownKeys = new Map<string, string>();
@@ -218,22 +229,29 @@ function withAnswers(
     if (owner === undefined) return undefined;
     joining.push({ key, name: textIn(fields, `${key}.name`) || name, owner });
   }
-  return { recipe: withIngredientKeys(recipe, knownKeys), newIngredients: joining };
+  return { recipe: withIngredientKeys(recipe, knownKeys), newIngredients: joining, replaces };
 }
 
 function reviewPage(
   store: Store,
   now: Date,
-  { recipe, newIngredients }: ReadRecipe,
+  { recipe, newIngredients, replaces }: ReadRecipe,
   pastedText: string,
 ) {
+  const heldName = (replaces ?? store.recipe(recipe.id))?.source.name.english;
+  const standing = replaces
+    ? `This replaces ${heldName}, which evey already has.`
+    : heldName
+      ? `evey already has this as ${heldName}, and approving it changes nothing.`
+      : "Not in evey yet.";
   return page(
     "recipes",
     html`${wayBackToRecipes}
-<div role="alert">Not in evey yet. Compare it with its source, then approve it.</div>
+<div role="alert">${standing} Compare it with its source, then approve it.</div>
 <form method="post" action="/recipes/approve" class="stacked" data-opens-next-page>
 ${noApprovalByEnter}
 <textarea name="pasted" hidden>${pastedText}</textarea>
+${replaces && html`<input type="hidden" name="replacedVersion" value="${contentHash(replaces)}">`}
 ${newIngredients.length > 0 && newIngredientsSection(store, newIngredients)}
 <button>Approve</button>
 </form>
@@ -287,7 +305,15 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
         ...(await fitProblems(approved, store, renderer)),
       ];
       if (problems.length > 0) return context.html(addPage(store, pastedText, problems), 400);
-      store.approveRecipe(approved.recipe, approved.newIngredients, clock());
+      const refusal = store.approveRecipe(
+        approved.recipe,
+        approved.newIngredients,
+        clock(),
+        approved.replaces && textIn(fields, "replacedVersion"),
+      );
+      if (refusal !== undefined) {
+        return context.html(addPage(store, pastedText, [refusal]), 409);
+      }
       return context.redirect(`/recipes/${approved.recipe.id}`, 303);
     })
     .get("/recipes/:id", (context) => {
