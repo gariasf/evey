@@ -1,14 +1,20 @@
 // Reads a recipe document pasted with other text around it, and says what keeps it out of the
 // corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
 import { createHash } from "node:crypto";
-import { breaches, type Ingredient, type RecipeDocument, schemaVersion } from "./recipe.ts";
+import { dietBreaches } from "./diet-rules.ts";
+import {
+  type Breach,
+  breaches,
+  type Ingredient,
+  type RecipeDocument,
+  schemaVersion,
+} from "./recipe.ts";
 import { readShape } from "./recipe-shape.ts";
 import type { Shop, Store } from "./store.ts";
 
 // newIngredients are the ones evey doesn't know, as they join when the owner changes nothing.
-export type PastedRecipe =
-  | { recipe: RecipeDocument; newIngredients: Ingredient[] }
-  | { problems: string[] };
+export type ReadRecipe = { recipe: RecipeDocument; newIngredients: Ingredient[] };
+export type PastedRecipe = ReadRecipe | { problems: string[] };
 
 function documentTextIn(pastedText: string) {
   const start = pastedText.search(/\{\s*"/);
@@ -58,6 +64,20 @@ function newIngredient(key: string, shops: Shop[]): Ingredient {
   return { key, name: key.replaceAll("-", " "), owner };
 }
 
+const breachText = ({ rule, where }: Breach) => `${rule}: ${where}`;
+
+export function dietProblems(
+  { recipe, newIngredients }: ReadRecipe,
+  store: Pick<Store, "excludedFoods" | "ingredient">,
+): string[] {
+  const newByKey = new Map(newIngredients.map((ingredient) => [ingredient.key, ingredient]));
+  return dietBreaches(
+    recipe,
+    store.excludedFoods(),
+    (key) => newByKey.get(key) ?? store.ingredient(key),
+  ).map(breachText);
+}
+
 export function withIngredientKeys(
   recipe: RecipeDocument,
   keysByPastedKey: Map<string, string>,
@@ -72,7 +92,7 @@ export function withIngredientKeys(
 // The same document always gets the same id.
 export function readPastedRecipe(
   pastedText: string,
-  store: Pick<Store, "ingredient" | "recipe" | "shops">,
+  store: Pick<Store, "excludedFoods" | "ingredient" | "recipe" | "shops">,
 ): PastedRecipe {
   let parsed: Partial<RecipeDocument>;
   try {
@@ -88,7 +108,8 @@ export function readPastedRecipe(
   if (shapeProblems.length > 0) return { problems: shapeProblems };
   const newKeys = unknownKeys(recipe, store);
   const problems = [
-    ...breaches(recipe, () => true).map(({ rule, where }) => `${rule}: ${where}`),
+    ...breaches(recipe, () => true).map(breachText),
+    ...dietProblems({ recipe, newIngredients: [] }, store),
     ...malformedKeys(newKeys),
     ...missingEstimates(recipe),
     ...missingSubRecipes(recipe, store),

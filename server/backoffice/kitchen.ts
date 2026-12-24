@@ -1,5 +1,5 @@
 // Kitchen: what is on hand and what is not, and which equipment and utensils are owned, one tap to
-// change each; a form per ingredient, the shops and the defaults.
+// change each; a form per ingredient, the diet rules, the shops and the defaults.
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { html } from "hono/html";
@@ -95,6 +95,7 @@ function kitchenPage(store: Store, now: Date) {
     return html`<li>${tapButton({ tap, pressed: owned, name, detail: owned ? "owned" : "not owned" })}</li>`;
   };
   const ownable = ownableNames(store);
+  const excludedFoods = store.excludedFoods();
   const used = usedIngredients(store);
   const noShop = used.filter(({ owner }) => !owner?.shop);
   const ingredients = used.filter(({ owner }) => owner?.shop);
@@ -104,7 +105,7 @@ function kitchenPage(store: Store, now: Date) {
     (name) =>
       html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" max="${largestDefault}" step="1" required></label>`,
   );
-  // Save comes first in the shops form, because Enter presses a form's first button.
+  // Add and Save come first in their forms, because Enter presses a form's first button.
   return page(
     "kitchen",
     html`<h1>Kitchen</h1>
@@ -120,6 +121,14 @@ ${nameFilter("ingredients")}
 <h2>Equipment and utensils (${ownable.length})</h2>
 <form method="post" action="/kitchen/equipment">
 <ul class="lines">${ownable.map(ownableLine)}</ul>
+</form>
+<h2>Diet rules</h2>
+<p class="quiet">A recipe that names one of these foods can't be added until it is adapted.</p>
+<form method="post" action="/kitchen/diet-rules" class="stacked">
+<button class="shown-last">Add</button>
+<details id="excluded-foods"><summary>Excluded foods (${excludedFoods.length})</summary>
+<ul class="lines">${excludedFoods.map((food) => html`<li><span class="line-text">${food}</span><button name="allow" value="${food}" aria-label="Remove ${food}">Remove</button></li>`)}</ul></details>
+<label>Exclude a food <input type="text" name="exclude" autocapitalize="off"></label>
 </form>
 <h2>Shops</h2>
 <form method="post" action="/shops" class="stacked">
@@ -202,6 +211,12 @@ export function kitchen(store: Store, clock: Clock) {
         );
       }
       store.editIngredient(key, owner, clock());
+      return context.redirect("/kitchen", 303);
+    })
+    .post("/kitchen/diet-rules", async (context) => {
+      const { allow, exclude } = await context.req.parseBody();
+      if (allow === undefined) store.excludeFood(String(exclude ?? ""));
+      else store.allowFood(String(allow));
       return context.redirect("/kitchen", 303);
     })
     .post("/shops", async (context) => {

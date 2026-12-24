@@ -820,6 +820,21 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
     ({ source }) => Object.assign(source.steps[0], { equipment: ["wok"] }),
   ],
   [
+    "an excluded food as an ingredient",
+    "no excluded food: prawn in ingredient line egg",
+    ({ source }) => Object.assign(source.ingredients[0], { ingredientKey: "raw-prawns" }),
+  ],
+  [
+    "an excluded food in a line's note",
+    "no excluded food: crab in ingredient line egg",
+    ({ source }) => Object.assign(source.ingredients[0], { note: "or a dressed Crab" }),
+  ],
+  [
+    "an excluded food named only in a step",
+    "no excluded food: shrimp in step fry",
+    ({ source }) => Object.assign(source.steps[0], { text: "Fry the egg with the shrimps" }),
+  ],
+  [
     "an empty place in a list",
     "source.steps[0].equipment[0]: missing",
     ({ source }) => Object.assign(source.steps[0], { equipment: [null] }),
@@ -1007,6 +1022,78 @@ test("a new ingredient matched to one evey knows makes the recipe use that one, 
   );
   assert.equal(store.ingredient("goose-egg"), undefined);
   assert.equal(store.ingredients().length, ingredientsBefore + 1);
+});
+
+for (const [answer, answers] of [
+  ["named as one", { "goose-egg.name": "prawns" }],
+  ["given the shelf name of one", { "goose-egg.shelfName": "Tiger prawns" }],
+  ["matched to one", { "goose-egg.sameAs": "sea-snack" }],
+] as const) {
+  test(`a new ingredient that turns out to be an excluded food, ${answer}, stops the approval`, async () => {
+    const { store, approve } = await reviewOfTwoNewIngredients();
+    store.putIngredient({ key: "sea-snack", name: "shrimp crackers" });
+    const before = [store.recipes(), store.ingredients()];
+    const response = await approve(answers);
+    assert.equal(response.status, 400);
+    assert.match(await response.text(), /<li>no excluded food: \w+ in ingredient line egg<\/li>/);
+    assert.deepEqual([store.recipes(), store.ingredients()], before);
+  });
+}
+
+test("an adapted recipe joins although its adaptation and the source's notes name the food", async () => {
+  const document = toastDocument();
+  const adaptation = "Egg instead of prawns, to avoid shellfish.";
+  Object.assign(document.additions, { adaptation });
+  Object.assign(document.source, { notes: ["Best with fresh prawns."] });
+  const pasted = JSON.stringify(document);
+  assert.equal((await freshBackoffice().post("/recipes/approve", { pasted })).status, 303);
+});
+
+const excludedOnKitchen = (kitchen: string) =>
+  [...kitchen.matchAll(/name="allow" value="([^"]*)"/g)].map(([, food]) => food);
+
+test("Kitchen lists the starting excluded foods, and one added and one removed stay so after the store opens again", async () => {
+  const path = join(temporaryDirectory, "diet.sqlite");
+  const firstStore = openLiveOrFixtureStore(undefined, path);
+  const { backoffice: app } = createApp(renderer, firstStore, () => fixedNow);
+  const post = (fields: Record<string, string>) =>
+    app.request("/kitchen/diet-rules", {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams(fields),
+    });
+  const starting = excludedOnKitchen(await (await app.request("/kitchen")).text());
+  for (const food of ["shellfish", "surimi", "prawn"]) assert.ok(starting.includes(food), food);
+  await post({ exclude: "  Blue   Cheese " });
+  await post({ exclude: "blue cheese" });
+  await post({ exclude: " " });
+  await post({ allow: "whelk", exclude: "" });
+  firstStore.close();
+  const reopened = openLiveOrFixtureStore(undefined, path);
+  assert.deepEqual(
+    reopened.excludedFoods(),
+    [...starting.filter((food) => food !== "whelk"), "blue cheese"].sort(),
+  );
+  reopened.close();
+});
+
+test("a food excluded on Kitchen stops the next recipe that names it, and leaves the held ones", async () => {
+  const backofficeApp = freshBackoffice();
+  const recipesBefore = backofficeApp.store.recipes();
+  await backofficeApp.post("/kitchen/diet-rules", { exclude: "egg" });
+  const pasted = JSON.stringify(toastDocument());
+  const response = await backofficeApp.post("/recipes/review", { pasted });
+  assert.ok((await response.text()).includes("no excluded food: egg in ingredient line egg"));
+  assert.deepEqual(backofficeApp.store.recipes(), recipesBefore);
+});
+
+test("the prompt names the excluded foods, and says nothing of them once there are none", async () => {
+  const backofficeApp = freshBackoffice();
+  const heading = "FOODS I DON'T EAT";
+  const prompt = promptShown(await backofficeApp.page("/recipes/add"));
+  assert.ok(prompt.includes(`${heading}\n${backofficeApp.store.excludedFoods().join(", ")}.`));
+  for (const food of backofficeApp.store.excludedFoods()) backofficeApp.store.allowFood(food);
+  assert.ok(!promptShown(await backofficeApp.page("/recipes/add")).includes(heading));
 });
 
 test("a new ingredient's key may hold accented letters", async () => {
