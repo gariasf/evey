@@ -24,7 +24,7 @@ import type { Renderer } from "../renderer.ts";
 import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Shop, Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
-import { type NewWords, newWords, type VocabularyEntry } from "../vocabulary.ts";
+import { isVocabularyEntry, type NewWords, newWords, type VocabularyEntry } from "../vocabulary.ts";
 import {
   kindField,
   option,
@@ -224,7 +224,7 @@ function newWordsSection(
 <details id="new-words"><summary>${count} you may not know</summary>
 <p>What you type is shown on the terminal, next to the step. Leave the ones you know empty.</p>
 ${words.map(
-  ({ word, seenAs }) => html`<fieldset><legend>${seenAs}</legend>
+  (word) => html`<fieldset><legend>${word}</legend>
 <label>You give <select name="word.${word}.kind">${Object.entries(glossKinds).map(([kind, label]) => option(kind, label))}</select></label>
 <label>In your words <input type="text" name="word.${word}.gloss" value=""></label></fieldset>`,
 )}
@@ -237,8 +237,9 @@ ${noAmountIngredientKeys.map(
 function vocabularyFrom(
   fields: Record<string, unknown>,
   keysByPastedKey: Map<string, string>,
+  ingredientByKey: (key: string) => Ingredient | undefined,
 ): VocabularyEntry[] {
-  return Object.keys(fields).flatMap((name): VocabularyEntry[] => {
+  const entries = Object.keys(fields).flatMap((name): VocabularyEntry[] => {
     const [, about, wordOrKey] = name.match(/^(word|noAmount)\.(.+)\.gloss$/) ?? [];
     const gloss = textIn(fields, name);
     if (wordOrKey === undefined || gloss === "") return [];
@@ -249,6 +250,9 @@ function vocabularyFrom(
     const isHowTo = textIn(fields, `word.${wordOrKey}.kind`) === "howTo";
     return [isHowTo ? { word: wordOrKey, howTo: gloss } : { word: wordOrKey, localWord: gloss }];
   });
+  return entries.filter((entry) =>
+    isVocabularyEntry(entry, (key) => ingredientByKey(key) !== undefined),
+  );
 }
 
 function withAnswers(
@@ -272,7 +276,11 @@ function withAnswers(
   return {
     recipe: withIngredientKeys(recipe, knownKeys),
     newIngredients: joining,
-    newVocabulary: vocabularyFrom(fields, knownKeys),
+    newVocabulary: vocabularyFrom(
+      fields,
+      knownKeys,
+      ingredientLookup({ newIngredients: joining }, store),
+    ),
     replaces,
   };
 }

@@ -1213,7 +1213,7 @@ for (const [field, answer] of [
 async function reviewOfNewWords() {
   const backofficeApp = freshBackoffice();
   const document = toastDocument();
-  document.source.steps[1].text = "Flambé it, then lift onto a plate with cress";
+  document.source.steps[1].text = "Flambe\u0301 it, then lift onto a plate with cress";
   document.source.ingredients.push({ id: "cress", ingredientKey: "garden-cress" } as never);
   document.source.steps[1].inputs.push("cress");
   const response = await backofficeApp.post("/recipes/review", {
@@ -1244,6 +1244,8 @@ test("what is typed beside new words joins the vocabulary with the recipe, an in
     "word.plate.gloss": "local plate",
     "noAmount.garden-cress.gloss": "a small handful",
     "garden-cress.sameAs": "cabbage",
+    "word. .gloss": "no word",
+    "noAmount.unicorn.gloss": "no such ingredient",
   });
   assert.equal(response.status, 303);
   assert.deepEqual(
@@ -1264,7 +1266,9 @@ test("a how-to typed in review that makes its step too long for the terminal is 
     "word.flambé.kind": "howTo",
   });
   assert.equal(response.status, 400);
-  assert.ok((await response.text()).includes("split it in two: step serve"));
+  assert.ok(
+    (await response.text()).includes("shorten what you typed or split it in two: step serve"),
+  );
   assert.deepEqual(store.recipes(), recipesBefore);
   assert.deepEqual(store.vocabulary(), vocabularyBefore);
 });

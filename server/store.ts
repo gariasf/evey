@@ -21,6 +21,7 @@ import {
   type RecipeDocument,
   type Rule,
 } from "./recipe.ts";
+import type { ReadRecipe } from "./recipe-import.ts";
 import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
@@ -112,11 +113,6 @@ export type Tap = { kind: keyof typeof putsOnHandByTapKind; ingredientKey: strin
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
-type ApprovedRecipe = {
-  recipe: RecipeDocument;
-  newIngredients: Ingredient[];
-  newVocabulary: VocabularyEntry[];
-};
 export type Opened =
   | { screen: "session start"; recipeId: string }
   | { screen: "session ended" }
@@ -547,7 +543,7 @@ export function openStore(path: string) {
     // says why not. replacedVersion is the contentHash of the held recipe the review showed as
     // replaced; without it, a recipe the store holds already is left as it is.
     approveRecipe(
-      { recipe: document, newIngredients, newVocabulary }: ApprovedRecipe,
+      { recipe: document, newIngredients, newVocabulary }: Omit<ReadRecipe, "replaces">,
       at: Date,
       replacedVersion?: string,
     ): string | undefined {

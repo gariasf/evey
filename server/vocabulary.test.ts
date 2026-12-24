@@ -173,21 +173,33 @@ function recipeSaying(id: string, texts: string[], noAmountKeys: string[] = []) 
 const wordsNewTo = (heldTexts: string[], texts: string[], vocabulary: HeldEntry[] = []) =>
   newWords(recipeSaying("new", texts), [recipeSaying("held", heldTexts)], vocabulary).words;
 
-test("a word new to the corpus is listed once, whatever its forms, under the one that glosses them all", () => {
-  for (const [texts, word, seenAs] of [
-    [["Deglaze, deglazing"], "deglaze", "deglaze"],
-    [["Deglazing", "deglazed"], "deglaze", "deglazing"],
-    [["Simmering", "simmers"], "simmer", "simmering"],
-    [["Tossed"], "toss", "tossed"],
-    [["Chopped"], "chop", "chopped"],
-    [["Patties"], "patty", "patties"],
-    [["Sautéing"], "sauté", "sautéing"],
-    [["String"], "string", "string"],
-  ] as const) {
-    assert.deepEqual(wordsNewTo([], [...texts]), [{ word, seenAs }], texts.join());
-    const vocabulary = [heldEntry({ word, howTo: "how-to" })];
-    for (const text of texts) assert.equal(glosses(vocabulary, [text], []).length, 1, text);
+test("a word new to the corpus is listed once, as first seen, and an entry for it glosses its other forms", () => {
+  for (const texts of [
+    ["Deglaze", "deglazing"],
+    ["Sprinkling", "sprinkle", "sprinkled"],
+    ["Scored", "score"],
+    ["Fried", "fry", "fries"],
+    ["Basted", "baste"],
+    ["Simmering", "simmers"],
+    ["Tossed", "toss"],
+    ["Chopped", "chop"],
+    ["Patties", "patty"],
+    ["Sautéing", "sauté"],
+    ["String"],
+    ["Pan's", "pans", "10min"],
+  ]) {
+    const [firstSeen] = texts[0].toLowerCase().split("'");
+    assert.deepEqual(wordsNewTo([], texts), [firstSeen], texts.join());
+    const vocabulary = [heldEntry({ word: firstSeen, howTo: "how-to" })];
+    for (const text of texts.filter((other) => other !== "10min")) {
+      assert.equal(glosses(vocabulary, [text], []).length, 1, text);
+    }
   }
+});
+
+test("a word that only looks like a form of another is its own", () => {
+  assert.deepEqual(wordsNewTo(["until you see the base"], ["Seed"]), ["seed"]);
+  assert.deepEqual(glosses([heldEntry({ word: "seed", howTo: "how-to" })], ["see"], []), []);
 });
 
 test("a word is not listed when a held recipe has it in another form or the vocabulary holds it", () => {

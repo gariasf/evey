@@ -86,7 +86,7 @@ export function ingredientLookup(
 }
 
 export function dietProblems(
-  read: ReadRecipe,
+  read: Pick<ReadRecipe, "recipe" | "newIngredients">,
   store: Pick<Store, "excludedFoods" | "ingredient">,
 ): string[] {
   const ingredientByKey = ingredientLookup(read, store);
@@ -107,7 +107,8 @@ export async function fitProblems(
     ],
   };
   const stepIds = await unfitSteps(read.recipe, lookups, renderer);
-  return stepIds.map((id) => `too long for the terminal, split it in two: step ${id}`);
+  const cure = read.newVocabulary.length > 0 ? "shorten what you typed or split it" : "split it";
+  return stepIds.map((id) => `too long for the terminal, ${cure} in two: step ${id}`);
 }
 
 export function withIngredientKeys(
@@ -129,7 +130,10 @@ export function readPastedRecipe(
 ): PastedRecipe {
   let parsed: Partial<RecipeDocument>;
   try {
-    parsed = JSON.parse(documentTextIn(pastedText), (_name, value) => value ?? undefined);
+    parsed = JSON.parse(
+      documentTextIn(pastedText.normalize("NFC")),
+      (_name, value) => value ?? undefined,
+    );
   } catch (error) {
     return { problems: [`no JSON document that can be read: ${(error as Error).message}`] };
   }
@@ -143,7 +147,7 @@ export function readPastedRecipe(
   const newKeys = unknownKeys(recipe, store);
   const problems = [
     ...breaches(recipe, () => true).map(breachText),
-    ...dietProblems({ recipe, newIngredients: [], newVocabulary: [] }, store),
+    ...dietProblems({ recipe, newIngredients: [] }, store),
     ...malformedKeys(newKeys),
     ...missingEstimates(recipe),
     ...missingSubRecipes(recipe, store),
