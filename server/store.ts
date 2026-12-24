@@ -92,6 +92,7 @@ export const inputKinds = [
   "ingredient edited",
   "marked owned",
   "marked not owned",
+  "recipe imported",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -296,6 +297,12 @@ export function openStore(path: string) {
     return row && JSON.parse(row.ingredient as string);
   }
 
+  function importRecipe(document: RecipeDocument): Rule[] {
+    const broken = brokenRules(document, (key) => selectIngredient.get(key) !== undefined);
+    if (broken.length === 0) insertRecipe.run(document.id, JSON.stringify(document));
+    return broken;
+  }
+
   function defaultValue(name: string): number {
     return Number(selectDefault.get(name)?.value);
   }
@@ -486,10 +493,14 @@ export function openStore(path: string) {
           insertInput.run(owned ? "marked owned" : "marked not owned", at.toISOString());
       });
     },
-    importRecipe(document: RecipeDocument): Rule[] {
-      const broken = brokenRules(document, (key) => selectIngredient.get(key) !== undefined);
-      if (broken.length === 0) insertRecipe.run(document.id, JSON.stringify(document));
-      return broken;
+    importRecipe,
+    // Imports a recipe the owner approved in review, and logs it as the owner's input.
+    approveRecipe(document: RecipeDocument, at: Date): Rule[] {
+      return inTransaction(() => {
+        const broken = importRecipe(document);
+        if (broken.length === 0) insertInput.run("recipe imported", at.toISOString());
+        return broken;
+      });
     },
     recipe(id: string): RecipeDocument | undefined {
       const row = selectRecipe.get(id);

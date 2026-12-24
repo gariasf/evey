@@ -1,3 +1,5 @@
+import { readShape } from "./recipe-shape.ts";
+
 export const schemaVersion = 2;
 
 export const equipmentKinds: Record<string, { onBurner: boolean }> = {
@@ -104,61 +106,52 @@ export type Rule =
   | "one root"
   | "each step output used once";
 
-const isText = (value: unknown) => typeof value === "string";
-const isFilledText = (value: unknown) => typeof value === "string" && value.trim() !== "";
-const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText);
+export type Breach = { rule: Rule; where: string };
 
-function hasShape({ id, source, additions }: RecipeDocument) {
-  return (
-    isText(id) &&
-    typeof additions === "object" &&
-    additions !== null &&
-    isText(source?.name?.romaji) &&
-    isText(source.name.english) &&
-    isFilledText(source.reference?.author) &&
-    isFilledText(source.reference.link) &&
-    (source.reference.series === undefined
-      ? source.reference.day === undefined
-      : isFilledText(source.reference.series)) &&
-    ["number", "undefined"].includes(typeof source.reference.day) &&
-    Array.isArray(source.ingredients) &&
-    source.ingredients.every((line) => isText(line?.id) && isText(line.ingredientKey)) &&
-    Array.isArray(source.steps) &&
-    source.steps.every(
-      (step) =>
-        isText(step?.id) &&
-        isText(step.text) &&
-        isTextList(step.inputs) &&
-        (step.equipment === undefined || isTextList(step.equipment)),
-    ) &&
-    isTextList(source.displayOrder)
-  );
-}
-
-export function brokenRules(
+// Names each step, line or field that breaks a rule. A document of the wrong shape is checked no
+// further.
+export function breaches(
   document: RecipeDocument,
   isKnownIngredient: (key: string) => boolean,
-): Rule[] {
-  if (document?.schemaVersion !== schemaVersion) return ["known schema version"];
-  if (!hasShape(document)) return ["document shape"];
+): Breach[] {
+  if (document?.schemaVersion !== schemaVersion) {
+    return [{ rule: "known schema version", where: `should be ${schemaVersion}` }];
+  }
+  const { problems } = readShape(document);
+  if (problems.length > 0) return problems.map((where) => ({ rule: "document shape", where }));
   const { ingredients, steps, displayOrder } = document.source;
-  const broken = new Set<Rule>();
+  const found: Breach[] = [];
+  const report = (rule: Rule, where: string[]) => {
+    for (const place of new Set(where)) found.push({ rule, where: place });
+  };
   const ids = [...ingredients, ...steps].map((item) => item.id);
-  if (new Set(ids).size !== ids.length) broken.add("unique ids");
-  if (!ingredients.every((line) => isKnownIngredient(line.ingredientKey))) {
-    broken.add("known ingredient keys");
-  }
-  const namedKinds = steps.flatMap((step) => step.equipment ?? []);
-  if (!namedKinds.every((kind) => Object.hasOwn(equipmentKinds, kind))) {
-    broken.add("known equipment kinds");
-  }
+  report(
+    "unique ids",
+    ids.filter((id, index) => ids.indexOf(id) !== index),
+  );
+  report(
+    "known ingredient keys",
+    ingredients.map((line) => line.ingredientKey).filter((key) => !isKnownIngredient(key)),
+  );
+  report(
+    "known equipment kinds",
+    steps
+      .flatMap((step) => step.equipment ?? [])
+      .filter((kind) => !Object.hasOwn(equipmentKinds, kind)),
+  );
   const stepIds = steps.map((step) => step.id);
-  if (JSON.stringify([...displayOrder].sort()) !== JSON.stringify(stepIds.sort())) {
-    broken.add("display order lists each step once");
-  }
-  if (steps.some((step) => step.inputs.length === 0 && !step.equipment?.length)) {
-    broken.add("a step with no inputs names equipment");
-  }
+  report("display order lists each step once", [
+    ...stepIds.filter((id) => !displayOrder.includes(id)),
+    ...displayOrder.filter(
+      (id, index) => !stepIds.includes(id) || displayOrder.indexOf(id) !== index,
+    ),
+  ]);
+  report(
+    "a step with no inputs names equipment",
+    steps
+      .filter((step) => step.inputs.length === 0 && !step.equipment?.length)
+      .map((step) => step.id),
+  );
 
   const stepsById = new Map(steps.map((step) => [step.id, step]));
   const displayPosition = new Map(displayOrder.map((id, index) => [id, index]));
@@ -166,21 +159,32 @@ export function brokenRules(
   for (const step of steps) {
     for (const input of step.inputs) {
       const useCount = useCounts.get(input);
-      if (useCount === undefined) broken.add("known inputs");
+      if (useCount === undefined) report("known inputs", [`${input} in ${step.id}`]);
       else useCounts.set(input, useCount + 1);
       if ((displayPosition.get(input) ?? -1) >= (displayPosition.get(step.id) ?? Infinity)) {
-        broken.add(
+        report(
           feedsInto(step.id, input, stepsById) ? "no cycles" : "no reference to a later step",
+          [`${input} in ${step.id}`],
         );
       }
     }
   }
-  if (!ingredients.every((line) => useCounts.get(line.id) === 1)) {
-    broken.add("each ingredient line used once");
-  }
-  if (steps.filter((step) => useCounts.get(step.id) === 0).length !== 1) broken.add("one root");
-  if (steps.some((step) => (useCounts.get(step.id) ?? 0) > 1)) {
-    broken.add("each step output used once");
-  }
-  return [...broken];
+  report(
+    "each ingredient line used once",
+    ingredients.map((line) => line.id).filter((id) => useCounts.get(id) !== 1),
+  );
+  const rootIds = stepIds.filter((id) => useCounts.get(id) === 0);
+  if (rootIds.length !== 1) report("one root", [rootIds.join(", ") || "none"]);
+  report(
+    "each step output used once",
+    stepIds.filter((id) => (useCounts.get(id) ?? 0) > 1),
+  );
+  return found;
+}
+
+export function brokenRules(
+  document: RecipeDocument,
+  isKnownIngredient: (key: string) => boolean,
+): Rule[] {
+  return [...new Set(breaches(document, isKnownIngredient).map(({ rule }) => rule))];
 }
