@@ -1379,7 +1379,7 @@ test("the last Next takes out the fresh ingredients its recipe used and leaves i
   );
 });
 
-test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed with a step done takes out the fresh ingredients its recipe used, leaves its staples, and does not count as cooked", async () => {
+test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed on its last step takes out the fresh ingredients its recipe used, leaves its staples, and does not count as cooked", async () => {
   let now = fixedNow;
   const ways: [string, (terminal: ReturnType<typeof freshTerminal>) => unknown][] = [
     [
@@ -1399,7 +1399,7 @@ test("a session that ages out after 12 h, is ended from the phone, or has its re
     now = fixedNow;
     const terminal = freshTerminal(() => now);
     putPantryKeysOnHand(terminal);
-    await openStep(terminal, porkBowlId, 2);
+    await openStep(terminal, porkBowlId, 4);
     assert.deepEqual(onHandOn(terminal), pantryKeys, way);
     await endSession(terminal);
     assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"], way);
@@ -1419,7 +1419,7 @@ async function cookedOnWeek(terminal: ReturnType<typeof freshTerminal>, recipeNa
 test("each last Next adds one to how often Week's picker says that recipe was cooked, and to no other's", async () => {
   const terminal = freshTerminal();
   const labels: (string | undefined)[] = [];
-  for (let session = 0; session < 4; session++) {
+  for (let sessionsCooked = 0; sessionsCooked < 4; sessionsCooked++) {
     labels.push(await cookedOnWeek(terminal, "Plain rice"));
     const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
     assert.equal(await cookedOnWeek(terminal, "Plain rice"), labels.at(-1), "on the last step");
@@ -1464,8 +1464,8 @@ test("a corrected recipe keeps how often it was cooked; deleted and imported aga
 });
 
 test("a store from before cooked sessions were kept opens, and a long Move reopens the session that had just ended in it", async () => {
-  const { store: seeded, storePath } = freshTerminal();
-  seeded.saveOpened({ screen: "session ended" });
+  const { store: olderStore, storePath } = freshTerminal();
+  olderStore.saveOpened({ screen: "session ended" });
   execFileSync("sqlite3", [
     storePath,
     `DROP TABLE cooked_sessions;

@@ -27,7 +27,9 @@ const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
 
 function cookedLabel(timesCooked: number) {
   if (timesCooked === 0) return "";
-  return `cooked ${["once", "twice"][timesCooked - 1] ?? `${timesCooked} times`}`;
+  if (timesCooked === 1) return "cooked once";
+  if (timesCooked === 2) return "cooked twice";
+  return `cooked ${timesCooked} times`;
 }
 
 function weekPage(
