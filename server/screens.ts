@@ -30,6 +30,10 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 
 export const mostPlannedOnHome = 4;
 
+// The prompt for an import has a dish with no name of its own repeat its English name.
+export const hasOwnName = ({ romaji, english }: RecipeDocument["source"]["name"]) =>
+  romaji !== english;
+
 function multiplierBadge(multiplier: number) {
   return multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
 }
@@ -41,7 +45,7 @@ export async function home(
 ): Promise<string> {
   const plannedRows = laterPlanned.map(
     ({ recipe, multiplier }) =>
-      html`<li data-stop><b>${recipe.source.name.romaji}</b>${multiplierBadge(multiplier)} · ${recipe.source.name.english}</li>`,
+      html`<li data-stop><b>${recipe.source.name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(recipe.source.name) && ` · ${recipe.source.name.english}`}</li>`,
   );
   return String(
     await html`<!doctype html>
@@ -57,6 +61,7 @@ h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; 
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
 .english { font-size: 24px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plan ul { margin-top: 3px; }
+.plan div:not(:has(.english)) + ul { margin-top: 20px; }
 ul { list-style: none; font-size: 24px; line-height: 1.4; }
 li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .foot { min-height: 48px; margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
@@ -70,7 +75,7 @@ ${
     ? html`<div class="label">Planned</div>
 <div data-stop>
 <h1>${firstPlanned.recipe.source.name.romaji}${multiplierBadge(firstPlanned.multiplier)}</h1>
-<div class="english">${firstPlanned.recipe.source.name.english}</div>
+${hasOwnName(firstPlanned.recipe.source.name) && html`<div class="english">${firstPlanned.recipe.source.name.english}</div>`}
 </div>
 ${plannedRows.length > 0 && html`<ul>${plannedRows}${plannedHiddenCount > 0 && html`<li>+${plannedHiddenCount} more</li>`}</ul>`}`
     : html`<h1>Plan on the phone</h1>`
@@ -303,14 +308,14 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </head>
 <body>
 <div class="start grid-start">
-<div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)} · ${name.english}</span><span class="credit">${credit}</span></div>
+<div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}</span><span class="credit">${credit}</span></div>
 <div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier })}</div>
 ${foot}
 </div>
 <div class="start list-start">
 <div class="dish">
 <h1>${name.romaji}${multiplierBadge(multiplier)}</h1>
-<div class="english">${name.english}</div>
+${hasOwnName(name) && html`<div class="english">${name.english}</div>`}
 <div class="credit">${credit}</div>
 </div>
 <div class="ingredients"><ul>${listItems}</ul></div>
