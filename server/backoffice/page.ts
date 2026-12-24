@@ -260,7 +260,7 @@ function redrawFrom(drawnText) {
   for (const { id } of document.querySelectorAll("main details[open]")) {
     main.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
   }
-  const before = places();
+  const before = topsOfBlocksAndLines();
   document.querySelector("main").replaceWith(main);
   queuedTaps().forEach(showTap);
   applyFilter();
@@ -268,8 +268,7 @@ function redrawFrom(drawnText) {
   glideFrom(before);
   return true;
 }
-// Where every block of the page and every line in it stands, to glide each from there after a redraw.
-function places() {
+function topsOfBlocksAndLines() {
   const blocks = [...document.querySelectorAll("main h2, main .lines, main details, main .folds")]
     .filter((block) => !block.parentElement.closest("details, .folds"))
     .map((block) => ({ element: block, top: block.getBoundingClientRect().top }));
@@ -285,30 +284,35 @@ function places() {
 const pressedIn = (line) => line.querySelector('[name="tap"]')?.value;
 function glideFrom(before) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const after = places();
+  const after = topsOfBlocksAndLines();
+  const easing = getComputedStyle(document.documentElement).getPropertyValue("--glide");
   const glide = (element, distance, raised = {}) => {
     if (Math.abs(distance) < 1) return;
     element.animate([{ ...raised, transform: "translateY(" + distance + "px)" }, { ...raised, transform: "none" }], {
       duration: 280,
-      easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      easing,
     });
   };
   const movedBy = new Map();
   if (before.blocks.length === after.blocks.length) {
     after.blocks.forEach(({ element, top }, index) => {
-      movedBy.set(element, before.blocks[index].top - top);
-      glide(element, before.blocks[index].top - top);
+      const distance = before.blocks[index].top - top;
+      movedBy.set(element, distance);
+      glide(element, distance);
     });
   }
   for (const [key, { element, block, top }] of after.lines) {
-    const held = before.lines.get(key);
-    if (held) glide(element, held.top - top - (movedBy.get(block) ?? 0), held.pressed === pressedIn(element) ? {} : { zIndex: 1 });
+    const earlier = before.lines.get(key);
+    if (earlier) glide(element, earlier.top - top - (movedBy.get(block) ?? 0), earlier.pressed === pressedIn(element) ? {} : { zIndex: 1 });
   }
 }
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[href^='/']");
-  if (!link) return;
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
+  const staysOnPage = link.hash && link.pathname + link.search === location.pathname + location.search;
+  if (staysOnPage) return;
   leaving = true;
+  setTimeout(() => { leaving = false; }, answerWaitMs);
   if (link.closest("nav, .chips")) return;
   sessionStorage.setItem("direction", link.closest(".back") ? "back" : "deeper");
 }, true);
@@ -321,7 +325,11 @@ const onShoppingList = location.pathname === "/shopping";
 const queuedTaps = () => JSON.parse(localStorage.getItem(tapQueueKey) ?? "[]");
 const queueTaps = (taps) => localStorage.setItem(tapQueueKey, JSON.stringify(taps));
 const unreachableMark = "data-unreachable";
-function showPressed(button, pressed) {
+const oppositeKinds = { tick: "untick", untick: "tick", "put-on": "take-out", "take-out": "put-on", owned: "not-owned", "not-owned": "owned" };
+function flipTapButton(button) {
+  const [kind, ...names] = button.value.split(" ");
+  button.value = [oppositeKinds[kind], ...names].join(" ");
+  const pressed = button.getAttribute("aria-pressed") !== "true";
   button.setAttribute("aria-pressed", pressed);
   button.querySelector(".mark").textContent = pressed ? "✓" : "";
 }
@@ -330,10 +338,7 @@ function showTap(tap) {
   const button = [...document.querySelectorAll('[name="tap"]')].find(
     ({ value }) => value === kind + " " + ingredientKey,
   );
-  if (!button) return;
-  const ticked = kind === "tick";
-  button.value = (ticked ? "untick " : "tick ") + ingredientKey;
-  showPressed(button, ticked);
+  if (button) flipTapButton(button);
 }
 async function pageText(path) {
   const response = await fetch(path, { signal: AbortSignal.timeout(answerWaitMs) });
@@ -376,9 +381,24 @@ async function syncTaps() {
   }
   syncing = false;
 }
-let lastPost = 0;
-// Leaving cuts off a post's answer, and a reload then would cancel the leaving.
+// Leaving cuts off what is being fetched, and a reload then would cancel the leaving.
 let leaving = false;
+let unansweredPosts = 0;
+let refusalText;
+let redrawsAsked = 0;
+async function redrawOnceAnswered() {
+  if (unansweredPosts > 0) return;
+  const redraw = ++redrawsAsked;
+  const refusal = refusalText;
+  refusalText = undefined;
+  try {
+    // A saved post redraws the page it was made on, never the page its redirect names.
+    const drawnText = refusal ?? (await pageText(location.href));
+    if (unansweredPosts > 0 || redraw !== redrawsAsked) return;
+    if (redrawFrom(drawnText)) return;
+  } catch {}
+  if (!leaving) location.reload();
+}
 document.addEventListener("submit", async (event) => {
   const form = event.target;
   if (form.matches("[data-opens-next-page]")) return;
@@ -390,25 +410,18 @@ document.addEventListener("submit", async (event) => {
     syncTaps();
     return;
   }
-  const tick = event.submitter?.closest(".tick");
-  if (tick) showPressed(tick, tick.getAttribute("aria-pressed") !== "true");
-  const post = ++lastPost;
-  let redrawn = false;
+  const path = event.submitter?.getAttribute("formaction") ?? form.action;
+  const body = new URLSearchParams(new FormData(form, event.submitter));
+  if (event.submitter?.matches(".tick")) flipTapButton(event.submitter);
+  unansweredPosts++;
   try {
-    const response = await fetch(event.submitter?.getAttribute("formaction") ?? form.action, {
-      method: "POST",
-      body: new URLSearchParams(new FormData(form, event.submitter)),
-      redirect: "manual",
-      keepalive: true,
-    });
-    // A saved post redraws the page it was made on, never the page its redirect names.
-    const drawn = response.type === "opaqueredirect" ? await fetch(location.href) : response;
-    const drawnText = await drawn.text();
-    // An earlier press's page lacks the later ones.
-    if (post !== lastPost) return;
-    redrawn = redrawFrom(drawnText);
+    // keepalive refuses a body over 64 KB, which a pasted recipe can be.
+    const keepalive = !form.matches(".stacked");
+    const response = await fetch(path, { method: "POST", body, redirect: "manual", keepalive });
+    if (response.type !== "opaqueredirect") refusalText = await response.text();
   } catch {}
-  if (!redrawn && !leaving) location.reload();
+  unansweredPosts--;
+  redrawOnceAnswered();
 });
 // navigator.clipboard is missing on http://, where the backoffice is.
 document.addEventListener("click", (event) => {
@@ -425,7 +438,7 @@ addEventListener("pageshow", (event) => {
   const [navigation] = performance.getEntriesByType("navigation");
   if (!event.persisted && navigation?.type !== "back_forward") return;
   if (onShoppingList) syncTaps();
-  else pageText(location.href).then(redrawFrom, () => location.reload());
+  else redrawOnceAnswered();
 });
 if (onShoppingList) {
   addEventListener("online", syncTaps);

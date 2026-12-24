@@ -1,9 +1,10 @@
 // The backoffice's service worker: keeps the shopping list as the server last answered it, and
 // serves that copy, marked data-unreachable, when no answer comes or the answer is an error. Any other
-// page that gets no answer leads to the list, since evey on the home screen has no address bar.
+// page that gets no answer leads to the list.
 const cacheName = "evey-shopping-list";
 const listPath = "/shopping";
 const serverWaitMs = 3000;
+const pageWaitMs = 6000;
 
 async function freshList() {
   const response = await fetch(listPath, { signal: AbortSignal.timeout(serverWaitMs) });
@@ -27,8 +28,9 @@ async function freshOrKeptList() {
 }
 
 async function pageOrList(request) {
+  const noAnswer = new Promise((_resolve, reject) => setTimeout(reject, pageWaitMs));
   try {
-    return await fetch(request, { signal: AbortSignal.timeout(serverWaitMs) });
+    return await Promise.race([fetch(request), noAnswer]);
   } catch {
     return Response.redirect(listPath);
   }
