@@ -14,6 +14,10 @@ export const equipmentKinds: Record<string, { onBurner: boolean }> = {
   "air-fryer": { onBurner: false },
 };
 
+// Changes whenever anything in the document does.
+export const contentHash = (document: object) =>
+  createHash("sha256").update(JSON.stringify(document)).digest("hex").slice(0, 12);
+
 export type IngredientLine = {
   id: string;
   ingredientKey: string;
@@ -65,10 +69,6 @@ export type RecipeDocument = {
     adaptation?: string;
   };
 };
-
-// Changes whenever anything in the document does.
-export const contentHash = (document: object) =>
-  createHash("sha256").update(JSON.stringify(document)).digest("hex").slice(0, 12);
 
 export type Ingredient = {
   key: string;

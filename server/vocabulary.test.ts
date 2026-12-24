@@ -208,6 +208,11 @@ test("a word is not listed when a held recipe has it in another form or the voca
   assert.deepEqual(wordsNewTo([], ["Deep fried, tossed, in at 5 cm"], vocabulary), []);
 });
 
+test("ordinary words and contractions are not listed, and cooking words beside them are", () => {
+  const texts = ["If you've time, sear both sides and don't stop", "Then deglaze using the wine"];
+  assert.deepEqual(wordsNewTo([], texts), ["sear", "deglaze", "wine"]);
+});
+
 test("an ingredient with no amount is listed until the vocabulary, or the version being corrected, has it", () => {
   const recipe = recipeSaying("new", [], ["salt", "pepper", "oil"]);
   const held = [recipeSaying("new", [], ["pepper"]), recipeSaying("other", [], ["oil"])];
