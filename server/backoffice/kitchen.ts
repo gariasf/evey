@@ -116,14 +116,15 @@ function kitchenPage(store: Store, now: Date) {
   return page(
     "kitchen",
     html`<h1>Kitchen</h1>
+<div class="columns kitchen"><div class="food">
 ${nameFilter("ingredients")}
 <form method="post" action="/kitchen/taps">
-<h2>On hand <span class="count">${onHand.length}</span></h2>
-<ul class="lines">${onHand.map((ingredient) => ingredientLine(ingredient, true))}</ul>
-<h2>Not on hand <span class="count">${notOnHand.length}</span></h2>
-<ul class="lines">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul>
-</form>
-<h2>Set up</h2>
+<section><h2>On hand <span class="count">${onHand.length}</span></h2>
+<ul class="lines">${onHand.map((ingredient) => ingredientLine(ingredient, true))}</ul></section>
+<section><h2>Not on hand <span class="count">${notOnHand.length}</span></h2>
+<ul class="lines">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul></section>
+</form></div>
+<div class="set-up"><h2>Set up</h2>
 <div class="folds">
 <details id="equipment"><summary>Equipment and utensils <span class="count">${ownable.length}</span></summary>
 <form method="post" action="/kitchen/equipment"><ul class="lines">${ownable.map(ownableLine)}</ul></form></details>
@@ -147,7 +148,7 @@ ${store.shops().map(shopFields)}
 ${defaultFields}
 <button>Save</button>
 </form></details>
-</div>`,
+</div></div></div>`,
   );
 }
 

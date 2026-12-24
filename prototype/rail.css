@@ -1,0 +1,12 @@
+/* A: an icon rail at the left; two columns, the page scrolls as one, the shorter column stays. */
+@media (min-width: 60rem) {
+  body { padding-left: 88px; }
+  nav { top: 0; right: auto; width: 88px; max-width: none; margin: 0; flex-direction: column; justify-content: flex-start; gap: 0.35rem; padding: 1.1rem 8px; border-top: 0; border-right: 1px solid var(--sheet-edge); }
+  nav a { flex: none; min-height: 62px; border-radius: var(--corner); font-size: 12px; }
+  nav a:hover { background: var(--press); }
+  nav a[aria-current] { background: var(--ink); color: #fff; }
+  main { max-width: 76rem; margin: 0 auto; padding: 0 32px 3rem; }
+  .columns { grid-template-columns: 1fr 1fr; gap: 2rem; }
+  .columns.recipe { grid-template-columns: 5fr 7fr; margin-top: 1.5rem; }
+  .plan, .set-up, .ingredients { position: sticky; top: 1.4rem; }
+}

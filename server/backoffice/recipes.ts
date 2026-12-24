@@ -159,14 +159,16 @@ function recipeText(
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}
 ${plan?.control}
+<div class="columns recipe"><section class="ingredients">
 <h2>Ingredients ${plan?.multiplier && html`<span class="count">for ×${plan.multiplier}</span>`}</h2>
 <ul class="read">${ingredientLines}</ul>
+</section><section class="steps">
 <h2>Steps</h2>
 <ol class="read">${stepsInDisplayOrder(source).map(stepLine)}</ol>
 ${notes.length > 0 && html`<h2>Notes from the source</h2><ul class="read">${notes.map((note) => html`<li>${note}</li>`)}</ul>`}
 <section class="ours"><h2>Added by evey, not the source</h2>
 <ul class="read">${ourAdditions(recipe)}</ul>
-<p class="quiet">Above, what is in italics is evey's too.</p></section>`;
+<p class="quiet">Above, what is in italics is evey's too.</p></section></section></div>`;
 }
 
 function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackLink) {

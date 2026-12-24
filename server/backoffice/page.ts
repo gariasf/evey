@@ -32,6 +32,7 @@ export function page(section: Section, body: unknown) {
 <link rel="apple-touch-icon" href="/icon.png">
 <title>evey · ${sectionTitles[section]}</title>
 <style>
+/*PROTOTYPE*/
 /* A sheet is a white box on the paper ground: a list, a group of folds, a set of fields. */
 :root { --tap-target: 44px; --bar-height: 54px; --press: hsl(40 22% 88%); --glide: cubic-bezier(0.2, 0.8, 0.2, 1); --corner: 6px; --ink: hsl(35 12% 10%); --quiet: hsl(35 8% 34%); --ground: hsl(42 26% 93%); --rule: hsl(38 16% 85%); --sheet-edge: hsl(38 12% 72%); --field-edge: hsl(35 7% 46%); --have: hsl(162 78% 25%); --danger: hsl(5 65% 39%); }
 * { box-sizing: border-box; }
