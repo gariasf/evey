@@ -260,7 +260,7 @@ function showGridWhereItFits() {
   );
 }
 
-// Empty when the source is no series.
+// Empty when the source has no series.
 export function placeInSeries({ series, day }: RecipeDocument["source"]["reference"]) {
   return [series, day !== undefined && `day ${day}`].filter(Boolean).join(", ");
 }

@@ -105,6 +105,7 @@ export type Rule =
   | "each step output used once";
 
 const isText = (value: unknown) => typeof value === "string";
+const isFilledText = (value: unknown) => typeof value === "string" && value.trim() !== "";
 const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText);
 
 function hasShape({ id, source, additions }: RecipeDocument) {
@@ -114,9 +115,11 @@ function hasShape({ id, source, additions }: RecipeDocument) {
     additions !== null &&
     isText(source?.name?.romaji) &&
     isText(source.name.english) &&
-    isText(source.reference?.author) &&
-    isText(source.reference.link) &&
-    ["string", "undefined"].includes(typeof source.reference.series) &&
+    isFilledText(source.reference?.author) &&
+    isFilledText(source.reference.link) &&
+    (source.reference.series === undefined
+      ? source.reference.day === undefined
+      : isFilledText(source.reference.series)) &&
     ["number", "undefined"].includes(typeof source.reference.day) &&
     Array.isArray(source.ingredients) &&
     source.ingredients.every((line) => isText(line?.id) && isText(line.ingredientKey)) &&
