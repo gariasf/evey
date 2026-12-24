@@ -1412,7 +1412,7 @@ test("the terminal is answered while a pasted recipe is still being measured", a
     answered.push("review");
   };
   const review = reviewed();
-  await renderer.render("<p>Drawn once the first step is measured</p>");
+  await renderer.render("<p>Another frame</p>");
   await post();
   answered.push("terminal");
   await review;
