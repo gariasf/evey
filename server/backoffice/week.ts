@@ -17,6 +17,7 @@ import {
   filterableNames,
   nameFilter,
   page,
+  recipeDetail,
   refused,
   stepper,
   weekPickerPath,
@@ -35,13 +36,13 @@ function weekPage(
   const backupDay = lastBackup?.toISOString().slice(0, 10);
   const backupStale =
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
+  const cookedRecipe = store.recipe(store.session(now)?.recipeId ?? "");
   const recipePath = (recipeId: string) =>
     `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
   const planLines = plan.map(
     ({ recipe, multiplier }) =>
       html`<li class="planned"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
-<form method="post" action="/plan/remove"><input type="hidden" name="recipe" value="${recipe.id}"><button>Remove</button></form>
-<div class="below-line">${stepper(recipe.id, multiplier)}</div></li>`,
+${stepper(recipe.id, multiplier)}</li>`,
   );
   const needsLine = (recipe: RecipeDocument) => {
     const needs = needsLabel(store, recipe);
@@ -51,22 +52,22 @@ function weekPage(
     .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
     .map(
       (recipe) =>
-        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span><span class="quiet">${recipe.additions.batchRating}</span>${needsLine(recipe)}</a>
-${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0)}</li>`,
+        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${needsLine(recipe)}</a>
+${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`,
     );
   const chips = [...chipMinutes, undefined].map(
     (minutes) =>
-      html`<a class="control" href="${weekPickerPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes ?? "Any"}</a>`,
+      html`<a class="control" href="${weekPickerPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes === undefined ? "Any" : `${minutes} min`}</a>`,
   );
   return page(
     "week",
     html`<h1>Week</h1>
 ${store.batteryLow() && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
 ${backupDay === undefined ? html`<p role="alert"><b>No backup yet.</b></p>` : backupStale && html`<p role="alert"><b>Backup stale:</b> last pushed ${backupDay}.</p>`}
-${store.session(now) !== undefined && html`<form method="post" action="/session/end" class="cooking"><span>Cooking now.</span><button>End session</button></form>`}
-<h2>Plan${plan.length > 0 ? ` (${plan.length})` : ""}</h2>
+${cookedRecipe && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cookedRecipe.source.name.english}</b></span><button>End session</button></form>`}
+<h2>Plan ${plan.length > 0 && html`<span class="count">${plan.length} ${plan.length === 1 ? "dish" : "dishes"}</span>`}</h2>
 ${plan.length > 0 ? html`<ol class="lines">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
-<h2 id="pick">Pick recipes</h2>
+<h2 id="pick">Pick recipes <span class="count">ready within</span></h2>
 <p class="chips">${chips}</p>
 ${nameFilter("recipes")}
 <ul class="lines">${pickerLines}</ul>

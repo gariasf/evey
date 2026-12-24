@@ -24,7 +24,7 @@ import {
   shopField,
   textIn,
 } from "./ingredient-fields.ts";
-import { nameFilter, page, refused, tapButton } from "./page.ts";
+import { nameFilter, ownShelfName, page, refused, tapButton } from "./page.ts";
 
 const defaultLabels: Record<DefaultName, string> = {
   "plan age days": "Days a recipe stays in the plan",
@@ -71,28 +71,35 @@ function kitchenPage(store: Store, now: Date) {
     const { key, name, owner } = ingredient;
     const lastDay = onHand ? store.lastDayOnHand(key) : undefined;
     const detail = [
-      owner?.staple ? "staple" : "fresh",
-      lastDay && `until ${comingDay(lastDay, today)}`,
       flaggedOutKeys.includes(key) && "on the shopping list",
       shopNames.get(owner?.shop ?? ""),
-      owner?.shelfName,
+      ownShelfName(ingredient),
     ]
       .filter(Boolean)
       .join(" · ");
     const tap = `${onHand ? "take-out" : "put-on"} ${key}`;
-    return editableLine(ingredient, tapButton({ tap, pressed: onHand, name, detail }));
-  };
-  const noShopLine = (ingredient: Ingredient) => {
-    const detail = ["always on hand", ingredient.owner?.shelfName].filter(Boolean).join(" · ");
     return editableLine(
       ingredient,
-      html`<span class="line-text"><span class="name">${ingredient.name}</span> <span class="quiet">${detail}</span></span>`,
+      tapButton({
+        tap,
+        pressed: onHand,
+        name,
+        detail,
+        aside: lastDay && `until ${comingDay(lastDay, today)}`,
+      }),
+    );
+  };
+  const noShopLine = (ingredient: Ingredient) => {
+    const shelfName = ownShelfName(ingredient);
+    return editableLine(
+      ingredient,
+      html`<span class="line-text"><span class="name">${ingredient.name}</span> ${shelfName && html`<span class="quiet">${shelfName}</span>`}</span>`,
     );
   };
   const ownableLine = (name: string) => {
     const owned = store.isOwned(name);
     const tap = `${owned ? "not-owned" : "owned"} ${name}`;
-    return html`<li>${tapButton({ tap, pressed: owned, name, detail: owned ? "owned" : "not owned" })}</li>`;
+    return html`<li>${tapButton({ tap, pressed: owned, name })}</li>`;
   };
   const ownable = ownableNames(store);
   const excludedFoods = store.excludedFoods();
@@ -111,43 +118,43 @@ function kitchenPage(store: Store, now: Date) {
     html`<h1>Kitchen</h1>
 ${nameFilter("ingredients")}
 <form method="post" action="/kitchen/taps">
-<h2>On hand (${onHand.length})</h2>
+<h2>On hand <span class="count">${onHand.length}</span></h2>
 <ul class="lines">${onHand.map((ingredient) => ingredientLine(ingredient, true))}</ul>
-<h2>Not on hand (${notOnHand.length})</h2>
+<h2>Not on hand <span class="count">${notOnHand.length}</span></h2>
 <ul class="lines">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul>
 </form>
-<h2>No shop (${noShop.length})</h2>
-<ul class="lines">${noShop.map(noShopLine)}</ul>
-<h2>Equipment and utensils (${ownable.length})</h2>
-<form method="post" action="/kitchen/equipment">
-<ul class="lines">${ownable.map(ownableLine)}</ul>
-</form>
-<h2>Diet rules</h2>
-<p class="quiet">A recipe that names one of these foods can't be added until it is adapted.</p>
+<h2>Set up</h2>
+<div class="folds">
+<details id="equipment"><summary>Equipment and utensils <span class="count">${ownable.length}</span></summary>
+<form method="post" action="/kitchen/equipment"><ul class="lines">${ownable.map(ownableLine)}</ul></form></details>
+<details id="no-shop"><summary>Always on hand <span class="count">${noShop.length}</span></summary>
+<ul class="lines">${noShop.map(noShopLine)}</ul></details>
+<details id="diet"><summary>Diet rules <span class="count">${excludedFoods.length}</span></summary>
 <form method="post" action="/kitchen/diet-rules" class="stacked">
 <button class="shown-last">Add</button>
-<details id="excluded-foods"><summary>Excluded foods (${excludedFoods.length})</summary>
-<ul class="lines">${excludedFoods.map((food) => html`<li><span class="line-text">${food}</span><button name="allow" value="${food}" aria-label="Remove ${food}">Remove</button></li>`)}</ul></details>
+<p class="quiet">A recipe that names one of these foods can't be added until it is adapted.</p>
+<ul class="lines">${excludedFoods.map((food) => html`<li><span class="line-text">${food}</span><button name="allow" value="${food}" aria-label="Remove ${food}">Remove</button></li>`)}</ul>
 <label>Exclude a food <input type="text" name="exclude" autocapitalize="off"></label>
-</form>
-<h2>Shops</h2>
+</form></details>
+<details id="shops"><summary>Shops <span class="count">${store.shops().length}</span></summary>
 <form method="post" action="/shops" class="stacked">
 <button class="shown-last">Save</button>
 ${store.shops().map(shopFields)}
 <label>Add a shop <input type="text" name="new shop"></label>
-</form>
-<h2>Defaults</h2>
+</form></details>
+<details id="defaults"><summary>How long things last</summary>
 <form method="post" action="/defaults" class="stacked">
 ${defaultFields}
 <button>Save</button>
-</form>`,
+</form></details>
+</div>`,
   );
 }
 
 function ingredientPage(store: Store, { key, name, owner }: Ingredient) {
   return page(
     "kitchen",
-    html`<p><a class="text-link" href="/kitchen">‹ Kitchen</a></p>
+    html`<p class="back"><a class="text-link" href="/kitchen">‹ Kitchen</a></p>
 <h1>${name}</h1>
 <form method="post" action="${ingredientPath(key)}" class="stacked" data-opens-next-page>
 ${kindField(owner)}

@@ -1,10 +1,11 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place and queues taps), the name filter, the line that says what is on hand or owned and
+// in place, queues taps and counts what is ticked to delete), the name filter, the line that says what is on hand or owned and
 // changes it in one tap, the plan's stepper and the way to Week's picker. A section's own page and
 // routes are in the file named after it.
 import { html } from "hono/html";
-import type { RecipeDocument } from "../recipe.ts";
+import type { Ingredient, RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
+import { timeToEatingLabel } from "../time-to-eating.ts";
 
 export const sectionTitles = {
   week: "Week",
@@ -27,66 +28,170 @@ export function page(section: Section, body: unknown) {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>evey · ${sectionTitles[section]}</title>
 <style>
-:root { --tap-target: 44px; --accent: #0b6b58; --rule: #d9d9d9; --quiet: #5c5c5c; }
+/* A sheet is a white box on the paper ground: a list, a group of folds, a set of fields. */
+:root { --tap-target: 44px; --bar-height: 54px; --corner: 6px; --ink: hsl(35 12% 10%); --quiet: hsl(35 8% 34%); --ground: hsl(42 26% 93%); --rule: hsl(38 16% 85%); --sheet-edge: hsl(38 12% 72%); --field-edge: hsl(35 7% 46%); --have: hsl(162 78% 25%); --danger: hsl(5 65% 39%); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0 auto; max-width: 40rem; font: 17px/1.35 system-ui, sans-serif; color: #111; background: #fff; -webkit-text-size-adjust: 100%; }
-main { padding: 0 1rem calc(var(--tap-target) + 3rem + env(safe-area-inset-bottom)); }
-h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
-h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
-a { color: var(--accent); }
+html { background: var(--ground); }
+body { margin: 0 auto; max-width: 40rem; font: 17px/1.35 system-ui, sans-serif; color: var(--ink); -webkit-text-size-adjust: 100%; }
+main { padding: 0 12px calc(var(--bar-height) + 2.5rem + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
+main > p { margin-left: 4px; margin-right: 4px; }
+main > p:has(> button) { margin-left: 0; }
+h1 { font-size: 1.875rem; line-height: 1.15; letter-spacing: -0.02em; margin: 1.25rem 4px 0.75rem; }
+h2 { font-size: 1.25rem; line-height: 1.2; letter-spacing: -0.01em; margin: 1.75rem 4px 0.5rem; display: flex; align-items: baseline; }
+.count { margin-left: auto; font-size: 0.875rem; font-weight: 400; letter-spacing: 0; color: var(--quiet); }
+h1 .count { margin-left: 0.25rem; }
+a { color: inherit; }
 ul, ol { list-style: none; margin: 0; padding: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
-.quiet { color: var(--quiet); font-size: 0.9rem; }
-nav { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
-nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
-nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
-.lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; border-bottom: 1px solid var(--rule); }
-.line-text { flex: 1; min-width: 0; min-height: var(--tap-target); display: flex; flex-direction: column; justify-content: center; padding: 0.55rem 0; }
-a.line-text, .line-link { color: inherit; text-decoration: none; }
-.line-link { flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.4rem; }
-.chevron { width: 1.5rem; text-align: center; font-size: 1.5rem; color: var(--quiet); }
-a.chevron { width: var(--tap-target); line-height: var(--tap-target); text-decoration: none; }
+.quiet { color: var(--quiet); font-size: 0.875rem; line-height: 1.3; }
 .text-link { display: inline-flex; align-items: center; min-height: var(--tap-target); }
-.plan-control { display: flex; align-items: center; gap: 0.6rem; }
-.read li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.45rem 0; border-bottom: 1px solid var(--rule); }
-.amount { flex: none; width: 5.5rem; }
-.number { flex: none; width: 1.6rem; color: var(--quiet); }
+.title-row { display: flex; align-items: center; justify-content: space-between; margin: 0.8rem 0 0.6rem; }
+.title-row h1 { margin: 0 4px; }
+.back { margin-top: 0.25rem; margin-bottom: 0; }
+.back .text-link { text-decoration: none; font-weight: 500; }
+.back + h1 { margin-top: 0; }
+.under-title { margin-top: -0.35rem; line-height: 1.5; }
+.under-title .text-link { display: inline-block; min-height: 0; padding: 14px 0; margin: -14px 0; }
+
+nav { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: hsl(42 26% 97%); border-top: 1px solid var(--sheet-edge); padding-bottom: env(safe-area-inset-bottom); }
+nav a { flex: 1; min-width: 0; min-height: var(--bar-height); display: grid; place-items: center; align-content: center; gap: 0.1rem; text-decoration: none; color: var(--quiet); font-size: 0.72rem; font-weight: 500; }
+nav a[aria-current] { color: var(--ink); font-weight: 700; }
+nav a::before { content: ""; width: 1.55rem; height: 1.55rem; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+nav a[href="/week"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='1.5'/%3E%3Cpath d='M8 3v4M16 3v4M3.5 10.5h17'/%3E%3C/svg%3E"); }
+nav a[href="/week"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath fill='black' d='M3.5 10.5h17v10h-17z'/%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='1.5'/%3E%3Cpath d='M8 3v4M16 3v4'/%3E%3C/svg%3E"); }
+nav a[href="/shopping"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M3.5 9.5h17l-1.8 11H5.300zM8 9.500l3-6M16 9.500l-3-6'/%3E%3C/svg%3E"); }
+nav a[href="/shopping"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath fill='black' d='M3.5 9.5h17l-1.8 11H5.3z'/%3E%3Cpath d='M8 9.500l3-6M16 9.500l-3-6'/%3E%3C/svg%3E"); }
+nav a[href="/kitchen"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 10h14v10H5zM2.500 13H5M19 13h2.500M4 7h16M12 7V4.500'/%3E%3C/svg%3E"); }
+nav a[href="/kitchen"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath fill='black' d='M5 10h14v10H5z'/%3E%3Cpath d='M2.500 13H5M19 13h2.500M4 7h16M12 7V4.500'/%3E%3C/svg%3E"); }
+nav a[href="/recipes"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M5 3.500h14v17H5zM9 8h6M9 12h6'/%3E%3C/svg%3E"); }
+nav a[href="/recipes"][aria-current] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath fill='black' fill-rule='evenodd' stroke='none' d='M4 2.600h16v18.800H4zM8.200 7v2h7.600V7zM8.200 11v2h7.600v-2z'/%3E%3C/svg%3E"); }
+
+.lines, .read, .folds, fieldset, .plan-control { background: #fff; border: 1px solid var(--sheet-edge); border-radius: var(--corner); }
+.lines, .folds { overflow: hidden; }
+.lines:empty { display: none; }
+.lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; padding: 0 12px; border-bottom: 1px solid var(--rule); }
+.lines > li:last-child, .read li:last-child { border-bottom: 0; }
+.line-text { flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; justify-content: center; padding: 0.45rem 0; }
+.lines > li:has(> .stepper) > .line-text { flex-basis: 9rem; }
+a.line-text, .line-link { text-decoration: none; }
+.line-link { flex: 1; min-width: 0; display: flex; align-items: center; column-gap: 0.4rem; }
+.name { font-weight: 500; line-height: 1.25; }
+.aside { flex: none; max-width: 45%; margin-left: auto; padding-left: 0.6rem; text-align: right; font-size: 0.94rem; font-variant-numeric: tabular-nums; }
+.chevron { width: 1.5rem; text-align: center; font-size: 1.5rem; color: var(--quiet); }
+a.chevron { width: var(--tap-target); line-height: var(--tap-target); margin-right: -12px; text-decoration: none; }
+.read { padding: 0 12px; }
+.read li { display: flex; align-items: baseline; gap: 0.6rem; padding: 0.6rem 0; line-height: 1.3; border-bottom: 1px solid var(--rule); }
+.amount { flex: none; width: 5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.number { flex: none; width: 1.2rem; }
 .detail { display: block; }
-.on-hand { flex: none; margin-left: auto; color: var(--accent); font-size: 0.9rem; }
-.ours { background: #f3f3f3; border-radius: 0.5rem; padding: 0.1rem 0.8rem; margin-top: 1.5rem; }
-.below-line { flex-basis: 100%; display: flex; gap: 0.3rem; padding-bottom: 0.5rem; }
-button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
+.on-hand { flex: none; margin-left: auto; color: var(--have); font-size: 0.9rem; }
+.ours { border: 1px dashed var(--field-edge); border-radius: var(--corner); padding: 0 12px 0.6rem; margin-top: 1.75rem; }
+.ours h2 { margin: 0.7rem 0 0; }
+.ours .read { background: none; border: 0; padding: 0; }
+
+button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--field-edge); border-radius: var(--corner); background: #fff; font-weight: 600; touch-action: manipulation; cursor: pointer; }
+.control { display: grid; place-items: center; text-decoration: none; }
+form.stacked > button, button[data-copies], .title-row .control { background: var(--ink); border-color: var(--ink); color: #fff; }
+form.stacked > button, button[data-copies] { min-height: 48px; }
+.title-row .control { padding: 0 1.1rem; }
 button:disabled { opacity: 0.35; }
-.control { display: grid; place-items: center; text-decoration: none; color: inherit; }
-.chips { display: flex; gap: 0.3rem; margin: 0.5rem 0; }
-.chips a { flex: 1; }
-.chips [aria-current] { border-color: var(--accent); color: var(--accent); }
-.stepper { display: flex; align-items: center; }
-.stepper button { padding: 0; font-size: 1.3rem; }
-output { min-width: 2.4rem; text-align: center; font-weight: 600; }
-input, select, textarea { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
-input[type="checkbox"] { flex: none; width: 1.5rem; min-height: 1.5rem; accent-color: var(--accent); }
-textarea { min-height: 12rem; padding: 0.7rem; }
-.prompt { min-height: 7rem; color: var(--quiet); font-size: 0.9rem; }
-[role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
-.cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
-.cooking span { flex: 1; }
-h2.shop { position: sticky; top: 0; z-index: 1; background: #fff; margin-bottom: 0; padding: 0.4rem 0; border-bottom: 2px solid #111; }
-.tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; padding: 0; border: 0; text-align: left; font-weight: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+:is(form.stacked > button, button[data-copies], .title-row .control, .chips [aria-current], .cooking button):focus-visible { outline-color: #fff; }
+.chips { display: flex; margin: 0 0 0.5rem; border: 1px solid var(--field-edge); border-radius: var(--corner); overflow: hidden; background: #fff; }
+.chips a { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 0.94rem; font-weight: 500; }
+.chips a + a { border-left: 1px solid var(--rule); }
+.chips a[aria-current] { background: var(--ink); color: #fff; }
+.stepper { display: flex; align-items: center; margin-left: auto; }
+.stepper button { padding: 0; border-color: var(--sheet-edge); background: var(--ground); font-size: 1.3rem; font-weight: 500; }
+output, .times { background: var(--ink); color: #fff; border-radius: 2px; font-weight: 600; font-variant-numeric: tabular-nums; }
+output { min-width: 2rem; margin: 0 0.25rem; padding: 0.1rem 0.35rem; text-align: center; }
+.times { flex: none; margin-left: auto; padding: 0.05rem 0.35rem; font-size: 0.94rem; }
+.bin { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6.5h16M9 6.500V3.500h6v3M6 6.500l1 14h10l1-14M10 10.500v6M14 10.500v6'/%3E%3C/svg%3E"); display: block; width: 1.15rem; height: 1.15rem; margin: auto; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.plan-control { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem 0.4rem 12px; }
+.plan-control b { font-weight: 500; }
+
+.tick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; margin-left: -12px; padding: 0 0 0 12px; border: 0; border-radius: 0; background: none; text-align: left; font-weight: inherit; }
+.tick:only-child { margin-right: -12px; padding-right: 12px; }
 .choice { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; }
-.stays { position: sticky; top: 0; z-index: 1; background: #fff; padding: 0.5rem 0; }
-.mark { flex: none; width: 1.5rem; height: 1.5rem; border: 2px solid var(--quiet); border-radius: 50%; display: grid; place-items: center; font-size: 0.85rem; color: #fff; }
-[aria-pressed="true"] .mark { background: var(--accent); border-color: var(--accent); }
-summary { min-height: var(--tap-target); display: flex; align-items: center; color: var(--quiet); cursor: pointer; }
+.mark, input[type="checkbox"] { flex: none; width: 1.5rem; height: 1.5rem; border: 2px solid var(--field-edge); border-radius: 4px; display: grid; place-items: center; font-size: 0.85rem; color: #fff; }
+input[type="checkbox"] { -webkit-appearance: none; appearance: none; min-height: 0; margin: 0; padding: 0; }
+input[type="checkbox"]:checked { background: var(--ink); border-color: var(--ink); }
+input[type="checkbox"]:checked::after { content: "✓"; }
+input[type="checkbox"]:disabled { opacity: 0.4; }
+.choice:has(:disabled) .name { color: var(--quiet); }
+[aria-pressed="true"] .mark { background: var(--have); border-color: var(--have); }
+
+input, select, textarea { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--field-edge); border-radius: var(--corner); background: #fff; }
+input[type="search"] { margin-bottom: 0.5rem; }
+::placeholder { color: var(--quiet); opacity: 1; }
+select { -webkit-appearance: none; appearance: none; padding-right: 2.2rem; text-overflow: ellipsis; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E") right 0.8rem center / 0.8rem no-repeat; }
+textarea { min-height: 12rem; padding: 0.7rem; }
+/* An iPhone zooms into a focused field whose text is under 16px. */
+.prompt { min-height: 7rem; color: var(--quiet); font-size: 1rem; }
 form.stacked { display: grid; gap: 0.9rem; }
-form.stacked label { display: grid; gap: 0.25rem; }
-fieldset { min-width: 0; margin: 0; padding: 0.2rem 0.8rem 0.6rem; border: 1px solid var(--rule); border-radius: 0.5rem; }
-legend { padding: 0 0.3rem; font-weight: 600; }
-details label + label { margin-top: 0.9rem; }
+form.stacked > p { margin: 0 4px; }
+form.stacked > h2 { margin-bottom: 0; }
+form.stacked label { display: grid; gap: 0.25rem; text-indent: 4px; }
+form.stacked :is(label > *, fieldset label) { text-indent: 0; }
+fieldset { min-width: 0; margin: 0; padding: 0.2rem 12px 0.7rem; }
+fieldset + fieldset { margin-top: 0.9rem; }
+form.stacked > fieldset + fieldset { margin-top: 0; }
+/* Floated, a legend sits inside its box and not across the edge. */
+legend { float: left; width: 100%; padding: 0.5rem 0 0.3rem; font-weight: 600; }
+legend + * { clear: both; }
+fieldset label + label { margin-top: 0.9rem; }
 .shop-fields { display: flex; gap: 0.3rem; }
 .shown-last { order: 1; }
+
+summary { min-height: 48px; display: flex; align-items: center; font-weight: 500; list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; flex: none; width: 0.5rem; height: 0.5rem; margin: -0.2rem 0.35rem 0 0.8rem; border: solid var(--quiet); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+summary:not(:has(.count))::after { margin-left: auto; }
+details[open] > summary::after { transform: rotate(-135deg) translate(-0.2rem, -0.2rem); }
+.folds { margin-top: 0.5rem; }
+main > .folds { margin-top: 1.75rem; }
+h2 + .folds { margin-top: 0; }
+.folds > details + details { border-top: 1px solid var(--rule); }
+.folds > details > summary { padding: 0 12px; }
+.folds > details[open] > summary { font-weight: 700; }
+.folds > details > :is(p, fieldset, .stacked) { margin-left: 12px; margin-right: 12px; }
+.folds > details > :last-child:not(.lines, form:not(.stacked)) { margin-bottom: 12px; }
+.folds > details > textarea { width: calc(100% - 24px); margin: 0 12px; }
+.folds .stacked p { margin: 0; }
+.folds .lines { border-width: 1px 0 0; border-radius: 0; }
+.folds .stacked .lines { margin: 0 -12px; border-bottom-width: 1px; }
+.folds .lines > li { padding-left: 24px; }
+.folds .tick { margin-left: -24px; padding-left: 24px; }
+
+[role="alert"], .cooking { padding: 0.6rem 0.6rem 0.6rem 0.9rem; border-radius: var(--corner); margin: 0.6rem 0; }
+[role="alert"] { background: #fff3cd; }
+[role="alert"] > :first-child { margin-top: 0; }
+[role="alert"] > :last-child { margin-bottom: 0; }
+.cooking { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; background: var(--ink); color: #fff; }
+.cooking span { flex: 1; display: grid; }
+.cooking .quiet { color: hsl(40 20% 80%); }
+.cooking b { font-weight: 600; }
+.cooking button { background: none; border-color: hsl(40 20% 80%); }
+h2.shop { position: sticky; top: 0; z-index: 1; background: var(--ground); margin: 1.25rem -12px 0; padding: 0.6rem 16px 0.5rem; }
+h2.shop:first-child { margin-top: 0; }
+h2.shop::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 1px; background: var(--sheet-edge); }
+.stays { position: sticky; bottom: calc(var(--bar-height) + env(safe-area-inset-bottom)); background: var(--ground); padding: 0.6rem 0; }
+.deletes { width: 100%; min-height: 48px; border-color: var(--danger); color: var(--danger); }
+.deletes:disabled { opacity: 1; border-color: var(--sheet-edge); background: none; color: var(--quiet); }
 html:not([data-unreachable]) .as-of { display: none; }
+
+/* Text at twice its size: what sits beside a line goes under it. */
+@media (max-width: 17rem) {
+  nav a { font-size: 0.62rem; }
+  .chips { flex-wrap: wrap; }
+  .chips a { flex: 1 1 3.5rem; }
+  .cooking span { flex-basis: 100%; }
+  .read li { flex-wrap: wrap; row-gap: 0.1rem; }
+  .read li > span:not(.on-hand) { flex: 1 1 8rem; }
+  .amount { width: 100%; }
+  .amount:empty { display: none; }
+}
 </style>
 </head>
 <body>
@@ -102,6 +207,7 @@ function applyFilter() {
   if (search.value !== text) search.value = text;
   for (const line of document.querySelectorAll("[data-name]")) {
     line.hidden = !line.dataset.name.includes(text.toLowerCase());
+    if (text && !line.hidden) line.closest("details")?.setAttribute("open", "");
   }
 }
 let fieldEdited = false;
@@ -229,6 +335,16 @@ if (onShoppingList) {
     if (document.visibilityState === "visible") syncTaps();
   });
 }
+function showTickedCount() {
+  const button = document.querySelector("[data-deletes-ticked]");
+  if (!button) return;
+  const count = button.form.querySelectorAll(":checked").length;
+  button.disabled = count === 0;
+  button.textContent =
+    count === 0 ? "Tick what to delete" : "Delete " + count + (count === 1 ? " recipe" : " recipes");
+}
+document.addEventListener("change", showTickedCount);
+addEventListener("pageshow", showTickedCount);
 applyFilter();
 queuedTaps().forEach(showTap);
 if (queuedTaps().length > 0 || document.documentElement.hasAttribute(unreachableMark)) syncTaps();
@@ -260,23 +376,40 @@ export function filterableNames({ source: { name } }: RecipeDocument) {
   return `${name.english} ${name.romaji}`.toLowerCase();
 }
 
-type TapButton = { tap: string; pressed: boolean; name: string; detail: string };
+// `aside` is how much or how long, in the column at the right of the list.
+type TapButton = {
+  tap: string;
+  pressed: boolean;
+  name: string;
+  detail?: string;
+  aside?: string;
+};
 
-export function tapButton({ tap, pressed, name, detail }: TapButton) {
-  return html`<button class="tick" name="tap" value="${tap}" aria-pressed="${String(pressed)}"><span class="mark" aria-hidden="true">${pressed && "✓"}</span><span class="line-text"><span class="name">${name}</span> <span class="quiet">${detail}</span></span></button>`;
+export function tapButton({ tap, pressed, name, detail, aside }: TapButton) {
+  return html`<button class="tick" name="tap" value="${tap}" aria-pressed="${String(pressed)}"><span class="mark" aria-hidden="true">${pressed && "✓"}</span><span class="line-text"><span class="name">${name}</span> ${detail && html`<span class="quiet">${detail}</span>`}</span>${aside && html`<span class="aside">${aside}</span>`}</button>`;
 }
 
-// The − ×N + control of one recipe; a multiplier of 0 is a recipe that is not planned.
-export function stepper(recipeId: string, multiplier: number) {
+// The − ×N + control of one recipe, ×N + where it only adds; a multiplier of 0 is a recipe that is
+// not planned.
+export function stepper(recipeId: string, multiplier: number, { addsOnly = false } = {}) {
   const fewer =
     multiplier === 1
-      ? html`<button formaction="/plan/remove" aria-label="Remove from the plan">−</button>`
+      ? html`<button formaction="/plan/remove" aria-label="Remove from the plan"><span class="bin" aria-hidden="true"></span></button>`
       : html`<button name="multiplier" value="${multiplier - 1}" aria-label="Once fewer">−</button>`;
   return html`<form method="post" action="/plan" class="stepper"><input type="hidden" name="recipe" value="${recipeId}">
-${multiplier > 0 && html`${fewer}<output>×${multiplier}</output>`}
+${multiplier > 0 && html`${!addsOnly && fewer}<output>×${multiplier}</output>`}
 <button name="multiplier" value="${multiplier + 1}" aria-label="${multiplier > 0 ? "Once more" : "Plan"}"${multipliers.includes(multiplier + 1) ? "" : " disabled"}>+</button></form>`;
 }
 
 export function weekPickerPath(withinMinutes: number | undefined) {
   return `/week${withinMinutes === undefined ? "" : `?within=${withinMinutes}`}#pick`;
+}
+
+// Undefined where the shelf says what the ingredient's name already does.
+export function ownShelfName({ name, owner }: Ingredient) {
+  return owner?.shelfName?.toLowerCase() === name.toLowerCase() ? undefined : owner?.shelfName;
+}
+
+export function recipeDetail(recipe: RecipeDocument) {
+  return [timeToEatingLabel(recipe), recipe.additions.batchRating].filter(Boolean).join(" · ");
 }
