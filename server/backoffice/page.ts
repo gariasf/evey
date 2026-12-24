@@ -41,7 +41,7 @@ html { background: var(--ground); font-size: 17px; scroll-padding-bottom: calc(v
 @supports (-webkit-touch-callout: none) { html { font: -apple-system-body; } }
 body { margin: 0 auto; max-width: 40rem; font: 1rem/1.35 system-ui, sans-serif; color: var(--ink); -webkit-text-size-adjust: 100%; }
 main { container: page / inline-size; padding: 0 12px calc(var(--bar-height) + 2.5rem + env(safe-area-inset-bottom)); overflow-wrap: anywhere; }
-/* Columns are what a wide page puts side by side. On a phone they are not there. */
+/* Columns are what a wide page puts side by side. */
 .columns, .columns > section { display: contents; }
 :where(main, .columns > section) > p { margin-left: 4px; margin-right: 4px; }
 main > p:has(> button) { margin-left: 0; }
@@ -106,7 +106,7 @@ form.stacked > button, button[data-copies] { min-height: 48px; }
 button:disabled { opacity: 0.35; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
 :is(form.stacked > button, button[data-copies], .title-row .control, .chips [aria-current], .cooking button):focus-visible { outline-color: #fff; }
-input[type="checkbox"]:focus-visible { outline-offset: 2px; }
+:is(input[type="checkbox"], h1, h2):focus-visible { outline-offset: 2px; }
 .chips { display: flex; margin: 0 0 0.5rem; border: 1px solid var(--field-edge); border-radius: var(--corner); overflow: hidden; background: #fff; }
 .chips a { flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 0; background: none; font-size: 0.88rem; font-weight: 500; }
 .chips a + a { border-left: 1px solid var(--rule); }
@@ -228,6 +228,7 @@ button, summary, .control, a.line-text, .line-link, .chevron { -webkit-tap-highl
   .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem; align-items: start; margin-top: 1rem; }
   .columns.recipe { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
   .columns.shops { grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1.5rem; }
+  .columns.shops > section { max-width: 40rem; }
   .columns > section { display: block; container-type: inline-size; }
   .columns > section > h2:first-child { margin-top: 0; }
   .keeps-in-view { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; }
@@ -243,8 +244,7 @@ button, summary, .control, a.line-text, .line-link, .chevron { -webkit-tap-highl
   ::view-transition-old(bar), ::view-transition-new(bar) { animation: none; mix-blend-mode: normal; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.16s; }
 }
-/* Across a wide window a page fades: a slide would carry it too far. */
-@media (prefers-reduced-motion: no-preference) and (max-width: 59.99rem) {
+@media (prefers-reduced-motion: no-preference) and (width < 60rem) {
   html:active-view-transition-type(deeper)::view-transition-new(root) { animation: from-right 0.32s var(--glide); }
   html:active-view-transition-type(deeper)::view-transition-old(root) { animation: to-left 0.32s var(--glide); }
   html:active-view-transition-type(back)::view-transition-new(root) { animation: from-left 0.32s var(--glide); }
@@ -296,38 +296,48 @@ function redrawFrom(drawnText) {
     main.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
   }
   const before = placesOfBlocksAndLines();
-  const columnScrolls = [...document.querySelectorAll(".keeps-in-view")].map((column) => column.scrollTop);
-  const focus = placeOfFocus();
+  const columnScrollsPx = [...document.querySelectorAll(".keeps-in-view")].map((column) => column.scrollTop);
+  const held = focusHeld();
   document.querySelector("main").replaceWith(main);
   queuedTaps().forEach(showTap);
   applyFilter();
   showTickedCount();
-  main.querySelectorAll(".keeps-in-view").forEach((column, index) => { column.scrollTop = columnScrolls[index]; });
-  if (focus) focusAt(focus);
+  main.querySelectorAll(".keeps-in-view").forEach((column, index) => { column.scrollTop = columnScrollsPx[index]; });
+  if (held) returnFocus(held);
   glideFrom(before);
   return true;
 }
 const linesIn = (region) => [...region.querySelectorAll("li:not([hidden])")];
-const controlsIn = (region) =>
-  [...region.querySelectorAll("a, summary, :is(button, input, select, textarea):not(:disabled, [type=hidden])")];
-// Controls are counted from the end, because a stepper gains its first button when a dish is planned.
-function placeOfFocus() {
+// What a control does, in words that stay the same when its press changes its value.
+function controlKey(control) {
+  const { localName, name, value, form } = control;
+  if (form?.matches(".stepper")) return (control === form.lastElementChild ? "more " : "fewer ") + form.elements.recipe.value;
+  const acted = name === "tap" ? value.slice(value.indexOf(" ")) : localName === "button" ? value : "";
+  return [localName, name, acted, form?.getAttribute("action"), control.getAttribute("href")].join("|");
+}
+// A list or fold whose lines change needs an id: it is where the focus is looked for after a redraw.
+function focusHeld() {
   const control = document.activeElement;
   if (!control.matches("main :focus-visible")) return undefined;
   // On a touch screen a field given the focus again would bring its keyboard back.
   if (control.matches("input, textarea") && matchMedia("(pointer: coarse)").matches) return undefined;
   const region = control.parentElement.closest("main [id], main");
-  const line = control.closest("li");
-  const controls = controlsIn(line ?? region);
-  return { regionId: region.id, lineIndex: line && linesIn(region).indexOf(line), fromEnd: controls.length - controls.indexOf(control) };
+  const line = control.closest("li, .plan-control");
+  return { regionId: region.id, key: controlKey(control), inPlanControl: line?.matches(".plan-control"), lineIndex: linesIn(region).indexOf(line) };
 }
-function focusAt({ regionId, lineIndex, fromEnd }) {
+// The focus returns to the same control or, without it, to a place where a second press does nothing.
+function returnFocus({ regionId, key, inPlanControl, lineIndex }) {
   const main = document.querySelector("main");
   const region = regionId ? document.getElementById(regionId) : main;
-  const lines = region ? linesIn(region) : [];
-  const line = lineIndex === null ? region : lines[Math.min(lineIndex, lines.length - 1)];
-  const controls = controlsIn(line ?? main);
-  (controls.at(-fromEnd) ?? controls[0])?.focus({ focusVisible: true });
+  const controls = [...(region?.querySelectorAll("a, summary, button, input:not([type=hidden]), select, textarea, [tabindex]") ?? [])];
+  const control = controls.find((candidate) => controlKey(candidate) === key && candidate.checkVisibility());
+  if (control && !control.disabled) return control.focus({ focusVisible: true });
+  const lines = lineIndex >= 0 && region ? linesIn(region) : [];
+  const heading = region?.previousElementSibling?.matches("h2") && region.previousElementSibling;
+  const place = control?.parentElement ?? (inPlanControl ? main.querySelector(".plan-control") : lines[Math.min(lineIndex, lines.length - 1)]) ?? (heading || main.querySelector("h1"));
+  if (!place) return;
+  place.tabIndex = -1;
+  place.focus({ focusVisible: true });
 }
 function placesOfBlocksAndLines() {
   const blocks = [...document.querySelectorAll("main h2, main .lines, main details, main .folds")]
@@ -367,8 +377,8 @@ function glideFrom(before) {
     const earlier = before.lines.get(key);
     if (!earlier) continue;
     const move = moveBetween(earlier.place, place);
-    const ofBlock = movedBy.get(block) ?? { x: 0, y: 0 };
-    glide(element, { x: move.x - ofBlock.x, y: move.y - ofBlock.y }, earlier.pressed === pressedIn(element) ? {} : { zIndex: 1 });
+    const blockMove = movedBy.get(block) ?? { x: 0, y: 0 };
+    glide(element, { x: move.x - blockMove.x, y: move.y - blockMove.y }, earlier.pressed === pressedIn(element) ? {} : { zIndex: 1 });
   }
 }
 document.addEventListener("click", (event) => {
