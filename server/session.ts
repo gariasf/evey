@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import type { RecipeDocument, Step } from "./recipe.ts";
+import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
 import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
@@ -14,9 +13,6 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
     stepsDone.includes(id) ? [] : steps.filter((step) => step.id === id),
   );
 }
-
-const versionOf = (recipe: RecipeDocument) =>
-  createHash("sha256").update(JSON.stringify(recipe)).digest("hex").slice(0, 12);
 
 function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntry | undefined {
   return plan.find((entry) => entry.recipe.id === recipeId);
@@ -74,7 +70,7 @@ export function pressNext(
     if (
       shown.home ||
       shown.multiplier !== openedEntry.multiplier ||
-      shown.recipeVersion !== versionOf(openedEntry.recipe)
+      shown.recipeVersion !== contentHash(openedEntry.recipe)
     ) {
       return { screen: "session start", recipeId };
     }
@@ -222,7 +218,7 @@ export async function currentScreen(
       shown: {
         recipeId: openedEntry.recipe.id,
         multiplier: openedEntry.multiplier,
-        recipeVersion: versionOf(openedEntry.recipe),
+        recipeVersion: contentHash(openedEntry.recipe),
       },
     };
   }

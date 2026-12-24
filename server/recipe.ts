@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readShape } from "./recipe-shape.ts";
 
 export const schemaVersion = 2;
@@ -64,6 +65,10 @@ export type RecipeDocument = {
     adaptation?: string;
   };
 };
+
+// Changes whenever anything in the document does.
+export const contentHash = (document: object) =>
+  createHash("sha256").update(JSON.stringify(document)).digest("hex").slice(0, 12);
 
 export type Ingredient = {
   key: string;

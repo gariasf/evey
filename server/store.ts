@@ -15,6 +15,7 @@ import {
 } from "./pantry.ts";
 import {
   brokenRules,
+  contentHash,
   type Ingredient,
   type OwnerHalf,
   type RecipeDocument,
@@ -280,8 +281,9 @@ export function openStore(path: string) {
     "DELETE FROM trail WHERE id = (SELECT max(id) FROM trail) RETURNING entry",
   );
   const deleteTrail = database.prepare("DELETE FROM trail");
-  const deleteTrailOfRecipe = database.prepare(
-    "DELETE FROM trail WHERE json_extract(entry, '$.recipeId') = ?",
+  // Entries older than the recipe's go too, or undoing would skip to them.
+  const deleteTrailToRecipe = database.prepare(
+    "DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.recipeId') = ?)",
   );
   const unmarkVocabularyEntryKnown = database.prepare(
     "UPDATE vocabulary SET known = 0 WHERE key = ?",
@@ -536,21 +538,27 @@ export function openStore(path: string) {
       return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
     },
     importRecipe,
-    // Imports a recipe the owner approved in review, with the ingredients it brings. One the store
-    // holds already is left as it is, unless isCorrection. The recipe being cooked can't be corrected.
+    // Imports a recipe the owner approved in review, with the ingredients it brings, or says why not.
+    // replacedVersion is the contentHash of the held recipe the review showed as replaced; without
+    // it, a recipe the store holds already is left as it is.
     approveRecipe(
       document: RecipeDocument,
       newIngredients: Ingredient[],
       at: Date,
-      isCorrection = false,
-    ) {
-      inTransaction(() => {
+      replacedVersion?: string,
+    ): string | undefined {
+      return inTransaction(() => {
         const heldRow = selectRecipe.get(document.id);
         if (heldRow !== undefined) {
-          const isUnchanged = isDeepStrictEqual(JSON.parse(heldRow.document as string), document);
-          if (!isCorrection || isUnchanged) return;
-          if (session(at)?.recipeId === document.id) throw new Error(`${document.id} is cooking`);
-          deleteTrailOfRecipe.run(document.id);
+          const held = JSON.parse(heldRow.document as string);
+          if (replacedVersion === undefined || isDeepStrictEqual(held, document)) return;
+          if (session(at)?.recipeId === document.id) {
+            return "it is being cooked: review it again once the session ends";
+          }
+          if (contentHash(held) !== replacedVersion) {
+            return "it was corrected since you reviewed this: start again from its page";
+          }
+          deleteTrailToRecipe.run(document.id);
         }
         newIngredients.forEach(putIngredient);
         const broken = importRecipe(document);

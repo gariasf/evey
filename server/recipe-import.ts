@@ -1,10 +1,10 @@
 // Reads a recipe document pasted with other text around it, and says what keeps it out of the
 // corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
-import { createHash } from "node:crypto";
 import { dietBreaches } from "./diet-rules.ts";
 import {
   type Breach,
   breaches,
+  contentHash,
   type Ingredient,
   type RecipeDocument,
   schemaVersion,
@@ -47,10 +47,10 @@ function missingEstimates({ source, additions }: RecipeDocument) {
   ];
 }
 
-function missingSubRecipes({ source }: RecipeDocument, store: Pick<Store, "recipe">) {
+function missingSubRecipes({ id, source }: RecipeDocument, store: Pick<Store, "recipe">) {
   return source.ingredients.flatMap(({ subRecipeId }, index) =>
-    subRecipeId !== undefined && store.recipe(subRecipeId) === undefined
-      ? [`source.ingredients[${index}].subRecipeId: evey holds no such recipe`]
+    subRecipeId !== undefined && (subRecipeId === id || store.recipe(subRecipeId) === undefined)
+      ? [`source.ingredients[${index}].subRecipeId: evey holds no such other recipe`]
       : [],
   );
 }
@@ -130,9 +130,8 @@ export function readPastedRecipe(
   if (parsed.schemaVersion !== schemaVersion) {
     return { problems: [`schemaVersion: should be ${schemaVersion}`] };
   }
-  const replaces = store.recipe(String(parsed.id));
-  const madeId = createHash("sha256").update(JSON.stringify(parsed)).digest("hex").slice(0, 12);
-  const id = replaces?.id ?? madeId;
+  const replaces = typeof parsed.id === "string" ? store.recipe(parsed.id) : undefined;
+  const id = replaces?.id ?? contentHash(parsed);
   const { document: recipe, problems: shapeProblems } = readShape({ ...parsed, id });
   if (shapeProblems.length > 0) return { problems: shapeProblems };
   const newKeys = unknownKeys(recipe, store);
