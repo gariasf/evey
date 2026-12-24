@@ -38,7 +38,7 @@ a { color: var(--accent); }
 ul, ol { list-style: none; margin: 0; padding: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .quiet { color: var(--quiet); font-size: 0.9rem; }
-nav { position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
+nav { position: fixed; z-index: 2; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
 nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
 nav a[aria-current] { color: var(--accent); box-shadow: inset 0 3px var(--accent); }
 .lines > li { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.4rem; border-bottom: 1px solid var(--rule); }
