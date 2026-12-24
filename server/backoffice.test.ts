@@ -790,13 +790,13 @@ test("a document pasted with an assistant's words and a code fence around it rea
   assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
 });
 
-test("approving a pasted document adds it under an id evey made, logs it once and opens its page, where it can be planned", async () => {
+test("approving a pasted document whose id evey doesn't hold adds it under an id evey made, logs it once and opens its page, where it can be planned", async () => {
   const backofficeApp = freshBackoffice();
-  const pasted = JSON.stringify({ ...toastDocument(), id: "fixture-plain-rice", rating: 5 });
+  const pasted = JSON.stringify({ ...toastDocument(), id: "from-elsewhere", rating: 5 });
   const response = await backofficeApp.post("/recipes/approve", { pasted });
   assert.equal(response.status, 303);
   const [, id = ""] = (response.headers.get("location") ?? "").match(/^\/recipes\/(.+)$/) ?? [];
-  assert.notEqual(id, "fixture-plain-rice");
+  assert.notEqual(id, "from-elsewhere");
   assert.deepEqual(backofficeApp.store.recipe(id), { ...toastDocument(), id });
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe imported"]);
   assert.ok((await backofficeApp.page("/recipes")).includes("Egg on toast"));
@@ -1205,6 +1205,72 @@ for (const [field, answer] of [
     assert.deepEqual(inputKindsLogged(store), []);
   });
 }
+
+const documentOnPage = (page: string) =>
+  unescaped(page.match(/<textarea id="document"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "");
+
+test("a recipe's document, taken from its page and pasted unchanged, reaches review, which says what it replaces, and approving it changes nothing", async () => {
+  const { store, page, post } = freshBackoffice();
+  const recipesBefore = store.recipes();
+  const pasted = documentOnPage(await page("/recipes/fixture-ginger-pork-bowl"));
+  const review = await post("/recipes/review", { pasted });
+  assert.equal(review.status, 200);
+  assert.ok((await review.text()).includes("This replaces Ginger pork rice bowl"));
+  const response = await post("/recipes/approve", { pasted });
+  assert.equal(response.headers.get("location"), "/recipes/fixture-ginger-pork-bowl");
+  assert.deepEqual(store.recipes(), recipesBefore);
+  assert.deepEqual(inputKindsLogged(store), []);
+});
+
+test("a corrected recipe replaces the held one under its id, logs it once, and stays planned at its multiplier", async () => {
+  const { store, page, post } = freshBackoffice();
+  const recipeCount = store.recipes().length;
+  store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 3);
+  const document = JSON.parse(documentOnPage(await page("/recipes/fixture-ginger-pork-bowl")));
+  document.source.steps[0].text = "Grate the ginger finely";
+  const pasted = JSON.stringify(document);
+  assert.equal((await post("/recipes/approve", { pasted })).status, 303);
+  await post("/recipes/approve", { pasted });
+  const corrected = await page("/recipes/fixture-ginger-pork-bowl");
+  assert.ok(
+    linesUnder("Steps", corrected).some((line) => line.includes("Grate the ginger finely")),
+  );
+  assert.equal(store.recipes().length, recipeCount);
+  assert.deepEqual(
+    store.plan(fixedNow).map(({ recipe, multiplier }) => [recipe.id, multiplier]),
+    [["fixture-ginger-pork-bowl", 3]],
+  );
+  assert.deepEqual(inputKindsLogged(store), ["recipe planned", "recipe corrected"]);
+});
+
+test("the first paste of a recipe, pasted again after a correction, leaves the correction", async () => {
+  const { store, post } = freshBackoffice();
+  const pasted = JSON.stringify(toastDocument());
+  const response = await post("/recipes/approve", { pasted });
+  const id = response.headers.get("location")?.split("/").at(-1) ?? "";
+  const corrected = { ...toastDocument(), id };
+  corrected.source.steps[1].text = "Lift onto a warm plate";
+  await post("/recipes/approve", { pasted: JSON.stringify(corrected) });
+  await post("/recipes/approve", { pasted });
+  assert.equal(store.recipe(id)?.source.steps[1].text, "Lift onto a warm plate");
+});
+
+test("a recipe can't be corrected while it is being cooked, and can once its session ends", async () => {
+  const { store, page, post } = freshBackoffice();
+  const id = "fixture-ginger-pork-bowl";
+  const document = JSON.parse(documentOnPage(await page(`/recipes/${id}`)));
+  document.source.notes = ["Slice it thinner."];
+  const pasted = JSON.stringify(document);
+  store.planRecipe(id, fixedNow);
+  store.saveSession({ recipeId: id, stepsDone: ["grate"], roundsDone: 0, idleFrom: fixedNow });
+  const refused = await post("/recipes/approve", { pasted });
+  assert.equal(refused.status, 400);
+  assert.ok((await refused.text()).includes("it is being cooked"));
+  assert.notDeepEqual(store.recipe(id)?.source.notes, document.source.notes);
+  store.endSession(fixedNow);
+  assert.equal((await post("/recipes/approve", { pasted })).status, 303);
+  assert.deepEqual(store.recipe(id)?.source.notes, document.source.notes);
+});
 
 test("a document approved twice joins once", async () => {
   const backofficeApp = freshBackoffice();

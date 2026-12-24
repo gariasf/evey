@@ -1418,3 +1418,37 @@ test("the terminal is answered while a pasted recipe is still being measured", a
   await review;
   assert.deepEqual(answered, ["terminal", "review"]);
 });
+
+function correctedPork(freshStore: Store) {
+  const recipe = freshStore.recipe("fixture-ginger-pork-bowl");
+  assert.ok(recipe);
+  const [grate, ...laterSteps] = recipe.source.steps;
+  const steps = [{ ...grate, id: "grate-finely" }, ...laterSteps].map((step) => ({
+    ...step,
+    inputs: step.inputs.map((input) => (input === "grate" ? "grate-finely" : input)),
+  }));
+  const displayOrder = steps.map(({ id }) => id);
+  return { ...recipe, source: { ...recipe.source, steps, displayOrder } };
+}
+
+test("Next on a session start drawn before its recipe was corrected answers the new version's session start, and Next there starts the session", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
+  const home = await terminal.post();
+  const before = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  terminal.store.approveRecipe(correctedPork(terminal.store), [], fixedNow, true);
+  const after = await terminal.post(nextPress(before.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow), undefined);
+  assertMatchesGolden("session-start-fixture-ginger-pork-bowl", await frameOf(after.clone()));
+  await terminal.post(nextPress(after.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow)?.recipeId, "fixture-ginger-pork-bowl");
+});
+
+test("a long Move can't reopen a session of a recipe corrected since it ended", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
+  const { homeAfter } = await walkToSessionEnd(terminal, 4);
+  terminal.store.approveRecipe(correctedPork(terminal.store), [], fixedNow, true);
+  await terminal.post(undoPress(homeAfter.headers.get(terminalHeaders.frameId)));
+  assert.equal(terminal.store.session(fixedNow), undefined);
+});

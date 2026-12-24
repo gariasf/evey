@@ -136,7 +136,12 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   return page(
     back.section,
     html`<p><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
-${recipeText(store, now, recipe, { plan: { multiplier, control } })}`,
+${recipeText(store, now, recipe, { plan: { multiplier, control } })}
+<h2>Correct this recipe</h2>
+<details id="correct"><summary>Its document</summary>
+<p>Change its document here, or copy it to an assistant and paste the answer back. You review it before it replaces this one.</p>
+<p><button type="button" data-copies="document">Copy the document</button></p>
+${pasteForm(JSON.stringify(recipe, null, 2))}</details>`,
   );
 }
 
@@ -144,7 +149,7 @@ const wayBackToRecipes = html`<p><a class="text-link" href="/recipes">‹ Recipe
 
 const pasteForm = (pastedText: string) =>
   html`<form method="post" action="/recipes/review" class="stacked">
-<label>The recipe document <textarea name="pasted" required autocapitalize="off" autocorrect="off" spellcheck="false">${pastedText}</textarea></label>
+<label>The recipe document <textarea id="document" name="pasted" required autocapitalize="off" autocorrect="off" spellcheck="false">${pastedText}</textarea></label>
 <button>Review</button>
 </form>`;
 
@@ -202,7 +207,7 @@ ${newIngredients.map((ingredient) => newIngredientFields(ingredient, knownOption
 
 function withAnswers(
   store: Store,
-  { recipe, newIngredients }: ReadRecipe,
+  { recipe, newIngredients, replaces }: ReadRecipe,
   fields: Record<string, unknown>,
 ): ReadRecipe | undefined {
   const knownKeys = new Map<string, string>();
@@ -218,19 +223,19 @@ function withAnswers(
     if (owner === undefined) return undefined;
     joining.push({ key, name: textIn(fields, `${key}.name`) || name, owner });
   }
-  return { recipe: withIngredientKeys(recipe, knownKeys), newIngredients: joining };
+  return { recipe: withIngredientKeys(recipe, knownKeys), newIngredients: joining, replaces };
 }
 
 function reviewPage(
   store: Store,
   now: Date,
-  { recipe, newIngredients }: ReadRecipe,
+  { recipe, newIngredients, replaces }: ReadRecipe,
   pastedText: string,
 ) {
   return page(
     "recipes",
     html`${wayBackToRecipes}
-<div role="alert">Not in evey yet. Compare it with its source, then approve it.</div>
+<div role="alert">${replaces ? `This replaces ${replaces.source.name.english}, which evey already has.` : "Not in evey yet."} Compare it with its source, then approve it.</div>
 <form method="post" action="/recipes/approve" class="stacked" data-opens-next-page>
 ${noApprovalByEnter}
 <textarea name="pasted" hidden>${pastedText}</textarea>
@@ -286,8 +291,12 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
         ...dietProblems(approved, store),
         ...(await fitProblems(approved, store, renderer)),
       ];
+      const isCorrection = approved.replaces !== undefined;
+      if (isCorrection && store.session(clock())?.recipeId === approved.recipe.id) {
+        problems.push("it is being cooked: approve this once the session ends");
+      }
       if (problems.length > 0) return context.html(addPage(store, pastedText, problems), 400);
-      store.approveRecipe(approved.recipe, approved.newIngredients, clock());
+      store.approveRecipe(approved.recipe, approved.newIngredients, clock(), isCorrection);
       return context.redirect(`/recipes/${approved.recipe.id}`, 303);
     })
     .get("/recipes/:id", (context) => {

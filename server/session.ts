@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { RecipeDocument, Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
@@ -13,6 +14,9 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
     stepsDone.includes(id) ? [] : steps.filter((step) => step.id === id),
   );
 }
+
+const versionOf = (recipe: RecipeDocument) =>
+  createHash("sha256").update(JSON.stringify(recipe)).digest("hex").slice(0, 12);
 
 function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntry | undefined {
   return plan.find((entry) => entry.recipe.id === recipeId);
@@ -67,7 +71,11 @@ export function pressNext(
     const openedEntry = shown.home ? plan[0] : planEntryFor(plan, shown.recipeId);
     if (openedEntry === undefined) return;
     const recipeId = openedEntry.recipe.id;
-    if (shown.home || shown.multiplier !== openedEntry.multiplier) {
+    if (
+      shown.home ||
+      shown.multiplier !== openedEntry.multiplier ||
+      shown.recipeVersion !== versionOf(openedEntry.recipe)
+    ) {
       return { screen: "session start", recipeId };
     }
     store.saveSession({ recipeId, stepsDone: [], roundsDone: 0, idleFrom: at });
@@ -211,7 +219,11 @@ export async function currentScreen(
   if (openedEntry) {
     return {
       screen: await sessionStart(openedEntry, store.ingredient),
-      shown: { recipeId: openedEntry.recipe.id, multiplier: openedEntry.multiplier },
+      shown: {
+        recipeId: openedEntry.recipe.id,
+        multiplier: openedEntry.multiplier,
+        recipeVersion: versionOf(openedEntry.recipe),
+      },
     };
   }
   const plannedShown = plan.slice(0, mostPlannedOnHome);
