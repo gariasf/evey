@@ -1,0 +1,105 @@
+// Week: the alerts, what is cooking, the plan and the recipe picker, with the routes their controls
+// post to.
+import { Hono } from "hono";
+import { html } from "hono/html";
+import type { Clock } from "../../../server/clock.ts";
+import { needsLabel } from "../../../server/owned.ts";
+import type { RecipeDocument } from "../../../server/recipe.ts";
+import type { Store } from "../../../server/store.ts";
+import {
+  chipMinutes,
+  chipMinutesFrom,
+  timeToEatingLabel,
+  timeToEatingMinutes,
+} from "../../../server/time-to-eating.ts";
+import {
+  byEnglishName,
+  filterableNames,
+  nameFilter,
+  page,
+  refused,
+  stepper,
+  weekPickerPath,
+} from "./page.ts";
+
+const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
+
+function weekPage(
+  store: Store,
+  now: Date,
+  lastBackup: Date | undefined,
+  withinMinutes: number | undefined,
+) {
+  const recipes = store.recipes().toSorted(byEnglishName);
+  const plan = store.plan(now);
+  const backupDay = lastBackup?.toISOString().slice(0, 10);
+  const backupStale =
+    lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
+  const recipePath = (recipeId: string) =>
+    `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
+  const planLines = plan.map(
+    ({ recipe, multiplier }) =>
+      html`<li data-line="planned-${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
+${stepper(recipe.id, multiplier)}</li>`,
+  );
+  const needsLine = (recipe: RecipeDocument) => {
+    const needs = needsLabel(store, recipe);
+    return needs && html`<span class="quiet">${needs}</span>`;
+  };
+  const pickerLines = recipes
+    .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
+    .map(
+      (recipe) =>
+        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${[timeToEatingLabel(recipe), recipe.additions.batchRating].filter(Boolean).join(" · ")}</span>${needsLine(recipe)}</a>
+${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, true)}</li>`,
+    );
+  const chips = [...chipMinutes, undefined].map(
+    (minutes) =>
+      html`<a class="control" href="${weekPickerPath(minutes)}"${minutes === withinMinutes ? html` aria-current="true"` : ""}>${minutes === undefined ? "Any" : `${minutes} min`}</a>`,
+  );
+  return page(
+    "week",
+    html`<h1>Week</h1>
+${store.batteryLow() && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
+${backupDay === undefined ? html`<p role="alert"><b>No backup yet.</b></p>` : backupStale && html`<p role="alert"><b>Backup stale:</b> last pushed ${backupDay}.</p>`}
+${store.session(now) !== undefined && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${store.recipe(store.session(now)?.recipeId ?? "")?.source.name.english}</b></span><button>End session</button></form>`}
+<h2>Plan ${plan.length > 0 && html`<span class="count">${plan.length} ${plan.length === 1 ? "dish" : "dishes"}</span>`}</h2>
+${plan.length > 0 ? html`<ol class="lines">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
+<h2 id="pick">Pick recipes <span class="count">ready within</span></h2>
+<p class="chips">${chips}</p>
+${nameFilter("recipes")}
+<ul class="lines">${pickerLines}</ul>
+${!backupStale && html`<p class="quiet">Last backup ${backupDay}</p>`}`,
+  );
+}
+
+export function week(store: Store, clock: Clock, lastBackup: () => Date | undefined) {
+  return new Hono()
+    .get("/week", (context) => {
+      const withinMinutes = chipMinutesFrom(context.req.query("within"));
+      return context.html(weekPage(store, clock(), lastBackup(), withinMinutes));
+    })
+    .post("/plan", async (context) => {
+      const { recipe, multiplier } = await context.req.parseBody();
+      if (!store.planRecipe(String(recipe), clock(), Number(multiplier))) {
+        return context.html(
+          refused(
+            "week",
+            "Not planned",
+            "That recipe or multiplier isn't one evey knows. The plan is as it was.",
+          ),
+          400,
+        );
+      }
+      return context.redirect("/week", 303);
+    })
+    .post("/plan/remove", async (context) => {
+      const { recipe } = await context.req.parseBody();
+      store.removeFromPlan(String(recipe), clock());
+      return context.redirect("/week", 303);
+    })
+    .post("/session/end", (context) => {
+      store.endSessionFromPhone(clock());
+      return context.redirect("/week", 303);
+    });
+}

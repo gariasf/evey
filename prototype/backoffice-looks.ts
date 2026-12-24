@@ -1,6 +1,6 @@
 // PROTOTYPE for #198, never merged: looks for the backoffice's real pages, as CSS laid over
 // today's, on fixture recipes in a throwaway store. Run: npm run looks, then open port 8030.
-// ?look=today|ink|cards|noren|paper|paper-red picks one and is remembered; ?bar=off hides the switcher.
+// ?look=today|ink|cards|noren|paper|paper-red|refined picks one and is remembered; ?bar=off hides the switcher.
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,11 +8,12 @@ import { serve } from "@hono/node-server";
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { createBackoffice } from "../server/backoffice.ts";
+import { createBackoffice as createRefined } from "./refined/backoffice.ts";
 import type { Renderer } from "../server/renderer.ts";
 import { openLiveOrFixtureStore } from "../server/store.ts";
 
-const looks = { today: "Today", ink: "1 Ink", cards: "2 Cards", noren: "3 Noren", paper: "4 Paper", "paper-red": "5 Paper red" };
-const inSwitcher: string[] = ["cards", "paper", "paper-red"];
+const looks = { today: "Today", ink: "1 Ink", cards: "2 Cards", noren: "3 Noren", paper: "Paper, before", "paper-red": "5 Paper red", refined: "Paper, refined" };
+const inSwitcher: string[] = ["paper", "refined"];
 type Look = keyof typeof looks;
 const isLook = (name: string | undefined): name is Look => name !== undefined && name in looks;
 
@@ -40,8 +41,10 @@ const renderer = {
 const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 const backoffice = createBackoffice(store, () => new Date(), () => yesterday, renderer);
 
+const refined = createRefined(store, () => new Date(), () => yesterday, renderer);
+
 const styleOf = (look: Look) =>
-  (look === "today" ? [] : look === "paper-red" ? ["paper", "paper-red"] : [look])
+  (look === "today" ? [] : look === "paper-red" || look === "refined" ? ["paper", look] : [look])
     .map((sheet) => readFileSync(new URL(`${sheet}.css`, import.meta.url), "utf8"))
     .join("");
 
@@ -59,7 +62,7 @@ const app = new Hono()
     const asked = context.req.query("look");
     const remembered = getCookie(context, "look");
     const look = isLook(asked) ? asked : isLook(remembered) ? remembered : "today";
-    const response = await backoffice.fetch(context.req.raw);
+    const response = await (look === "refined" ? refined : backoffice).fetch(context.req.raw);
     if (!response.headers.get("content-type")?.startsWith("text/html")) return response;
     if (isLook(asked)) setCookie(context, "look", asked);
     const page = (await response.text())
@@ -68,4 +71,4 @@ const app = new Hono()
     return context.html(page, response.status as 200);
   });
 
-serve({ fetch: app.fetch, hostname: "0.0.0.0", port: 8030 }, () => console.log("looks on 8030"));
+serve({ fetch: app.fetch, hostname: "0.0.0.0", port: Number(process.env.PORT ?? 8030) }, ({ port }) => console.log(`looks on ${port}`));
