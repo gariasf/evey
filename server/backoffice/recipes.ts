@@ -51,15 +51,16 @@ import {
   weekPickerPath,
 } from "./page.ts";
 
+function recipeDetail(recipe: RecipeDocument) {
+  return [timeToEatingLabel(recipe), recipe.additions.batchRating].filter(Boolean).join(" · ");
+}
+
 function recipesPage(store: Store, now: Date) {
   const recipes = store.recipes().toSorted(byEnglishName);
   const plan = store.plan(now);
   const lines = recipes.map((recipe) => {
     const planned = plan.find((entry) => entry.recipe.id === recipe.id);
-    const detail = [timeToEatingLabel(recipe), recipe.additions.batchRating]
-      .filter(Boolean)
-      .join(" · ");
-    return html`<li data-name="${filterableNames(recipe)}"><a class="line-link" href="/recipes/${encodeURIComponent(recipe.id)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${detail}</span></span>
+    return html`<li data-name="${filterableNames(recipe)}"><a class="line-link" href="/recipes/${encodeURIComponent(recipe.id)}"><span class="line-text"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span></span>
 ${planned && html`<b>×${planned.multiplier}</b>`}<span class="chevron" aria-hidden="true">›</span></a></li>`;
   });
   return page(
@@ -67,7 +68,36 @@ ${planned && html`<b>×${planned.multiplier}</b>`}<span class="chevron" aria-hid
     html`<h1>Recipes <span class="quiet">${recipes.length}</span></h1>
 <p><a class="control" href="/recipes/add">Add a recipe</a></p>
 ${nameFilter("recipes")}
-<ul class="lines">${lines}</ul>`,
+<ul class="lines">${lines}</ul>
+<p><a class="text-link" href="/recipes/delete">Delete recipes</a></p>`,
+  );
+}
+
+function deletePage(store: Store, now: Date, tickedIds: string[], refusal?: string) {
+  const cookedRecipeId = store.session(now)?.recipeId;
+  const plannedIds = store.plan(now).map(({ recipe }) => recipe.id);
+  const lines = store
+    .recipes()
+    .toSorted(byEnglishName)
+    .map((recipe) => {
+      const { id, source } = recipe;
+      const keptFor =
+        id === cookedRecipeId
+          ? "being cooked"
+          : plannedIds.includes(id) && "planned: take it off the plan first";
+      const state = keptFor ? " disabled" : tickedIds.includes(id) && " checked";
+      return html`<li><label class="choice"><input type="checkbox" name="recipe" value="${id}"${state}><span class="line-text"><span class="name">${source.name.english}</span><span class="quiet">${keptFor || recipeDetail(recipe)}</span></span></label></li>`;
+    });
+  return page(
+    "recipes",
+    html`${wayBackToRecipes}
+<h1>Delete recipes</h1>
+${refusal && html`<div role="alert">Nothing was deleted: ${refusal}.</div>`}
+<p>Tick the ones to delete. They can't be brought back from here.</p>
+<form method="post" action="/recipes/delete" data-opens-next-page onsubmit="return confirm('Delete for good: ' + this.querySelectorAll(':checked').length + ' ticked?')">
+<div class="stays"><button>Delete ticked</button></div>
+<ul class="lines">${lines}</ul>
+</form>`,
   );
 }
 
@@ -374,6 +404,17 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
         return context.html(addPage(store, pastedText, [refusal]), 409);
       }
       return context.redirect(`/recipes/${approved.recipe.id}`, 303);
+    })
+    .get("/recipes/delete", (context) =>
+      context.html(deletePage(store, clock(), context.req.queries("recipe") ?? [])),
+    )
+    .post("/recipes/delete", async (context) => {
+      const ids = (await context.req.formData()).getAll("recipe").map(String);
+      const refusal = store.deleteRecipes(ids, clock());
+      if (refusal !== undefined) {
+        return context.html(deletePage(store, clock(), ids, refusal), 409);
+      }
+      return context.redirect("/recipes", 303);
     })
     .get("/recipes/:id", (context) => {
       const recipe = store.recipe(context.req.param("id"));

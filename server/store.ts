@@ -98,6 +98,7 @@ export const inputKinds = [
   "marked not owned",
   "recipe imported",
   "recipe corrected",
+  "recipe deleted",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -210,6 +211,7 @@ export function openStore(path: string) {
   );
   const selectRecipe = database.prepare("SELECT document FROM recipes WHERE id = ?");
   const selectRecipes = database.prepare("SELECT document FROM recipes");
+  const deleteRecipe = database.prepare("DELETE FROM recipes WHERE id = ?");
   const upsertPlanEntry = database.prepare(
     `INSERT INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES (?1, ?2, ?3, ?3)
     ON CONFLICT (recipe_id) DO UPDATE SET multiplier = excluded.multiplier, planned_at = excluded.planned_at`,
@@ -332,6 +334,10 @@ export function openStore(path: string) {
     }
     if (broken.length === 0) insertRecipe.run(document.id, JSON.stringify(document));
     return broken;
+  }
+
+  function recipes(): RecipeDocument[] {
+    return selectRecipes.all().map((row) => JSON.parse(row.document as string));
   }
 
   function defaultValue(name: string): number {
@@ -575,8 +581,30 @@ export function openStore(path: string) {
       const row = selectRecipe.get(id);
       return row && JSON.parse(row.document as string);
     },
-    recipes(): RecipeDocument[] {
-      return selectRecipes.all().map((row) => JSON.parse(row.document as string));
+    recipes,
+    // Deletes every recipe named, or none and says why not. An id the store doesn't hold is skipped.
+    deleteRecipes(ids: string[], at: Date): string | undefined {
+      return inTransaction(() => {
+        ageOutPlan(at);
+        const cookedRecipeId = session(at)?.recipeId;
+        const held = recipes();
+        const staying = held.filter(({ id }) => !ids.includes(id));
+        const leaving = held.filter(({ id }) => ids.includes(id));
+        for (const { id, source } of leaving) {
+          const name = source.name.english;
+          if (id === cookedRecipeId) return `${name} is being cooked`;
+          if (selectPlanEntry.get(id) !== undefined) return `${name} is planned`;
+          const user = staying.find((recipe) =>
+            recipe.source.ingredients.some(({ subRecipeId }) => subRecipeId === id),
+          );
+          if (user !== undefined) return `${user.source.name.english} uses ${name}`;
+        }
+        for (const { id } of leaving) {
+          deleteTrailToRecipe.run(id);
+          deleteRecipe.run(id);
+          insertInput.run("recipe deleted", at.toISOString());
+        }
+      });
     },
     planRecipe(recipeId: string, at: Date, multiplier = 1): boolean {
       if (!multipliers.includes(multiplier) || selectRecipe.get(recipeId) === undefined) {

@@ -367,7 +367,7 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
     join(temporaryDirectory, `fresh-${freshStoreCount}.sqlite`),
   );
   const app = createApp(renderer, freshStore, clock).backoffice;
-  const post = (path: string, fields: Record<string, string>) =>
+  const post = (path: string, fields: Record<string, string> | URLSearchParams) =>
     app.request(path, {
       method: "POST",
       headers: { Origin: "http://localhost" },
@@ -1387,6 +1387,88 @@ test("a recipe can't be corrected while it is being cooked, and can once its ses
   store.endSession(fixedNow);
   assert.equal((await approve()).status, 303);
   assert.deepEqual(store.recipe(porkId)?.source.notes, notes);
+});
+
+const cucumberId = "fixture-cucumber-pickle";
+
+function postDelete({ post }: ReturnType<typeof freshBackoffice>, ...ids: string[]) {
+  return post("/recipes/delete", new URLSearchParams(ids.map((id) => ["recipe", id])));
+}
+
+test("recipes deleted together leave Recipes, Week's picker and Kitchen, their pages answer 404, and each is logged once", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store, page } = backofficeApp;
+  const ids = store.recipes().map(({ id }) => id);
+  const response = await postDelete(backofficeApp, ...ids);
+  assert.equal(response.headers.get("location"), "/recipes");
+  assert.deepEqual(store.recipes(), []);
+  for (const path of ["/recipes", "/week"]) {
+    assert.ok(!(await page(path)).includes("Ginger pork rice bowl"), path);
+  }
+  assert.ok((await page("/kitchen")).includes("On hand (0)"));
+  assert.ok((await page(`/recipes/${porkId}`)).includes("No such recipe"));
+  await postDelete(backofficeApp, ...ids);
+  assert.deepEqual(
+    inputKindsLogged(store),
+    ids.map(() => "recipe deleted"),
+  );
+});
+
+test("the delete page ticks the recipes its link names, and offers no tick on a planned one or the one being cooked", async () => {
+  const { store, page } = freshBackoffice();
+  const plainRiceId = "fixture-plain-rice";
+  store.planRecipe(porkId, fixedNow);
+  store.planRecipe(plainRiceId, fixedNow);
+  store.saveSession({ recipeId: plainRiceId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
+  const deletePage = await page(`/recipes/delete?recipe=${cucumberId}&recipe=${porkId}`);
+  assert.match(deletePage, new RegExp(`value="${cucumberId}" checked>`));
+  assert.match(deletePage, new RegExp(`value="${porkId}" disabled>.*planned`));
+  assert.match(deletePage, new RegExp(`value="${plainRiceId}" disabled>.*being cooked`));
+  assert.equal(deletePage.match(/ checked>/g)?.length, 1);
+});
+
+test("a planned recipe, the one being cooked, or one a staying recipe uses stops the whole deletion, which says why", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  const before = store.recipes();
+  const usedId = "fixture-plain-rice";
+  const users = before.filter(({ source }) =>
+    source.ingredients.some(({ subRecipeId }) => subRecipeId === usedId),
+  );
+  const refusalOf = async (...ids: string[]) => {
+    const response = await postDelete(backofficeApp, cucumberId, ...ids);
+    assert.equal(response.status, 409);
+    assert.deepEqual(store.recipes(), before);
+    return (await response.text()).match(/Nothing was deleted: [^<]*/)?.[0] ?? "";
+  };
+  assert.ok((await refusalOf(usedId)).includes(`${users[0].source.name.english} uses`));
+  store.planRecipe(porkId, fixedNow);
+  assert.ok((await refusalOf(porkId)).includes("is planned"));
+  store.saveSession({ recipeId: porkId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
+  assert.ok((await refusalOf(porkId)).includes("is being cooked"));
+  store.removeFromPlan(porkId, fixedNow);
+  assert.equal((await postDelete(backofficeApp, usedId, ...users.map(({ id }) => id))).status, 303);
+  assert.equal(store.recipes().length, before.length - 1 - users.length);
+});
+
+test("a deleted recipe's steps and session end leave the undo trail", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  store.planRecipe(porkId, fixedNow);
+  store.saveSession({ recipeId: porkId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
+  store.endSession(fixedNow);
+  assert.equal((await postDelete(backofficeApp, porkId)).status, 303);
+  assert.equal(store.popTrail(), undefined);
+});
+
+test("a deletion posted from another site is refused", async () => {
+  const response = await backoffice.request("/recipes/delete", {
+    method: "POST",
+    headers: { Origin: "http://elsewhere.example" },
+    body: new URLSearchParams({ recipe: porkId }),
+  });
+  assert.equal(response.status, 403);
+  assert.notEqual(store.recipe(porkId), undefined);
 });
 
 test("a correction can't make a recipe its own sub-recipe", async () => {
