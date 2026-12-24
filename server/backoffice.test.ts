@@ -145,7 +145,6 @@ function pickerListed(page: string) {
   ].map(([, name, estimate]) => `${name}: ${estimate}`);
 }
 
-// Week's picker as its groups, each recipe with what it says it lacks.
 function pickerGroups(page: string): Record<string, string[]> {
   const [, picker] = page.split('id="picker"');
   return Object.fromEntries(
@@ -2196,12 +2195,26 @@ test("an ingredient on two lines counts once, and one with no shop is never miss
   assert.deepEqual(groups["Can cook now"], ["Tofu miso soup"], "its water has no shop");
 });
 
+test("a sub-recipe's dish is never missing, even one a shop sells", async () => {
+  const backofficeApp = await weekWithOnHand(...porkBowl);
+  backofficeApp.store.putIngredient({
+    key: "cooked-rice",
+    name: "cooked rice",
+    owner: { shelfName: "Microwave rice", shop: "supermarket", staple: false },
+  });
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], [
+    "Ginger pork rice bowl",
+  ]);
+});
+
 test("food a planned recipe uses still counts for the others", async () => {
   const backofficeApp = await weekWithOnHand(...porkBowl, ...cucumberPickle);
-  const both = ["Ginger pork rice bowl", "Quick cucumber pickle"];
-  assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], both);
+  const bothRecipes = ["Ginger pork rice bowl", "Quick cucumber pickle"];
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], bothRecipes);
   await backofficeApp.post("/plan", { recipe: porkId, multiplier: "6" });
-  assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], both);
+  const pageWithPlan = await backofficeApp.page("/week");
+  assert.deepEqual(planListed(pageWithPlan), ["Ginger pork rice bowl ×6"]);
+  assert.deepEqual(pickerGroups(pageWithPlan)["Can cook now"], bothRecipes);
 });
 
 test("each chip filters all three groups, a group with no recipe that fits is left out, and + plans from each group", async () => {
@@ -2211,11 +2224,11 @@ test("each chip filters all three groups, a group with no recipe that fits is le
     ...porkBowl.filter((key) => key !== "mirin"),
     ...pancake.filter((key) => key !== "egg"),
   );
-  const slowPancake =
+  const pancakeRecipe =
     backofficeApp.store.recipe("fixture-chicken-cabbage-pancake") ?? assert.fail("no pancake");
   backofficeApp.store.importRecipe({
-    ...slowPancake,
-    additions: { ...slowPancake.additions, handsOnMinutes: 35 },
+    ...pancakeRecipe,
+    additions: { ...pancakeRecipe.additions, handsOnMinutes: 35 },
   });
   const [pickle, rice] = ["Quick cucumber pickle", "Plain rice"];
   const [porkAway, pancakeAway] = [
@@ -2223,19 +2236,23 @@ test("each chip filters all three groups, a group with no recipe that fits is le
     "Chicken and cabbage pancake | needs egg",
   ];
   const [soup, curry] = ["Tofu miso soup | 2 to buy", "Chicken and vegetable curry | 16 to buy"];
-  const quick = { "Can cook now": [pickle], "One item away": [porkAway], "The rest": [soup] };
-  const all = {
+  const groupsUpTo30Min = {
+    "Can cook now": [pickle],
+    "One item away": [porkAway],
+    "The rest": [soup],
+  };
+  const allGroups = {
     "Can cook now": [rice, pickle],
     "One item away": [pancakeAway, porkAway],
     "The rest": [soup, curry],
   };
   const groupsWithin = async (within: string) =>
     pickerGroups(await backofficeApp.page(`/week?within=${within}`));
-  assert.deepEqual(await groupsWithin("20"), quick);
-  assert.deepEqual(await groupsWithin("30"), quick);
-  assert.deepEqual(await groupsWithin("45"), { ...all, "The rest": [soup] });
-  assert.deepEqual(await groupsWithin("60"), all);
-  assert.deepEqual(pickerGroups(await backofficeApp.page("/week")), all);
+  assert.deepEqual(await groupsWithin("20"), groupsUpTo30Min);
+  assert.deepEqual(await groupsWithin("30"), groupsUpTo30Min);
+  assert.deepEqual(await groupsWithin("45"), { ...allGroups, "The rest": [soup] });
+  assert.deepEqual(await groupsWithin("60"), allGroups);
+  assert.deepEqual(pickerGroups(await backofficeApp.page("/week")), allGroups);
 
   const [, picker] = (await backofficeApp.page("/week?within=20")).split('id="picker"');
   for (const [, recipe, multiplier] of picker.matchAll(

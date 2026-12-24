@@ -2,13 +2,13 @@
 // order. pantry.ts holds the on-hand rules and owned.ts what counts as owned.
 import { dayOf } from "./days.ts";
 import { notOwned } from "./owned.ts";
-import type { Ingredient, RecipeDocument } from "./recipe.ts";
+import { byEnglishName, type Ingredient, type RecipeDocument } from "./recipe.ts";
 import type { Store } from "./store.ts";
 import { timeToEatingMinutes } from "./time-to-eating.ts";
 
 export const cookGroups = ["can cook now", "one item away", "the rest"] as const;
 export type CookGroup = (typeof cookGroups)[number];
-export type RecipeToCook = {
+export type CookOption = {
   recipe: RecipeDocument;
   group: CookGroup;
   // Each distinct ingredient not on hand.
@@ -17,18 +17,25 @@ export type RecipeToCook = {
   minutesToEating: number;
 };
 
-export function recipesToCook(store: Store, now: Date, withinMinutes = Infinity): RecipeToCook[] {
+// Food a lapsed session used counts as on hand until store.session has been asked for it.
+export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): CookOption[] {
   const today = dayOf(now);
+  const notOnHandByKey = new Map(
+    store
+      .ingredients()
+      .filter(({ key }) => !store.onHand(key, today))
+      .map((ingredient) => [ingredient.key, ingredient]),
+  );
   return store
     .recipes()
     .map((recipe) => {
-      const missing = missingIngredients(store, recipe, today);
-      const recipeNotOwned = notOwned(store, recipe);
+      const missing = missingIngredients(recipe, notOnHandByKey);
+      const itemsNotOwned = notOwned(store, recipe);
       return {
         recipe,
-        group: groupOf(missing.length, recipeNotOwned.length),
+        group: groupOf(missing.length, itemsNotOwned.length),
         missing,
-        notOwned: recipeNotOwned,
+        notOwned: itemsNotOwned,
         minutesToEating: timeToEatingMinutes(recipe),
       };
     })
@@ -38,17 +45,18 @@ export function recipesToCook(store: Store, now: Date, withinMinutes = Infinity)
         cookGroups.indexOf(first.group) - cookGroups.indexOf(second.group) ||
         Number(first.notOwned.length > 0) - Number(second.notOwned.length > 0) ||
         first.missing.length - second.missing.length ||
-        first.recipe.source.name.english.localeCompare(second.recipe.source.name.english),
+        byEnglishName(first.recipe, second.recipe),
     );
 }
 
-function missingIngredients(store: Store, recipe: RecipeDocument, today: string): Ingredient[] {
+function missingIngredients(
+  recipe: RecipeDocument,
+  notOnHandByKey: Map<string, Ingredient>,
+): Ingredient[] {
   const keys = recipe.source.ingredients
     .filter((line) => line.subRecipeId === undefined)
     .map((line) => line.ingredientKey);
-  return [...new Set(keys)]
-    .filter((key) => !store.onHand(key, today))
-    .flatMap((key) => store.ingredient(key) ?? []);
+  return [...new Set(keys)].flatMap((key) => notOnHandByKey.get(key) ?? []);
 }
 
 function groupOf(missingCount: number, notOwnedCount: number): CookGroup {

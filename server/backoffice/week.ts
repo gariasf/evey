@@ -2,7 +2,7 @@
 // post to.
 import { Hono } from "hono";
 import { html } from "hono/html";
-import { type CookGroup, cookGroups, type RecipeToCook, recipesToCook } from "../can-cook.ts";
+import { type CookGroup, type CookOption, cookGroups, cookOptions } from "../can-cook.ts";
 import type { Clock } from "../clock.ts";
 import { needsLabel } from "../owned.ts";
 import type { Store } from "../store.ts";
@@ -32,7 +32,7 @@ const groupTitles: Record<CookGroup, string> = {
   "the rest": "The rest",
 };
 
-function toBuyLabel({ group, missing }: RecipeToCook) {
+function toBuyLabel({ group, missing }: CookOption) {
   if (missing.length === 0) return "";
   return group === "one item away" ? `needs ${missing[0].name}` : `${missing.length} to buy`;
 }
@@ -55,19 +55,19 @@ function weekPage(
       html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
 ${stepper(recipe.id, multiplier)}</li>`,
   );
-  const pickerLine = (recipeToCook: RecipeToCook) => {
-    const { recipe } = recipeToCook;
+  const pickerLine = (cookOption: CookOption) => {
+    const { recipe } = cookOption;
     const labels = [
-      toBuyLabel(recipeToCook),
+      toBuyLabel(cookOption),
       cookedLabel(store.timesCooked(recipe.id)),
-      needsLabel(recipeToCook.notOwned),
+      needsLabel(cookOption.notOwned),
     ];
     return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${labels.map((label) => label && html`<span class="quiet">${label}</span>`)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`;
   };
-  const toCook = recipesToCook(store, now, withinMinutes);
+  const options = cookOptions(store, now, withinMinutes);
   const pickerGroups = cookGroups.map((group) => {
-    const lines = toCook.filter((recipeToCook) => recipeToCook.group === group).map(pickerLine);
+    const lines = options.filter((cookOption) => cookOption.group === group).map(pickerLine);
     return (
       lines.length > 0 &&
       html`<section><h2>${groupTitles[group]}</h2>

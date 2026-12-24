@@ -14,10 +14,10 @@ export function ownableNames(store: Store): string[] {
 // The equipment and utensils the recipe needs that are not owned, by name.
 export function notOwned(store: Store, recipe: RecipeDocument): string[] {
   const airFryerStandsIn = Boolean(recipe.additions.airFryerNote) && store.isOwned("air fryer");
-  const missing = itemsToGetOut(recipe).filter(
+  const itemsNotOwned = itemsToGetOut(recipe).filter(
     (name) => !store.isOwned(name) && !(name === "fryer" && airFryerStandsIn),
   );
-  return [...new Set(missing)];
+  return [...new Set(itemsNotOwned)];
 }
 
 // "needs: mortar · small pot", or undefined when everything the recipe needs is owned.

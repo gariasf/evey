@@ -369,7 +369,10 @@ function glideFrom(before) {
   const movedBy = new Map();
   if (before.blocks.length === after.blocks.length) {
     after.blocks.forEach(({ element, place }, index) => {
-      const move = moveBetween(before.blocks[index].place, place);
+      const earlier = before.blocks[index].place;
+      const wasHidden = earlier.height === 0;
+      if (wasHidden) return;
+      const move = moveBetween(earlier, place);
       movedBy.set(element, move);
       glide(element, move);
     });
@@ -550,10 +553,6 @@ export function refused(section: Section, title: string, message: string) {
 <p>${message}</p>
 <p><a class="control" href="/${section}">Back to ${sectionTitles[section]}</a></p>`,
   );
-}
-
-export function byEnglishName(first: RecipeDocument, second: RecipeDocument) {
-  return first.source.name.english.localeCompare(second.source.name.english);
 }
 
 export function nameFilter(listed: "recipes" | "ingredients") {

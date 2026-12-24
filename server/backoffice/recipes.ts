@@ -5,6 +5,7 @@ import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
 import { needsLabel, notOwned } from "../owned.ts";
 import {
+  byEnglishName,
   contentHash,
   type Ingredient,
   type RecipeDocument,
@@ -40,7 +41,6 @@ import {
   textIn,
 } from "./ingredient-fields.ts";
 import {
-  byEnglishName,
   filterableNames,
   nameFilter,
   page,

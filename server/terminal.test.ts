@@ -1416,7 +1416,6 @@ async function cookedOnWeek(terminal: ReturnType<typeof freshTerminal>, recipeNa
   return line.match(/cooked [^<]*/)?.[0];
 }
 
-// Week's picker as its groups, each recipe with what it says it lacks.
 async function groupsOnWeek(
   terminal: ReturnType<typeof freshTerminal>,
 ): Promise<Record<string, string[]>> {
@@ -1452,12 +1451,12 @@ const porkBowlKeys = ["pork-shoulder", "ginger", "soy-sauce", "mirin", "neutral-
 test("food ticked on Saturday and one recipe cooked on Sunday: on Thursday, with nothing pressed since, Week's groups count every staple not flagged out and the fresh food still within its shelf life", async () => {
   let now = new Date("2026-12-05T10:00:00Z");
   const terminal = freshTerminal(() => now);
-  await terminal.postFromPhone("/kitchen/ingredients/cucumber", {
-    kind: "fresh",
-    shelfLifeDays: "3",
-    shop: "market",
-    shelfName: "Mini cucumbers",
-  });
+  await terminal.postFromPhone("/defaults", { "plan age days": "7", "fresh shelf life days": "4" });
+  for (const key of ["cabbage", "chicken-thigh", "tofu"]) {
+    const fields = { kind: "fresh", shelfLifeDays: "5", shop: "market", shelfName: key };
+    const response = await terminal.postFromPhone(`/kitchen/ingredients/${key}`, fields);
+    assert.equal(response.status, 303);
+  }
   await tapOnKitchen(terminal, "put-on", ...porkBowlKeys, "cucumber", "tofu", "miso");
   await tapOnKitchen(terminal, "put-on", "flour", "egg", "cabbage", "chicken-thigh");
   await tapOnKitchen(terminal, "put-on", "okonomi-sauce", "mayonnaise", "rice", "kombu");
