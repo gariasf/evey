@@ -37,6 +37,19 @@ function toBuyLabel({ group, missing }: CookOption) {
   return group === "one item away" ? `needs ${missing[0].name}` : `${missing.length} to buy`;
 }
 
+function rowLabel(cookOption: CookOption) {
+  const { stepCount, timesCooked } = cookOption;
+  const steps = `${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
+  return [toBuyLabel(cookOption), steps, cookedLabel(timesCooked)].filter(Boolean).join(" · ");
+}
+
+function plannedLabel(cookOption: CookOption) {
+  return cookOption.group === "can cook now" ? "can cook now" : toBuyLabel(cookOption);
+}
+
+const quietLines = (labels: (string | undefined)[]) =>
+  labels.map((label) => label && html`<span class="quiet">${label}</span>`);
+
 function weekPage(
   store: Store,
   now: Date,
@@ -50,19 +63,17 @@ function weekPage(
   const cookedRecipe = store.recipe(store.session(now)?.recipeId ?? "");
   const recipePath = (recipeId: string) =>
     `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
-  const planLines = plan.map(
-    ({ recipe, multiplier }) =>
-      html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
-${stepper(recipe.id, multiplier)}</li>`,
-  );
+  const optionsById = new Map(cookOptions(store, now).map((option) => [option.recipe.id, option]));
+  const planLines = plan.map(({ recipe, multiplier }) => {
+    const cookOption = optionsById.get(recipe.id);
+    const labels = cookOption && [plannedLabel(cookOption), needsLabel(cookOption.notOwned)];
+    return html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span>${labels && quietLines(labels)}</a>
+${stepper(recipe.id, multiplier)}</li>`;
+  });
   const pickerLine = (cookOption: CookOption) => {
     const { recipe } = cookOption;
-    const labels = [
-      toBuyLabel(cookOption),
-      cookedLabel(store.timesCooked(recipe.id)),
-      needsLabel(cookOption.notOwned),
-    ];
-    return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${labels.map((label) => label && html`<span class="quiet">${label}</span>`)}</a>
+    const labels = [rowLabel(cookOption), needsLabel(cookOption.notOwned)];
+    return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${quietLines(labels)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`;
   };
   const options = cookOptions(store, now, withinMinutes);

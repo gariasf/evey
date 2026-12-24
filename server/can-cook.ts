@@ -15,6 +15,8 @@ export type CookOption = {
   missing: Ingredient[];
   notOwned: string[];
   minutesToEating: number;
+  stepCount: number;
+  timesCooked: number;
 };
 
 // Food a lapsed session used counts as on hand until store.session has been asked for it.
@@ -37,6 +39,8 @@ export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): 
         missing,
         notOwned: itemsNotOwned,
         minutesToEating: timeToEatingMinutes(recipe),
+        stepCount: recipe.source.steps.length,
+        timesCooked: store.timesCooked(recipe.id),
       };
     })
     .filter(({ minutesToEating }) => minutesToEating <= withinMinutes)
@@ -45,6 +49,8 @@ export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): 
         cookGroups.indexOf(first.group) - cookGroups.indexOf(second.group) ||
         Number(first.notOwned.length > 0) - Number(second.notOwned.length > 0) ||
         first.missing.length - second.missing.length ||
+        Number(second.timesCooked > 0) - Number(first.timesCooked > 0) ||
+        first.stepCount - second.stepCount ||
         byEnglishName(first.recipe, second.recipe),
     );
 }

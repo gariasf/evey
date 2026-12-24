@@ -1428,7 +1428,7 @@ async function groupsOnWeek(
         group.split("</h2>")[0],
         [...group.matchAll(/<span class="name">(.*?)<\/span>([\s\S]*?)<\/a>/g)].map(
           ([, name, details]) =>
-            [name, ...(details.match(/(?<=>)(?:needs|\d+ to buy)[^<]*/g) ?? [])].join(" | "),
+            [name, ...(details.match(/(?<=>)(?:needs|\d+ to buy).*?(?= ·|<)/g) ?? [])].join(" | "),
         ),
       ])
       .slice(1),
@@ -1466,8 +1466,8 @@ test("food ticked on Saturday and one recipe cooked on Sunday: on Thursday, with
   await walkToSessionEnd(terminal, 4);
   now = new Date("2026-12-10T18:30:00Z");
   assert.deepEqual(await groupsOnWeek(terminal), {
-    "Can cook now": ["Chicken and cabbage pancake", "Tofu miso soup"],
-    "One item away": ["Plain rice | needs kombu", "Quick cucumber pickle | needs cucumber"],
+    "Can cook now": ["Tofu miso soup", "Chicken and cabbage pancake"],
+    "One item away": ["Quick cucumber pickle | needs cucumber", "Plain rice | needs kombu"],
     "The rest": ["Ginger pork rice bowl | 2 to buy", "Chicken and vegetable curry | 17 to buy"],
   });
 });
@@ -1512,6 +1512,86 @@ test("each last Next adds one to how often Week's picker says that recipe was co
     "cooked 4 times",
   ]);
   assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), undefined);
+});
+
+async function cook(
+  terminal: ReturnType<typeof freshTerminal>,
+  recipeId: string,
+  stepCount: number,
+) {
+  const lastStep = await openStep(terminal, recipeId, stepCount);
+  await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+}
+
+function importDish(freshStore: Store, name: string, missingKeys: string[], stepCount: number) {
+  const pickle = freshStore.recipe("fixture-cucumber-pickle");
+  assert.ok(pickle);
+  const id = `dish-${name}`;
+  const steps = Array.from({ length: stepCount }, (_, index) => ({
+    id: `step-${index}`,
+    text: "Stir",
+    inputs: index === 0 ? missingKeys : [`step-${index - 1}`],
+  }));
+  const source = {
+    ...pickle.source,
+    name: { romaji: name, english: `Dish ${name}` },
+    ingredients: missingKeys.map((key) => ({ id: key, ingredientKey: key })),
+    steps,
+    displayOrder: steps.map((step) => step.id),
+  };
+  assert.deepEqual(freshStore.importRecipe({ ...pickle, id, source }), []);
+  return id;
+}
+
+test("inside a group recipes come by fewest missing, then cooked before, then fewest steps, then name; how many times one was cooked does not count", async () => {
+  const terminal = freshTerminal();
+  const two = ["tofu", "miso"];
+  const three = [...two, "egg"];
+  importDish(terminal.store, "B", three, 3);
+  importDish(terminal.store, "A", three, 3);
+  importDish(terminal.store, "C", three, 2);
+  const cookedThreeTimes = importDish(terminal.store, "D", three, 5);
+  const cookedOnce = importDish(terminal.store, "E", three, 4);
+  importDish(terminal.store, "F", two, 6);
+  for (let timesCooked = 0; timesCooked < 3; timesCooked++) {
+    await cook(terminal, cookedThreeTimes, 5);
+  }
+  await cook(terminal, cookedOnce, 4);
+  const { "The rest": theRest } = await groupsOnWeek(terminal);
+  assert.deepEqual(
+    theRest.filter((recipe) => recipe.startsWith("Dish")),
+    [
+      "Dish F | 2 to buy",
+      "Dish E | 3 to buy",
+      "Dish D | 3 to buy",
+      "Dish C | 3 to buy",
+      "Dish A | 3 to buy",
+      "Dish B | 3 to buy",
+    ],
+  );
+});
+
+test("a picker row says what is to buy, its steps and how often it was cooked, and leaves out what is zero", async () => {
+  const terminal = freshTerminal();
+  const single = importDish(terminal.store, "single", ["egg"], 1);
+  const rowOf = async (recipeName: string) => {
+    const page = await (await terminal.backoffice.request("/week")).text();
+    const [, picker] = page.split('id="picker"');
+    const line = picker.split("<li ").find((text) => text.includes(`>${recipeName}</span>`));
+    return [...(line ?? "").matchAll(/<span class="quiet">(.*?)</g)].map(([, shown]) => shown)[1];
+  };
+  assert.equal(await rowOf("Plain rice"), "2 to buy · 4 steps");
+  await cook(terminal, "fixture-plain-rice", 4);
+  await cook(terminal, "fixture-plain-rice", 4);
+  assert.equal(await rowOf("Plain rice"), "2 to buy · 4 steps · cooked twice");
+  await tapOnKitchen(terminal, "put-on", "rice");
+  assert.equal(await rowOf("Plain rice"), "needs kombu · 4 steps · cooked twice");
+  await tapOnKitchen(terminal, "put-on", "kombu");
+  assert.equal(await rowOf("Plain rice"), "4 steps · cooked twice");
+  await tapOnKitchen(terminal, "put-on", "egg");
+  assert.equal(await rowOf("Dish single"), "1 step");
+  await cook(terminal, single, 1);
+  assert.equal(await rowOf("Dish single"), "needs egg · 1 step · cooked once");
 });
 
 test("a long Move right after the last Next takes back that session's cooked record and leaves the one before", async () => {
