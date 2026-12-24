@@ -67,6 +67,7 @@ button:disabled { opacity: 0.35; }
 output { min-width: 2.4rem; text-align: center; font-weight: 600; }
 input, select, textarea { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
 textarea { min-height: 12rem; padding: 0.7rem; }
+.prompt { min-height: 7rem; color: var(--quiet); font-size: 0.9rem; }
 [role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
 .cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
 .cooking span { flex: 1; }
@@ -200,6 +201,15 @@ document.addEventListener("submit", async (event) => {
     redrawn = redrawFrom(await drawn.text());
   } catch {}
   if (!redrawn) location.reload();
+});
+// navigator.clipboard is missing on http://, where the backoffice is.
+document.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-copies]");
+  if (!button) return;
+  const field = document.getElementById(button.dataset.copies);
+  field.focus();
+  field.setSelectionRange(0, field.value.length);
+  button.textContent = document.execCommand("copy") ? "Copied" : "Not copied: use the phone's own Copy";
 });
 // Going back restores the page as it was left, with a plan another page may have changed since.
 addEventListener("pageshow", (event) => {
