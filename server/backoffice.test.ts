@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { createApp } from "./app.ts";
-import { equipmentKinds } from "./recipe.ts";
+import { equipmentKinds, type RecipeDocument } from "./recipe.ts";
 import { createRenderer } from "./renderer.ts";
-import { openLiveOrFixtureStore, type Store } from "./store.ts";
+import { openLiveOrFixtureStore, openStore, type Store } from "./store.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-backoffice-"));
 const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
@@ -1007,6 +1007,38 @@ test("a new ingredient matched to one evey knows makes the recipe use that one, 
   );
   assert.equal(store.ingredient("goose-egg"), undefined);
   assert.equal(store.ingredients().length, ingredientsBefore + 1);
+});
+
+test("a new ingredient's key may hold accented letters", async () => {
+  const document = toastDocument();
+  document.source.ingredients[1].ingredientKey = "crème-fraîche";
+  const response = await freshBackoffice().post("/recipes/review", {
+    pasted: JSON.stringify(document),
+  });
+  assert.ok((await response.text()).includes("<legend>crème fraîche</legend>"));
+});
+
+test("with no shops, review says a new ingredient will count as always on hand", async () => {
+  const emptyStore = openStore(join(temporaryDirectory, "empty.sqlite"));
+  const response = await createApp(renderer, emptyStore, () => fixedNow).backoffice.request(
+    "/recipes/review",
+    {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams({ pasted: pastedWithTwoNewIngredients() }),
+    },
+  );
+  assert.ok((await response.text()).includes("so each joins as always on hand"));
+  emptyStore.close();
+});
+
+test("a recipe the store refuses leaves none of its new ingredients behind", () => {
+  const { store } = freshBackoffice();
+  const document = { ...toastDocument(), id: "fixture-broken" } as RecipeDocument;
+  document.source.steps[0].inputs.pop();
+  const sumac = { key: "sumac", name: "sumac" };
+  assert.throws(() => store.approveRecipe(document, [sumac], fixedNow));
+  assert.equal(store.ingredient("sumac"), undefined);
 });
 
 for (const [field, answer] of [

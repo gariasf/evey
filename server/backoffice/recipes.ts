@@ -8,10 +8,11 @@ import type { Ingredient, RecipeDocument, Step, Timer } from "../recipe.ts";
 import { type PastedRecipe, readPastedRecipe, withIngredientKeys } from "../recipe-import.ts";
 import { recipePrompt } from "../recipe-prompt.ts";
 import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
-import type { Store } from "../store.ts";
+import type { Shop, Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
 import {
   kindField,
+  option,
   ownerHalfFrom,
   shelfNameField,
   shopField,
@@ -159,30 +160,40 @@ ${pasteForm(pastedText)}`,
   );
 }
 
+// Enter in a field presses a form's first button, so a disabled one keeps it from approving.
+const noApprovalByEnter = html`<button disabled hidden></button>`;
+
 type ReviewedRecipe = Exclude<PastedRecipe, { problems: string[] }>;
 
-function newIngredientFields(store: Store, { key, name, owner }: Ingredient) {
-  const known = store
-    .ingredients()
-    .sort((first, second) => first.name.localeCompare(second.name))
-    .map((ingredient) => html`<option value="${ingredient.key}">${ingredient.name}</option>`);
+function newIngredientFields(
+  { key, name, owner }: Ingredient,
+  knownOptions: unknown[],
+  shops: Shop[],
+) {
   return html`<fieldset><legend>${name}</legend>
-<label>Does evey know it under another name? <select name="${key}.sameAs"><option value="">No, add it</option>${known}</select></label>
+<label>Does evey know it under another name? <select name="${key}.sameAs">${option("", "No, add it")}${knownOptions}</select></label>
 <details id="new-${key}"><summary>Change how it joins</summary>
 <label>Name <input type="text" name="${key}.name" value="${name}"></label>
 ${kindField(owner, `${key}.`)}
-${shopField(owner, store.shops(), `${key}.`)}
+${shopField(owner, shops, `${key}.`)}
 ${shelfNameField(owner, `${key}.`)}</details></fieldset>`;
 }
 
 function newIngredientsSection(store: Store, newIngredients: Ingredient[]) {
-  const [firstShop] = store.shops();
+  const shops = store.shops();
+  const knownOptions = store
+    .ingredients()
+    .sort((first, second) => first.name.localeCompare(second.name))
+    .map(({ key, name }) => option(key, name));
+  const joining =
+    shops.length > 0
+      ? `Each joins as fresh food from ${shops[0].name}, unless you say otherwise.`
+      : "You have no shops on Kitchen, so each joins as always on hand and never reaches the shopping list.";
   return html`<h2>New to evey</h2>
-<p>Each joins as fresh food ${firstShop ? `from ${firstShop.name}` : "with no shop"}, unless you say otherwise.</p>
-${newIngredients.map((ingredient) => newIngredientFields(store, ingredient))}`;
+<p>${joining}</p>
+${newIngredients.map((ingredient) => newIngredientFields(ingredient, knownOptions, shops))}`;
 }
 
-// Undefined when an answer is one the review doesn't offer.
 function withAnswers(
   store: Store,
   { recipe, newIngredients }: ReviewedRecipe,
@@ -215,6 +226,7 @@ function reviewPage(
     html`${wayBackToRecipes}
 <div role="alert">Not in evey yet. Compare it with its source, then approve it.</div>
 <form method="post" action="/recipes/approve" class="stacked" data-opens-next-page>
+${noApprovalByEnter}
 <textarea name="pasted" hidden>${pastedText}</textarea>
 ${newIngredients.length > 0 && newIngredientsSection(store, newIngredients)}
 <button>Approve</button>

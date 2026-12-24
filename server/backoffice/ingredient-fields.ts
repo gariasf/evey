@@ -1,5 +1,5 @@
-// The form fields for an ingredient's owner half, shared by Kitchen and by a recipe's review. A
-// prefix on each field's name lets one form hold several ingredients.
+// The form fields for an ingredient's owner half, and how a posted form is read. A prefix on each
+// field's name lets one form hold several ingredients.
 import { html } from "hono/html";
 import type { OwnerHalf } from "../recipe.ts";
 import { largestDefault, type Shop } from "../store.ts";
@@ -15,7 +15,7 @@ export const isDayCount = (days: number) =>
 export const textIn = (fields: Record<string, unknown>, name: string) =>
   String(fields[name] ?? "").trim();
 
-const option = (value: string, label: string, selected: boolean) =>
+export const option = (value: string, label: string, selected = false) =>
   html`<option value="${value}"${selected && " selected"}>${label}</option>`;
 
 export function kindField(owner: OwnerHalf | undefined, prefix = "") {

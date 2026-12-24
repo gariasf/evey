@@ -49,7 +49,7 @@ function unknownKeys({ source }: RecipeDocument, store: Pick<Store, "ingredient"
 
 function malformedKeys(keys: string[]) {
   return keys
-    .filter((key) => !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(key))
+    .filter((key) => !/^[\p{Ll}\d]+(-[\p{Ll}\d]+)*$/u.test(key))
     .map((key) => `new ingredient key: ${key} should be lower-case words joined by dashes`);
 }
 
