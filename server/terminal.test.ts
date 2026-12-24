@@ -99,8 +99,10 @@ function planOnly(recipeId: string, multiplier = 1) {
   return store.planRecipe(recipeId, fixedNow, multiplier);
 }
 
-function freshTerminal(clock: Clock = fixedClock) {
-  const storePath = join(temporaryDirectory, `fresh-${freshStores.length}.sqlite`);
+function freshTerminal(
+  clock: Clock = fixedClock,
+  storePath = join(temporaryDirectory, `fresh-${freshStores.length}.sqlite`),
+) {
   const freshStore = openLiveOrFixtureStore(undefined, storePath);
   freshStores.push(freshStore);
   const apps = createApp(renderer, freshStore, clock);
@@ -1377,7 +1379,7 @@ test("the last Next takes out the fresh ingredients its recipe used and leaves i
   );
 });
 
-test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed with a step done takes out the fresh ingredients its recipe used and leaves its staples", async () => {
+test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed with a step done takes out the fresh ingredients its recipe used, leaves its staples, and does not count as cooked", async () => {
   let now = fixedNow;
   const ways: [string, (terminal: ReturnType<typeof freshTerminal>) => unknown][] = [
     [
@@ -1401,7 +1403,80 @@ test("a session that ages out after 12 h, is ended from the phone, or has its re
     assert.deepEqual(onHandOn(terminal), pantryKeys, way);
     await endSession(terminal);
     assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"], way);
+    assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), undefined, way);
   }
+});
+
+async function cookedOnWeek(terminal: ReturnType<typeof freshTerminal>, recipeName: string) {
+  const [, picker] = (await (await terminal.backoffice.request("/week")).text()).split(
+    'id="picker"',
+  );
+  const line = picker.split("<li ").find((text) => text.includes(`>${recipeName}</span>`));
+  assert.ok(line, recipeName);
+  return line.match(/cooked [^<]*/)?.[0];
+}
+
+test("each last Next adds one to how often Week's picker says that recipe was cooked, and to no other's", async () => {
+  const terminal = freshTerminal();
+  const labels: (string | undefined)[] = [];
+  for (let session = 0; session < 4; session++) {
+    labels.push(await cookedOnWeek(terminal, "Plain rice"));
+    const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
+    assert.equal(await cookedOnWeek(terminal, "Plain rice"), labels.at(-1), "on the last step");
+    await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  }
+  labels.push(await cookedOnWeek(terminal, "Plain rice"));
+  assert.deepEqual(labels, [
+    undefined,
+    "cooked once",
+    "cooked twice",
+    "cooked 3 times",
+    "cooked 4 times",
+  ]);
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), undefined);
+});
+
+test("a long Move right after the last Next takes back that session's cooked record and leaves the one before", async () => {
+  const terminal = freshTerminal();
+  for (const labelAfterUndo of [undefined, "cooked once"]) {
+    const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
+    const homeAfter = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+    const reopened = await undo(terminal, homeAfter);
+    assert.equal(await cookedOnWeek(terminal, "Plain rice"), labelAfterUndo);
+    await terminal.post(nextPress(reopened.headers.get(terminalHeaders.frameId)));
+  }
+  assert.equal(await cookedOnWeek(terminal, "Plain rice"), "cooked twice");
+});
+
+test("a corrected recipe keeps how often it was cooked; deleted and imported again, it was never cooked", async () => {
+  const terminal = freshTerminal();
+  const lastStep = await openStep(terminal, porkBowlId, 4);
+  await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), "cooked once");
+  correctPork(terminal.store);
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork"), "cooked once");
+  const corrected = terminal.store.recipe(porkBowlId);
+  assert.ok(corrected);
+  await terminal.postFromPhone("/recipes/delete", { recipe: porkBowlId });
+  assert.equal(terminal.store.recipe(porkBowlId), undefined);
+  assert.deepEqual(terminal.store.importRecipe(corrected), []);
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork"), undefined);
+});
+
+test("a store from before cooked sessions were kept opens, and a long Move reopens the session that had just ended in it", async () => {
+  const { store: seeded, storePath } = freshTerminal();
+  seeded.saveOpened({ screen: "session ended" });
+  execFileSync("sqlite3", [
+    storePath,
+    `DROP TABLE cooked_sessions;
+    INSERT INTO trail (entry) VALUES
+      ('{"undoes":"session end","recipeId":"fixture-plain-rice","stepsDone":["rinse","soak","cook"],"roundsDone":0,"timers":[],"multiplier":2,"plannedAt":"2026-12-06T18:00:00.000Z","firstPlannedAt":"2026-12-06T18:00:00.000Z","usedUp":[]}');`,
+  ]);
+  const terminal = freshTerminal(fixedClock, storePath);
+  const reopened = await terminal.post(undoPress(null));
+  assert.equal(answersInSession(reopened), true);
+  assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×2"]);
+  assert.equal(await cookedOnWeek(terminal, "Plain rice"), undefined);
 });
 
 test("the terminal is answered while a pasted recipe is still being measured", async () => {

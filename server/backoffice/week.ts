@@ -25,6 +25,11 @@ import {
 
 const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
 
+function cookedLabel(timesCooked: number) {
+  if (timesCooked === 0) return "";
+  return `cooked ${["once", "twice"][timesCooked - 1] ?? `${timesCooked} times`}`;
+}
+
 function weekPage(
   store: Store,
   now: Date,
@@ -48,11 +53,15 @@ ${stepper(recipe.id, multiplier)}</li>`,
     const needs = needsLabel(store, recipe);
     return needs && html`<span class="quiet">${needs}</span>`;
   };
+  const cookedLine = (recipe: RecipeDocument) => {
+    const cooked = cookedLabel(store.timesCooked(recipe.id));
+    return cooked && html`<span class="quiet">${cooked}</span>`;
+  };
   const pickerLines = recipes
     .filter((recipe) => withinMinutes === undefined || timeToEatingMinutes(recipe) <= withinMinutes)
     .map(
       (recipe) =>
-        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${needsLine(recipe)}</a>
+        html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${cookedLine(recipe)}${needsLine(recipe)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`,
     );
   const chips = [...chipMinutes, undefined].map(

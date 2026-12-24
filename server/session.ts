@@ -109,7 +109,7 @@ export function pressNext(
       return;
     }
   }
-  return store.endSession(at) ? { screen: "session ended" } : undefined;
+  return store.endSession(at, { cooked: true }) ? { screen: "session ended" } : undefined;
 }
 
 export function pressUndo(store: Store, frameId: string, at: Date) {
