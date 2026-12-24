@@ -1,0 +1,4 @@
+/* Paper, second take: ink ticks, one persimmon accent for cooking and the current tab, squarer sheets under an ink edge. */
+:root { --corner: 2px; --have: var(--ink); --now: hsl(14 75% 40%); }
+.lines, .read:not(.ours .read) { border-top: 2px solid var(--ink); }
+.mark { border-radius: 2px; }

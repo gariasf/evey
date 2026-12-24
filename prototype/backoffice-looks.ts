@@ -1,6 +1,6 @@
-// PROTOTYPE for #198, never merged: three looks for the backoffice's real pages, as CSS laid over
+// PROTOTYPE for #198, never merged: looks for the backoffice's real pages, as CSS laid over
 // today's, on fixture recipes in a throwaway store. Run: npm run looks, then open port 8030.
-// ?look=today|ink|cards|noren picks one and is remembered; ?bar=off hides the switcher.
+// ?look=today|ink|cards|noren|paper|paper-red picks one and is remembered; ?bar=off hides the switcher.
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,8 @@ import { createBackoffice } from "../server/backoffice.ts";
 import type { Renderer } from "../server/renderer.ts";
 import { openLiveOrFixtureStore } from "../server/store.ts";
 
-const looks = { today: "Today", ink: "1 Ink", cards: "2 Cards", noren: "3 Noren" };
+const looks = { today: "Today", ink: "1 Ink", cards: "2 Cards", noren: "3 Noren", paper: "4 Paper", "paper-red": "5 Paper red" };
+const inSwitcher: string[] = ["cards", "paper", "paper-red"];
 type Look = keyof typeof looks;
 const isLook = (name: string | undefined): name is Look => name !== undefined && name in looks;
 
@@ -40,10 +41,12 @@ const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 const backoffice = createBackoffice(store, () => new Date(), () => yesterday, renderer);
 
 const styleOf = (look: Look) =>
-  look === "today" ? "" : readFileSync(new URL(`${look}.css`, import.meta.url), "utf8");
+  (look === "today" ? [] : look === "paper-red" ? ["paper", "paper-red"] : [look])
+    .map((sheet) => readFileSync(new URL(`${sheet}.css`, import.meta.url), "utf8"))
+    .join("");
 
 function switcher(current: Look) {
-  const links = Object.entries(looks).map(
+  const links = Object.entries(looks).filter(([look]) => inSwitcher.includes(look)).map(
     ([look, label]) =>
       `<a href="?look=${look}" style="color:${look === current ? "#111" : "#fff"};background:${look === current ? "#ffd84d" : "none"};padding:.4rem .6rem;border-radius:1rem;text-decoration:none">${label}</a>`,
   );
