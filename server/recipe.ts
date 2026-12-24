@@ -108,17 +108,11 @@ export type Rule =
 
 export type Breach = { rule: Rule; where: string };
 
-// Names each step, line or field that breaks a rule. A document of the wrong shape is checked no
-// further.
+// Names each step or line that breaks a rule, in a document of the right version and shape.
 export function breaches(
   document: RecipeDocument,
   isKnownIngredient: (key: string) => boolean,
 ): Breach[] {
-  if (document?.schemaVersion !== schemaVersion) {
-    return [{ rule: "known schema version", where: `should be ${schemaVersion}` }];
-  }
-  const { problems } = readShape(document);
-  if (problems.length > 0) return problems.map((where) => ({ rule: "document shape", where }));
   const { ingredients, steps, displayOrder } = document.source;
   const found: Breach[] = [];
   const report = (rule: Rule, where: string[]) => {
@@ -131,13 +125,17 @@ export function breaches(
   );
   report(
     "known ingredient keys",
-    ingredients.map((line) => line.ingredientKey).filter((key) => !isKnownIngredient(key)),
+    ingredients
+      .filter((line) => !isKnownIngredient(line.ingredientKey))
+      .map((line) => `${line.ingredientKey} in ${line.id}`),
   );
   report(
     "known equipment kinds",
-    steps
-      .flatMap((step) => step.equipment ?? [])
-      .filter((kind) => !Object.hasOwn(equipmentKinds, kind)),
+    steps.flatMap(({ id, equipment = [] }) =>
+      equipment
+        .filter((kind) => !Object.hasOwn(equipmentKinds, kind))
+        .map((kind) => `${kind} in ${id}`),
+    ),
   );
   const stepIds = steps.map((step) => step.id);
   report("display order lists each step once", [
@@ -186,5 +184,7 @@ export function brokenRules(
   document: RecipeDocument,
   isKnownIngredient: (key: string) => boolean,
 ): Rule[] {
+  if (document?.schemaVersion !== schemaVersion) return ["known schema version"];
+  if (readShape(document).problems.length > 0) return ["document shape"];
   return [...new Set(breaches(document, isKnownIngredient).map(({ rule }) => rule))];
 }

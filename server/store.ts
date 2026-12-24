@@ -494,12 +494,13 @@ export function openStore(path: string) {
       });
     },
     importRecipe,
-    // Imports a recipe the owner approved in review, and logs it as the owner's input.
-    approveRecipe(document: RecipeDocument, at: Date): Rule[] {
-      return inTransaction(() => {
+    // Imports a recipe the owner approved in review. One the store holds already is left as it is.
+    approveRecipe(document: RecipeDocument, at: Date) {
+      inTransaction(() => {
+        if (selectRecipe.get(document.id) !== undefined) return;
         const broken = importRecipe(document);
-        if (broken.length === 0) insertInput.run("recipe imported", at.toISOString());
-        return broken;
+        if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
+        insertInput.run("recipe imported", at.toISOString());
       });
     },
     recipe(id: string): RecipeDocument | undefined {

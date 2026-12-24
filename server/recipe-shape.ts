@@ -106,7 +106,9 @@ function shaped(shape: Shape, value: unknown, where: string, problems: string[])
   }
   if ("each" in shape) {
     if (Array.isArray(value)) {
-      return value.map((item, index) => shaped(shape.each, item, `${where}[${index}]`, problems));
+      return Array.from(value, (item, index) =>
+        shaped(shape.each, item, `${where}[${index}]`, problems),
+      );
     }
     problems.push(`${where}: should be a list`);
     return value;

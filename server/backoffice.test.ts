@@ -764,8 +764,23 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
   ],
   [
     "an ingredient evey doesn't know",
-    "known ingredient keys: goose-egg",
+    "known ingredient keys: goose-egg in egg",
     ({ source }) => Object.assign(source.ingredients[0], { ingredientKey: "goose-egg" }),
+  ],
+  [
+    "an equipment kind evey doesn't know",
+    "known equipment kinds: wok in fry",
+    ({ source }) => Object.assign(source.steps[0], { equipment: ["wok"] }),
+  ],
+  [
+    "an empty place in a list",
+    "source.steps[0].equipment[0]: missing",
+    ({ source }) => Object.assign(source.steps[0], { equipment: [null] }),
+  ],
+  [
+    "an empty place among the steps",
+    "source.steps[2]: missing",
+    ({ source }) => source.steps.push(null as never),
   ],
   [
     "an input that names nothing",
@@ -822,7 +837,7 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
   ],
   [
     "another schema version",
-    "known schema version: should be 2",
+    "schemaVersion: should be 2",
     (document) => Object.assign(document, { schemaVersion: 1 }),
   ],
 ];
@@ -847,6 +862,25 @@ for (const [breakage, reason, breakDocument] of refusedPastes) {
     assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
   });
 }
+
+test("a document pasted among words that hold braces and quotes of their own is read", async () => {
+  const document = toastDocument();
+  document.source.steps[1].text = 'Lift onto a "warm" plate }';
+  const pasted = `Here is {your} "recipe": ${JSON.stringify(document)} Enjoy :} {"or not"}`;
+  const response = await freshBackoffice().post("/recipes/review", { pasted });
+  assert.equal(response.status, 200);
+});
+
+test("a document approved twice joins once", async () => {
+  const backofficeApp = freshBackoffice();
+  const recipeCount = backofficeApp.store.recipes().length;
+  const pasted = JSON.stringify(toastDocument());
+  const first = await backofficeApp.post("/recipes/approve", { pasted });
+  const second = await backofficeApp.post("/recipes/approve", { pasted });
+  assert.equal(second.headers.get("location"), first.headers.get("location"));
+  assert.equal(backofficeApp.store.recipes().length, recipeCount + 1);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe imported"]);
+});
 
 test("a pasted document that breaks a rule and lacks an estimate is refused with both reasons at once", async () => {
   const document = toastDocument();

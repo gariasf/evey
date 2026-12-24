@@ -1,5 +1,5 @@
 // Recipes: every recipe by name, a recipe's page, and the way a pasted one joins them.
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
@@ -77,15 +77,16 @@ function ourAdditions({ additions }: RecipeDocument) {
     .map(([label, text]) => html`<li><span><b>${label}:</b> ${text}</span></li>`);
 }
 
-function recipeText(store: Store, now: Date, recipe: RecipeDocument, planControl?: unknown) {
+type PlanState = { multiplier: number | undefined; control: unknown };
+
+function recipeText(store: Store, now: Date, recipe: RecipeDocument, plan?: PlanState) {
   const { source, additions } = recipe;
   const { name, reference, notes = [] } = source;
   const series = placeInSeries(reference);
   const today = dayOf(now);
   const needs = needsLabel(store, recipe);
-  const multiplier = store.plan(now).find((entry) => entry.recipe.id === recipe.id)?.multiplier;
   const ingredientLines = source.ingredients.map((line) => {
-    const shown = shownIngredient(line, store.ingredient, multiplier ?? 1, true);
+    const shown = shownIngredient(line, store.ingredient, plan?.multiplier ?? 1, true);
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${store.onHand(line.ingredientKey, today) && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
@@ -93,7 +94,7 @@ function recipeText(store: Store, now: Date, recipe: RecipeDocument, planControl
 <p>Source: <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && `, by ${reference.author}`}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}
-${planControl}
+${plan?.control}
 <h2>Ingredients</h2>
 <ul class="read">${ingredientLines}</ul>
 <h2>Steps</h2>
@@ -106,11 +107,11 @@ ${notes.length > 0 && html`<h2>Notes from the source</h2><ul class="read">${note
 
 function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackLink) {
   const multiplier = store.plan(now).find((entry) => entry.recipe.id === recipe.id)?.multiplier;
-  const planControl = html`<div class="plan-control"><b>${multiplier === undefined ? "Not planned" : "Planned"}</b>${stepper(recipe.id, multiplier ?? 0)}</div>`;
+  const control = html`<div class="plan-control"><b>${multiplier === undefined ? "Not planned" : "Planned"}</b>${stepper(recipe.id, multiplier ?? 0)}</div>`;
   return page(
     back.section,
     html`<p><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
-${recipeText(store, now, recipe, planControl)}`,
+${recipeText(store, now, recipe, { multiplier, control })}`,
   );
 }
 
@@ -151,6 +152,11 @@ ${pasteForm(pastedText)}</details>`,
   );
 }
 
+async function readPaste(context: Context, store: Store) {
+  const pastedText = String((await context.req.parseBody()).pasted ?? "");
+  return { pastedText, read: readPastedRecipe(pastedText, store) };
+}
+
 type BackLink = { section: Section; href: string };
 
 function backLink(from: string | undefined, within: string | undefined): BackLink {
@@ -164,14 +170,12 @@ export function recipes(store: Store, clock: Clock) {
     .get("/recipes", (context) => context.html(recipesPage(store, clock())))
     .get("/recipes/add", (context) => context.html(addPage()))
     .post("/recipes/review", async (context) => {
-      const pastedText = String((await context.req.parseBody()).pasted ?? "");
-      const read = readPastedRecipe(pastedText, store);
+      const { pastedText, read } = await readPaste(context, store);
       if ("problems" in read) return context.html(addPage(pastedText, read.problems), 400);
       return context.html(reviewPage(store, clock(), read.recipe, pastedText));
     })
     .post("/recipes/approve", async (context) => {
-      const pastedText = String((await context.req.parseBody()).pasted ?? "");
-      const read = readPastedRecipe(pastedText, store);
+      const { pastedText, read } = await readPaste(context, store);
       if ("problems" in read) return context.html(addPage(pastedText, read.problems), 400);
       store.approveRecipe(read.recipe, clock());
       return context.redirect(`/recipes/${read.recipe.id}`, 303);

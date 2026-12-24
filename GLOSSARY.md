@@ -85,7 +85,7 @@ A food the owner's diet excludes, listed on Kitchen. A recipe that names one bre
 
 **Import**:
 How a recipe joins the corpus or replaces one there: a recipe document is pasted on Recipes, checked, and approved in review.
-_Avoid_: add, upload, sync
+_Avoid_: upload, sync
 
 **Review**:
 The page an import stops at, showing the recipe as evey read it and what is still to settle. Nothing joins the corpus until the owner approves it there.
