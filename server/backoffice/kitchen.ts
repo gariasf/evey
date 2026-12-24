@@ -65,7 +65,7 @@ function kitchenPage(store: Store, now: Date) {
   const flaggedOutKeys = store.flaggedOut();
   const editableLine = ({ key, name, owner }: Ingredient, content: unknown) => {
     const lowerCaseNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
-    return html`<li data-name="${lowerCaseNames}">${content}<a class="chevron" href="${ingredientPath(key)}" aria-label="Edit ${name}">›</a></li>`;
+    return html`<li data-name="${lowerCaseNames}" data-line="${key}">${content}<a class="chevron" href="${ingredientPath(key)}" aria-label="Edit ${name}">›</a></li>`;
   };
   const ingredientLine = (ingredient: Ingredient, onHand: boolean) => {
     const { key, name, owner } = ingredient;

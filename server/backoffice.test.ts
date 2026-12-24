@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { PNG } from "pngjs";
 import { createApp } from "./app.ts";
 import { equipmentKinds, type RecipeDocument } from "./recipe.ts";
 import { createRenderer } from "./renderer.ts";
@@ -41,7 +42,7 @@ function planned() {
 }
 
 const plannedLine =
-  /<li class="planned">.*?<span class="name">(.*?)<\/span>[\s\S]*?<output>×(\d)</g;
+  /<li class="planned"[^>]*>.*?<span class="name">(.*?)<\/span>[\s\S]*?<output>×(\d)</g;
 
 function planListed(page: string) {
   return [...page.matchAll(plannedLine)].map(([, name, multiplier]) => `${name} ×${multiplier}`);
@@ -63,6 +64,18 @@ test("every section shows the four sections in order, with its own marked as cur
       path,
     );
   }
+});
+
+test("every section names the home-screen icon, which is a PNG of the size an iPhone asks for", async () => {
+  for (const path of sectionPaths) {
+    const page = await (await backoffice.request(path)).text();
+    assert.ok(page.includes('<link rel="apple-touch-icon" href="/icon.png">'), path);
+    assert.ok(page.includes('<meta name="apple-mobile-web-app-capable" content="yes">'), path);
+  }
+  const response = await backoffice.request("/icon.png");
+  assert.equal(response.headers.get("content-type"), "image/png");
+  const { width, height } = PNG.sync.read(Buffer.from(await response.arrayBuffer()));
+  assert.deepEqual([width, height], [180, 180]);
 });
 
 test("M1's address redirects to Week, and no leftovers route is left", async () => {
@@ -247,7 +260,7 @@ test("each planned recipe on Week shows the estimate its picker line shows", asy
   assert.deepEqual(
     [
       ...page.matchAll(
-        /<li class="planned">.*?<span class="name">(.*?)<\/span><span class="quiet">(.*?)</g,
+        /<li class="planned"[^>]*>.*?<span class="name">(.*?)<\/span><span class="quiet">(.*?)</g,
       ),
     ].map(([, name, estimate]) => `${name}: ${estimate}`),
     [
@@ -1988,7 +2001,7 @@ test("Kitchen has the name filter outside its forms, and every line in its group
     page.split("<form")[0],
     /<input type="search" data-filter aria-label="Filter ingredients by name"/,
   );
-  const names = [...page.matchAll(/<li data-name="([^"]*)">/g)].map(([, name]) => name);
+  const names = [...page.matchAll(/<li data-name="([^"]*)"[^>]*>/g)].map(([, name]) => name);
   assert.equal(names.length, 35);
   assert.equal(names[0], "pointed cabbage cabbage", "on hand");
   assert.ok(names.includes("squeeze mayo mayonnaise"), "not on hand");
