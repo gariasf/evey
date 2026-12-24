@@ -11,7 +11,7 @@ import type { HeldEntry } from "./vocabulary.ts";
 const earlierTimerCount = 2;
 const sizeLabel = (sizePx: number) => (sizePx > 0 ? `${sizePx} px` : `under ${smallestFontPx} px`);
 
-// sizePx is 0 for a step that doesn't fit.
+// sizePx is 0 for a step that doesn't fit with all its lines.
 type StepSize = { recipeId: string; stepId: string; sizePx: number };
 type Lookups = {
   ingredientByKey: (key: string) => Ingredient | undefined;
@@ -58,7 +58,7 @@ async function settledSizePx(
     timersCarried === "done" ? timers : [],
   );
   const settledPx = await renderer.render(screen).then(
-    (frame) => frame.dataset.settledPx,
+    ({ dataset }) => (dataset.droppedStops === undefined ? dataset.settledPx : "0"),
     (error) => {
       if (error?.message === stepUnfitMessage(recipe.id, step.id)) return "0";
       throw error;
@@ -70,7 +70,7 @@ async function settledSizePx(
   return Number(settledPx);
 }
 
-// The ids of the steps the terminal can't show at some multiplier once every timer they carry is
+// The ids of the steps the terminal can't show whole at some multiplier once every timer they carry is
 // done, which takes the most room.
 export async function unfitSteps(
   recipe: RecipeDocument,
