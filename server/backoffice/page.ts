@@ -36,7 +36,7 @@ h1 { font-size: 1.5rem; margin: 1rem 0 0.5rem; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
 a { color: var(--accent); }
 ul, ol { list-style: none; margin: 0; padding: 0; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 .quiet { color: var(--quiet); font-size: 0.9rem; }
 nav { position: fixed; left: 0; right: 0; bottom: 0; max-width: 40rem; margin: 0 auto; display: flex; background: #fff; border-top: 1px solid var(--rule); padding-bottom: env(safe-area-inset-bottom); }
 nav a { flex: 1; display: grid; place-items: center; min-height: calc(var(--tap-target) + 4px); text-decoration: none; color: var(--quiet); font-weight: 600; font-size: 0.95rem; }
@@ -65,7 +65,8 @@ button:disabled { opacity: 0.35; }
 .stepper { display: flex; align-items: center; }
 .stepper button { padding: 0; font-size: 1.3rem; }
 output { min-width: 2.4rem; text-align: center; font-weight: 600; }
-input, select { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
+input, select, textarea { width: 100%; min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--rule); border-radius: 0.5rem; background: #fff; }
+textarea { min-height: 12rem; padding: 0.7rem; }
 [role="alert"], .cooking { background: #fff3cd; padding: 0.6rem 0.8rem; border-radius: 0.5rem; margin: 0.6rem 0; }
 .cooking { background: #e3f1ee; display: flex; align-items: center; gap: 0.6rem; }
 .cooking span { flex: 1; }
