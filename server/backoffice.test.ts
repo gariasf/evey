@@ -1437,9 +1437,11 @@ test("a planned recipe, the one being cooked, or one a staying recipe uses stops
   );
   const refusalOf = async (...ids: string[]) => {
     const response = await postDelete(backofficeApp, cucumberId, ...ids);
-    assert.equal(response.status, 409);
+    assert.equal(response.status, 303, "a page Back can return to without posting again");
     assert.deepEqual(store.recipes(), before);
-    return (await response.text()).match(/Nothing was deleted: [^<]*/)?.[0] ?? "";
+    const refused = await backofficeApp.page(response.headers.get("location") ?? "");
+    assert.match(refused, new RegExp(`value="${cucumberId}" checked>`));
+    return refused.match(/Nothing deleted yet: [^<]*/)?.[0] ?? "";
   };
   assert.ok((await refusalOf(usedId)).includes(`${users[0].source.name.english} uses`));
   store.planRecipe(porkId, fixedNow);
@@ -1447,7 +1449,8 @@ test("a planned recipe, the one being cooked, or one a staying recipe uses stops
   store.saveSession({ recipeId: porkId, stepsDone: [], roundsDone: 0, idleFrom: fixedNow });
   assert.ok((await refusalOf(porkId)).includes("is being cooked"));
   store.removeFromPlan(porkId, fixedNow);
-  assert.equal((await postDelete(backofficeApp, usedId, ...users.map(({ id }) => id))).status, 303);
+  const allowed = await postDelete(backofficeApp, usedId, ...users.map(({ id }) => id));
+  assert.equal(allowed.headers.get("location"), "/recipes");
   assert.equal(store.recipes().length, before.length - 1 - users.length);
 });
 
@@ -1459,6 +1462,19 @@ test("a deleted recipe's steps and session end leave the undo trail", async () =
   store.endSession(fixedNow);
   assert.equal((await postDelete(backofficeApp, porkId)).status, 303);
   assert.equal(store.popTrail(), undefined);
+});
+
+test("a correction reviewed before its recipe was deleted is refused, and the recipe stays deleted", async () => {
+  const backofficeApp = freshBackoffice();
+  const { approve } = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.notes = ["Slice it thinner."];
+  });
+  await postDelete(backofficeApp, porkId);
+  const recipesLeft = backofficeApp.store.recipes();
+  const refused = await approve();
+  assert.equal(refused.status, 409);
+  assert.ok((await refused.text()).includes("was deleted"));
+  assert.deepEqual(backofficeApp.store.recipes(), recipesLeft);
 });
 
 test("a deletion posted from another site is refused", async () => {

@@ -458,6 +458,26 @@ export function openStore(path: string) {
     });
   }
 
+  // Says why these recipes can't be deleted together, if they can't.
+  function deletionRefusal(ids: string[], at: Date): string | undefined {
+    return inTransaction(() => {
+      ageOutPlan(at);
+      const cookedRecipeId = session(at)?.recipeId;
+      const held = recipes();
+      const staying = held.filter(({ id }) => !ids.includes(id));
+      for (const { id, source } of held) {
+        if (!ids.includes(id)) continue;
+        const name = source.name.english;
+        if (id === cookedRecipeId) return `${name} is being cooked`;
+        if (selectPlanEntry.get(id) !== undefined) return `${name} is planned`;
+        const user = staying.find((recipe) =>
+          recipe.source.ingredients.some(({ subRecipeId }) => subRecipeId === id),
+        );
+        if (user !== undefined) return `${user.source.name.english} uses ${name}`;
+      }
+    });
+  }
+
   return {
     putIngredient,
     ingredient,
@@ -582,28 +602,17 @@ export function openStore(path: string) {
       return row && JSON.parse(row.document as string);
     },
     recipes,
-    // Deletes every recipe named, or none and says why not. An id the store doesn't hold is skipped.
-    deleteRecipes(ids: string[], at: Date): string | undefined {
+    deletionRefusal,
+    // Deletes every recipe named, or none and answers false. An id the store doesn't hold is skipped.
+    deleteRecipes(ids: string[], at: Date): boolean {
       return inTransaction(() => {
-        ageOutPlan(at);
-        const cookedRecipeId = session(at)?.recipeId;
-        const held = recipes();
-        const staying = held.filter(({ id }) => !ids.includes(id));
-        const leaving = held.filter(({ id }) => ids.includes(id));
-        for (const { id, source } of leaving) {
-          const name = source.name.english;
-          if (id === cookedRecipeId) return `${name} is being cooked`;
-          if (selectPlanEntry.get(id) !== undefined) return `${name} is planned`;
-          const user = staying.find((recipe) =>
-            recipe.source.ingredients.some(({ subRecipeId }) => subRecipeId === id),
-          );
-          if (user !== undefined) return `${user.source.name.english} uses ${name}`;
-        }
-        for (const { id } of leaving) {
+        if (deletionRefusal(ids, at) !== undefined) return false;
+        for (const { id } of recipes().filter((recipe) => ids.includes(recipe.id))) {
           deleteTrailToRecipe.run(id);
           deleteRecipe.run(id);
           insertInput.run("recipe deleted", at.toISOString());
         }
+        return true;
       });
     },
     planRecipe(recipeId: string, at: Date, multiplier = 1): boolean {

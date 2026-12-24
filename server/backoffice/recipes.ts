@@ -73,7 +73,8 @@ ${nameFilter("recipes")}
   );
 }
 
-function deletePage(store: Store, now: Date, tickedIds: string[], refusal?: string) {
+function deletePage(store: Store, now: Date, tickedIds: string[]) {
+  const refusal = store.deletionRefusal(tickedIds, now);
   const cookedRecipeId = store.session(now)?.recipeId;
   const plannedIds = store.plan(now).map(({ recipe }) => recipe.id);
   const lines = store
@@ -92,7 +93,7 @@ function deletePage(store: Store, now: Date, tickedIds: string[], refusal?: stri
     "recipes",
     html`${wayBackToRecipes}
 <h1>Delete recipes</h1>
-${refusal && html`<div role="alert">Nothing was deleted: ${refusal}.</div>`}
+${refusal && html`<div role="alert">Nothing deleted yet: ${refusal}.</div>`}
 <p>Tick the ones to delete. They can't be brought back from here.</p>
 <form method="post" action="/recipes/delete" data-opens-next-page onsubmit="return confirm('Delete for good: ' + this.querySelectorAll(':checked').length + ' ticked?')">
 <div class="stays"><button>Delete ticked</button></div>
@@ -379,6 +380,10 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
     .post("/recipes/approve", async (context) => {
       const { fields, pastedText, read } = await readPaste(context, store);
       if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
+      if (fields.replacedVersion !== undefined && read.replaces === undefined) {
+        const deleted = "the recipe this corrects was deleted: review it again to add it as new";
+        return context.html(addPage(store, pastedText, [deleted]), 409);
+      }
       const approved = withAnswers(store, read, fields);
       if (approved === undefined) {
         return context.html(
@@ -410,11 +415,10 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
     )
     .post("/recipes/delete", async (context) => {
       const ids = (await context.req.formData()).getAll("recipe").map(String);
-      const refusal = store.deleteRecipes(ids, clock());
-      if (refusal !== undefined) {
-        return context.html(deletePage(store, clock(), ids, refusal), 409);
-      }
-      return context.redirect("/recipes", 303);
+      if (store.deleteRecipes(ids, clock())) return context.redirect("/recipes", 303);
+      // A page answered to the post itself would post again, unasked, when Back returns to it.
+      const ticked = new URLSearchParams(ids.map((id) => ["recipe", id]));
+      return context.redirect(`/recipes/delete?${ticked}`, 303);
     })
     .get("/recipes/:id", (context) => {
       const recipe = store.recipe(context.req.param("id"));
