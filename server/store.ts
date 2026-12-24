@@ -112,6 +112,11 @@ export type Tap = { kind: keyof typeof putsOnHandByTapKind; ingredientKey: strin
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
+type ApprovedRecipe = {
+  recipe: RecipeDocument;
+  newIngredients: Ingredient[];
+  newVocabulary: VocabularyEntry[];
+};
 export type Opened =
   | { screen: "session start"; recipeId: string }
   | { screen: "session ended" }
@@ -538,12 +543,11 @@ export function openStore(path: string) {
       return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
     },
     importRecipe,
-    // Imports a recipe the owner approved in review, with the ingredients it brings, or says why not.
-    // replacedVersion is the contentHash of the held recipe the review showed as replaced; without
-    // it, a recipe the store holds already is left as it is.
+    // Imports a recipe the owner approved in review, with the ingredients and vocabulary it brings, or
+    // says why not. replacedVersion is the contentHash of the held recipe the review showed as
+    // replaced; without it, a recipe the store holds already is left as it is.
     approveRecipe(
-      document: RecipeDocument,
-      newIngredients: Ingredient[],
+      { recipe: document, newIngredients, newVocabulary }: ApprovedRecipe,
       at: Date,
       replacedVersion?: string,
     ): string | undefined {
@@ -561,6 +565,10 @@ export function openStore(path: string) {
           deleteTrailToRecipe.run(document.id);
         }
         newIngredients.forEach(putIngredient);
+        for (const entry of newVocabulary) {
+          if (selectVocabularyEntry.get(vocabularyKey(entry)) !== undefined) continue;
+          insertVocabularyEntry.run(vocabularyKey(entry), JSON.stringify(entry));
+        }
         const broken = importRecipe(document);
         if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
         const kind = heldRow === undefined ? "recipe imported" : "recipe corrected";

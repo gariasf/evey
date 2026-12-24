@@ -13,12 +13,15 @@ import { readShape } from "./recipe-shape.ts";
 import type { Renderer } from "./renderer.ts";
 import { unfitSteps } from "./step-sizes.ts";
 import type { Shop, Store } from "./store.ts";
+import type { VocabularyEntry } from "./vocabulary.ts";
 
 // newIngredients are the ones evey doesn't know, as they join when the owner changes nothing.
-// replaces is the recipe evey holds under the id the pasted document names.
+// newVocabulary is what the owner said in review about its new words. replaces is the recipe evey
+// holds under the id the pasted document names.
 export type ReadRecipe = {
   recipe: RecipeDocument;
   newIngredients: Ingredient[];
+  newVocabulary: VocabularyEntry[];
   replaces?: RecipeDocument;
 };
 export type PastedRecipe = ReadRecipe | { problems: string[] };
@@ -98,7 +101,10 @@ export async function fitProblems(
 ): Promise<string[]> {
   const lookups = {
     ingredientByKey: ingredientLookup(read, store),
-    vocabulary: store.vocabulary(),
+    vocabulary: [
+      ...store.vocabulary(),
+      ...read.newVocabulary.map((entry) => ({ ...entry, known: false })),
+    ],
   };
   const stepIds = await unfitSteps(read.recipe, lookups, renderer);
   return stepIds.map((id) => `too long for the terminal, split it in two: step ${id}`);
@@ -137,12 +143,17 @@ export function readPastedRecipe(
   const newKeys = unknownKeys(recipe, store);
   const problems = [
     ...breaches(recipe, () => true).map(breachText),
-    ...dietProblems({ recipe, newIngredients: [] }, store),
+    ...dietProblems({ recipe, newIngredients: [], newVocabulary: [] }, store),
     ...malformedKeys(newKeys),
     ...missingEstimates(recipe),
     ...missingSubRecipes(recipe, store),
   ];
   if (problems.length > 0) return { problems };
   const shops = store.shops();
-  return { recipe, newIngredients: newKeys.map((key) => newIngredient(key, shops)), replaces };
+  return {
+    recipe,
+    newIngredients: newKeys.map((key) => newIngredient(key, shops)),
+    newVocabulary: [],
+    replaces,
+  };
 }

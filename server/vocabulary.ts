@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import type { RecipeDocument } from "./recipe.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
 
 export type VocabularyEntry =
@@ -18,6 +19,7 @@ export type Gloss = (
 ) & { entry: HeldEntry };
 
 const shortestInflectedLength = 3;
+const isInflected = (word: string) => word.length >= shortestInflectedLength;
 
 function regularForms(word: string): string[] {
   const stem = word.slice(0, -1);
@@ -36,9 +38,86 @@ function formsPattern(word: string) {
   const eachWord = word
     .trim()
     .split(/\s+/)
-    .map((part) => (part.length < shortestInflectedLength ? [part] : regularForms(part)))
+    .map((part) => (isInflected(part) ? regularForms(part) : [part]))
     .map((forms) => `(?:${forms.map(RegExp.escape).join("|")})`);
   return new RegExp(`(?<![\\p{L}\\p{N}])${eachWord.join("\\s+")}(?![\\p{L}\\p{N}])`, "giu");
+}
+
+// Every word the given one may be a form of, itself included, whether or not such a word exists.
+function possibleBases(word: string): string[] {
+  const stems = ["s", "es", "d", "ed", "ing"].flatMap((ending) => {
+    const stem = word.slice(0, -ending.length);
+    return word.endsWith(ending) && !word.endsWith("ss") && /[aeiouy]/.test(stem) ? [stem] : [];
+  });
+  const bases = stems.flatMap((stem) => [
+    stem,
+    `${stem}e`,
+    stem.replace(/i$/, "y"),
+    stem.replace(/([^aeioulsfz])\1$/, "$1"),
+  ]);
+  return [
+    word,
+    ...new Set(bases.filter((base) => isInflected(base) && regularForms(base).includes(word))),
+  ];
+}
+
+// The base whose forms are likeliest to be the word's real ones.
+function likelyBase(word: string): string {
+  const bases = possibleBases(word);
+  const shortest = bases.reduce((first, second) => (second.length < first.length ? second : first));
+  const losesItsE =
+    /(?:[cuvz]|[^aeiou][aeiou][^aeiouwxy])$/.test(shortest) && !/[eo][lnrt]$/.test(shortest);
+  return losesItsE && bases.includes(`${shortest}e`) ? `${shortest}e` : shortest;
+}
+
+// seenAs is the word as a step has it.
+export type NewWord = { word: string; seenAs: string };
+export type NewWords = { words: NewWord[]; noAmountIngredientKeys: string[] };
+
+const stepTexts = ({ source }: RecipeDocument) =>
+  source.steps.flatMap(({ text, doneCue }) => (doneCue === undefined ? [text] : [text, doneCue]));
+
+const wordsIn = (text: string) =>
+  [...text.toLowerCase().matchAll(/\p{L}+(?:['’]\p{L}+)*/gu)]
+    .map(([word]) => word)
+    .filter(isInflected);
+
+const noAmountKeys = ({ source }: RecipeDocument) =>
+  source.ingredients.flatMap(({ quantity, ingredientKey }) =>
+    quantity === undefined ? [ingredientKey] : [],
+  );
+
+// What the recipe says that no held recipe does and the vocabulary doesn't hold. An ingredient with
+// no amount is new unless the vocabulary or an earlier version of the recipe has it.
+export function newWords(
+  recipe: RecipeDocument,
+  heldRecipes: RecipeDocument[],
+  vocabulary: VocabularyEntry[],
+): NewWords {
+  const seenBases = new Set(heldRecipes.flatMap(stepTexts).flatMap(wordsIn).flatMap(possibleBases));
+  const heldPatterns = vocabulary.flatMap((entry) =>
+    "word" in entry ? [formsPattern(entry.word)] : [],
+  );
+  const words: NewWord[] = [];
+  for (const text of stepTexts(recipe)) {
+    const unheldText = heldPatterns.reduce((rest, pattern) => rest.replace(pattern, " "), text);
+    for (const seenAs of wordsIn(unheldText)) {
+      const bases = possibleBases(seenAs);
+      if (!bases.some((base) => seenBases.has(base))) {
+        words.push({ word: likelyBase(seenAs), seenAs });
+      }
+      for (const base of bases) seenBases.add(base);
+    }
+  }
+  const heldVersion = heldRecipes.find(({ id }) => id === recipe.id);
+  const heldKeys = new Set([
+    ...vocabulary.flatMap((entry) =>
+      "noAmountIngredientKey" in entry ? [entry.noAmountIngredientKey] : [],
+    ),
+    ...(heldVersion ? noAmountKeys(heldVersion) : []),
+  ]);
+  const newKeys = new Set(noAmountKeys(recipe).filter((key) => !heldKeys.has(key)));
+  return { words, noAmountIngredientKeys: [...newKeys] };
 }
 
 export function glosses(

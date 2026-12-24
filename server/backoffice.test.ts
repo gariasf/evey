@@ -971,7 +971,9 @@ async function reviewOfTwoNewIngredients() {
 
 test("a pasted document with two ingredients evey doesn't know reaches review, which lists both and marks neither on hand", async () => {
   const { store, review } = await reviewOfTwoNewIngredients();
-  const listed = [...review.matchAll(/<legend>(.*?)<\/legend>/g)].map(([, name]) => name);
+  const listed = [...review.matchAll(/<legend>(.*?)<\/legend>\n<label>Does evey know it/g)].map(
+    ([, name]) => name,
+  );
   assert.deepEqual(listed, ["goose egg", "nut butter"]);
   assert.deepEqual(linesUnder("Ingredients", review), ["2 goose egg", "10 g nut butter soft"]);
   assert.ok(review.includes(`Each joins as fresh food from ${store.shops()[0].name}`));
@@ -1188,7 +1190,9 @@ test("a recipe the store refuses leaves none of its new ingredients behind", () 
   const document = { ...toastDocument(), id: "fixture-broken" } as RecipeDocument;
   document.source.steps[0].inputs.pop();
   const sumac = { key: "sumac", name: "sumac" };
-  assert.throws(() => store.approveRecipe(document, [sumac], fixedNow));
+  assert.throws(() =>
+    store.approveRecipe({ recipe: document, newIngredients: [sumac], newVocabulary: [] }, fixedNow),
+  );
   assert.equal(store.ingredient("sumac"), undefined);
 });
 
@@ -1205,6 +1209,65 @@ for (const [field, answer] of [
     assert.deepEqual(inputKindsLogged(store), []);
   });
 }
+
+async function reviewOfNewWords() {
+  const backofficeApp = freshBackoffice();
+  const document = toastDocument();
+  document.source.steps[1].text = "Flambé it, then lift onto a plate with cress";
+  document.source.ingredients.push({ id: "cress", ingredientKey: "garden-cress" } as never);
+  document.source.steps[1].inputs.push("cress");
+  const response = await backofficeApp.post("/recipes/review", {
+    pasted: JSON.stringify(document),
+  });
+  const review = await response.text();
+  const approve = (answers: Record<string, string> = {}) =>
+    backofficeApp.post("/recipes/approve", { ...approvalAsShown(review), ...answers });
+  return { ...backofficeApp, review, approve };
+}
+
+test("review lists a pasted recipe's new words and its ingredients with no amount, and approving with nothing typed leaves the vocabulary as it was", async () => {
+  const { store, review, approve } = await reviewOfNewWords();
+  const vocabularyBefore = store.vocabulary();
+  assert.ok(review.includes("<legend>flambé</legend>"));
+  assert.ok(review.includes("<legend>garden cress, no amount given</legend>"));
+  assert.ok(!review.includes("<legend>fry</legend>"));
+  assert.equal((await approve()).status, 303);
+  assert.deepEqual(store.vocabulary(), vocabularyBefore);
+});
+
+test("what is typed beside new words joins the vocabulary with the recipe, an ingredient's under the key it was matched to", async () => {
+  const { store, approve } = await reviewOfNewWords();
+  const vocabularyBefore = store.vocabulary();
+  const response = await approve({
+    "word.flambé.gloss": " set it alight ",
+    "word.flambé.kind": "howTo",
+    "word.plate.gloss": "local plate",
+    "noAmount.garden-cress.gloss": "a small handful",
+    "garden-cress.sameAs": "cabbage",
+  });
+  assert.equal(response.status, 303);
+  assert.deepEqual(
+    new Set(store.vocabulary().slice(vocabularyBefore.length)),
+    new Set([
+      { word: "flambé", howTo: "set it alight", known: false },
+      { word: "plate", localWord: "local plate", known: false },
+      { noAmountIngredientKey: "cabbage", howTo: "a small handful", known: false },
+    ]),
+  );
+});
+
+test("a how-to typed in review that makes its step too long for the terminal is refused, and nothing joins", async () => {
+  const { store, approve } = await reviewOfNewWords();
+  const [recipesBefore, vocabularyBefore] = [store.recipes(), store.vocabulary()];
+  const response = await approve({
+    "word.flambé.gloss": "tilt the pan ".repeat(150),
+    "word.flambé.kind": "howTo",
+  });
+  assert.equal(response.status, 400);
+  assert.ok((await response.text()).includes("split it in two: step serve"));
+  assert.deepEqual(store.recipes(), recipesBefore);
+  assert.deepEqual(store.vocabulary(), vocabularyBefore);
+});
 
 const documentOnPage = (page: string) =>
   unescaped(page.match(/<textarea id="document"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "");
