@@ -4,12 +4,20 @@ import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
 import { needsLabel } from "../owned.ts";
-import type { RecipeDocument, Step, Timer } from "../recipe.ts";
-import { readPastedRecipe } from "../recipe-import.ts";
+import type { Ingredient, RecipeDocument, Step, Timer } from "../recipe.ts";
+import { type PastedRecipe, readPastedRecipe, withIngredientKeys } from "../recipe-import.ts";
 import { recipePrompt } from "../recipe-prompt.ts";
 import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
-import type { Store } from "../store.ts";
+import type { Shop, Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
+import {
+  kindField,
+  option,
+  ownerHalfFrom,
+  shelfNameField,
+  shopField,
+  textIn,
+} from "./ingredient-fields.ts";
 import {
   byEnglishName,
   filterableNames,
@@ -80,15 +88,23 @@ function ourAdditions({ additions }: RecipeDocument) {
 
 type PlanState = { multiplier: number | undefined; control: unknown };
 
-function recipeText(store: Store, now: Date, recipe: RecipeDocument, plan?: PlanState) {
+function recipeText(
+  store: Store,
+  now: Date,
+  recipe: RecipeDocument,
+  { plan, newIngredients = [] }: { plan?: PlanState; newIngredients?: Ingredient[] },
+) {
   const { source, additions } = recipe;
   const { name, reference, notes = [] } = source;
   const series = placeInSeries(reference);
   const today = dayOf(now);
   const needs = needsLabel(store, recipe);
+  const newByKey = new Map(newIngredients.map((ingredient) => [ingredient.key, ingredient]));
+  const ingredientByKey = (key: string) => newByKey.get(key) ?? store.ingredient(key);
   const ingredientLines = source.ingredients.map((line) => {
-    const shown = shownIngredient(line, store.ingredient, plan?.multiplier ?? 1, true);
-    return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${store.onHand(line.ingredientKey, today) && html`<span class="on-hand">✓ on hand</span>`}</li>`;
+    const onHand = !newByKey.has(line.ingredientKey) && store.onHand(line.ingredientKey, today);
+    const shown = shownIngredient(line, ingredientByKey, plan?.multiplier ?? 1, true);
+    return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
 <p class="quiet">${name.romaji}</p>
@@ -112,7 +128,7 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   return page(
     back.section,
     html`<p><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
-${recipeText(store, now, recipe, { multiplier, control })}`,
+${recipeText(store, now, recipe, { plan: { multiplier, control } })}`,
   );
 }
 
@@ -144,24 +160,87 @@ ${pasteForm(pastedText)}`,
   );
 }
 
-function reviewPage(store: Store, now: Date, recipe: RecipeDocument, pastedText: string) {
+// Enter in a field presses a form's first button, so a disabled one keeps it from approving.
+const noApprovalByEnter = html`<button disabled hidden></button>`;
+
+type ReviewedRecipe = Exclude<PastedRecipe, { problems: string[] }>;
+
+function newIngredientFields(
+  { key, name, owner }: Ingredient,
+  knownOptions: unknown[],
+  shops: Shop[],
+) {
+  return html`<fieldset><legend>${name}</legend>
+<label>Does evey know it under another name? <select name="${key}.sameAs">${option("", "No, add it")}${knownOptions}</select></label>
+<details id="new-${key}"><summary>Change how it joins</summary>
+<label>Name <input type="text" name="${key}.name" value="${name}"></label>
+${kindField(owner, `${key}.`)}
+${shopField(owner, shops, `${key}.`)}
+${shelfNameField(owner, `${key}.`)}</details></fieldset>`;
+}
+
+function newIngredientsSection(store: Store, newIngredients: Ingredient[]) {
+  const shops = store.shops();
+  const knownOptions = store
+    .ingredients()
+    .sort((first, second) => first.name.localeCompare(second.name))
+    .map(({ key, name }) => option(key, name));
+  const joining =
+    shops.length > 0
+      ? `Each joins as fresh food from ${shops[0].name}, unless you say otherwise.`
+      : "You have no shops on Kitchen, so each joins as always on hand and never reaches the shopping list.";
+  return html`<h2>New to evey</h2>
+<p>${joining}</p>
+${newIngredients.map((ingredient) => newIngredientFields(ingredient, knownOptions, shops))}`;
+}
+
+function withAnswers(
+  store: Store,
+  { recipe, newIngredients }: ReviewedRecipe,
+  fields: Record<string, unknown>,
+): ReviewedRecipe | undefined {
+  const knownKeys = new Map<string, string>();
+  const joining: Ingredient[] = [];
+  for (const { key, name } of newIngredients) {
+    const sameAs = textIn(fields, `${key}.sameAs`);
+    if (sameAs !== "") {
+      if (store.ingredient(sameAs) === undefined) return undefined;
+      knownKeys.set(key, sameAs);
+      continue;
+    }
+    const owner = ownerHalfFrom(fields, store.shops(), `${key}.`);
+    if (owner === undefined) return undefined;
+    joining.push({ key, name: textIn(fields, `${key}.name`) || name, owner });
+  }
+  return { recipe: withIngredientKeys(recipe, knownKeys), newIngredients: joining };
+}
+
+function reviewPage(
+  store: Store,
+  now: Date,
+  { recipe, newIngredients }: ReviewedRecipe,
+  pastedText: string,
+) {
   return page(
     "recipes",
     html`${wayBackToRecipes}
 <div role="alert">Not in evey yet. Compare it with its source, then approve it.</div>
-<form method="post" action="/recipes/approve" data-opens-next-page>
+<form method="post" action="/recipes/approve" class="stacked" data-opens-next-page>
+${noApprovalByEnter}
 <textarea name="pasted" hidden>${pastedText}</textarea>
+${newIngredients.length > 0 && newIngredientsSection(store, newIngredients)}
 <button>Approve</button>
 </form>
-${recipeText(store, now, recipe)}
+${recipeText(store, now, recipe, { newIngredients })}
 <details id="pasted"><summary>Change the document</summary>
 ${pasteForm(pastedText)}</details>`,
   );
 }
 
 async function readPaste(context: Context, store: Store) {
-  const pastedText = String((await context.req.parseBody()).pasted ?? "");
-  return { pastedText, read: readPastedRecipe(pastedText, store) };
+  const fields = await context.req.parseBody();
+  const pastedText = String(fields.pasted ?? "");
+  return { fields, pastedText, read: readPastedRecipe(pastedText, store) };
 }
 
 type BackLink = { section: Section; href: string };
@@ -179,13 +258,24 @@ export function recipes(store: Store, clock: Clock) {
     .post("/recipes/review", async (context) => {
       const { pastedText, read } = await readPaste(context, store);
       if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
-      return context.html(reviewPage(store, clock(), read.recipe, pastedText));
+      return context.html(reviewPage(store, clock(), read, pastedText));
     })
     .post("/recipes/approve", async (context) => {
-      const { pastedText, read } = await readPaste(context, store);
+      const { fields, pastedText, read } = await readPaste(context, store);
       if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
-      store.approveRecipe(read.recipe, clock());
-      return context.redirect(`/recipes/${read.recipe.id}`, 303);
+      const approved = withAnswers(store, read, fields);
+      if (approved === undefined) {
+        return context.html(
+          refused(
+            "recipes",
+            "Not added",
+            "An answer about a new ingredient isn't one evey offers. Paste the recipe again.",
+          ),
+          400,
+        );
+      }
+      store.approveRecipe(approved.recipe, approved.newIngredients, clock());
+      return context.redirect(`/recipes/${approved.recipe.id}`, 303);
     })
     .get("/recipes/:id", (context) => {
       const recipe = store.recipe(context.req.param("id"));

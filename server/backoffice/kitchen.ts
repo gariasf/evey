@@ -6,7 +6,7 @@ import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
 import { ownableNames } from "../owned.ts";
-import type { Ingredient, OwnerHalf } from "../recipe.ts";
+import type { Ingredient } from "../recipe.ts";
 import {
   type DefaultName,
   type Defaults,
@@ -16,6 +16,14 @@ import {
   type Store,
   type Tap,
 } from "../store.ts";
+import {
+  isDayCount,
+  kindField,
+  ownerHalfFrom,
+  shelfNameField,
+  shopField,
+  textIn,
+} from "./ingredient-fields.ts";
 import { nameFilter, page, refused, tapButton } from "./page.ts";
 
 const defaultLabels: Record<DefaultName, string> = {
@@ -23,15 +31,7 @@ const defaultLabels: Record<DefaultName, string> = {
   "fresh shelf life days": "Days fresh food stays on hand, unless its ingredient says otherwise",
 };
 
-const kindLabels = {
-  staple: "Staple: stays until flagged out",
-  fresh: "Fresh: leaves after its shelf life",
-};
-
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
-
-const isDayCount = (days: number) =>
-  Number.isSafeInteger(days) && days >= 1 && days <= largestDefault;
 
 function usedIngredients(store: Store): Ingredient[] {
   const usedKeys = store
@@ -136,40 +136,18 @@ ${defaultFields}
 }
 
 function ingredientPage(store: Store, { key, name, owner }: Ingredient) {
-  const option = (value: string, label: string, selected: boolean) =>
-    html`<option value="${value}"${selected && " selected"}>${label}</option>`;
-  const kind = owner?.staple ? "staple" : "fresh";
   return page(
     "kitchen",
     html`<p><a class="text-link" href="/kitchen">‹ Kitchen</a></p>
 <h1>${name}</h1>
 <form method="post" action="${ingredientPath(key)}" class="stacked" data-opens-next-page>
-<label>Kind <select name="kind">${Object.entries(kindLabels).map(([value, label]) => option(value, label, value === kind))}</select></label>
+${kindField(owner)}
 <label>Shelf life in days, when fresh <input type="number" name="shelfLifeDays" value="${owner?.shelfLifeDays}" min="1" max="${largestDefault}" step="1" placeholder="${store.defaults()["fresh shelf life days"]}, the default"></label>
-<label>Shop <select name="shop">${option("", "No shop: never bought, always on hand", !owner?.shop)}${store.shops().map((shop) => option(shop.id, shop.name, shop.id === owner?.shop))}</select></label>
-<label>Shelf name <input type="text" name="shelfName" value="${owner?.shelfName}"></label>
+${shopField(owner, store.shops())}
+${shelfNameField(owner)}
 <button>Save</button>
 </form>`,
   );
-}
-
-const textIn = (fields: Record<string, unknown>, name: string) => String(fields[name] ?? "").trim();
-
-function ownerHalfFrom(fields: Record<string, unknown>, shops: Shop[]): OwnerHalf | undefined {
-  const kind = textIn(fields, "kind");
-  const shelfLifeText = textIn(fields, "shelfLifeDays");
-  const shop = textIn(fields, "shop");
-  const shelfName = textIn(fields, "shelfName");
-  const shelfLifeDays = Number(shelfLifeText);
-  if (!Object.hasOwn(kindLabels, kind)) return undefined;
-  if (shelfLifeText !== "" && !isDayCount(shelfLifeDays)) return undefined;
-  if (shop !== "" && !shops.some(({ id }) => id === shop)) return undefined;
-  return {
-    staple: kind === "staple",
-    ...(shelfLifeText !== "" && { shelfLifeDays }),
-    ...(shop !== "" && { shop }),
-    ...(shelfName !== "" && { shelfName }),
-  };
 }
 
 const noSuchIngredient = () =>
