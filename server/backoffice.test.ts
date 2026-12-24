@@ -2288,11 +2288,11 @@ test("a planned dish goes from what is to buy to can cook now as food is ticked,
     recipe: "fixture-chicken-cabbage-pancake",
     multiplier: "2",
   });
-  const assertPlanNeeds = async (rice: string, pancakeNeeds: string) => {
+  const assertPlanNeeds = async (riceNeeds: string, pancakeNeeds: string) => {
     for (const within of ["20", "60", "any"]) {
       assert.deepEqual(
         await planNeeds(backofficeApp, within),
-        [`Plain rice | ${rice}`, `Chicken and cabbage pancake | ${pancakeNeeds}`],
+        [`Plain rice | ${riceNeeds}`, `Chicken and cabbage pancake | ${pancakeNeeds}`],
         within,
       );
     }

@@ -1407,13 +1407,17 @@ test("a session that ages out after 12 h, is ended from the phone, or has its re
   }
 });
 
-async function cookedOnWeek(terminal: ReturnType<typeof freshTerminal>, recipeName: string) {
+async function pickerLineOf(terminal: ReturnType<typeof freshTerminal>, recipeName: string) {
   const [, picker] = (await (await terminal.backoffice.request("/week")).text()).split(
     'id="picker"',
   );
   const line = picker.split("<li ").find((text) => text.includes(`>${recipeName}</span>`));
   assert.ok(line, recipeName);
-  return line.match(/cooked [^<]*/)?.[0];
+  return line;
+}
+
+async function cookedOnWeek(terminal: ReturnType<typeof freshTerminal>, recipeName: string) {
+  return (await pickerLineOf(terminal, recipeName)).match(/cooked [^<]*/)?.[0];
 }
 
 async function groupsOnWeek(
@@ -1545,18 +1549,18 @@ function importDish(freshStore: Store, name: string, missingKeys: string[], step
 
 test("inside a group recipes come by fewest missing, then cooked before, then fewest steps, then name; how many times one was cooked does not count", async () => {
   const terminal = freshTerminal();
-  const two = ["tofu", "miso"];
-  const three = [...two, "egg"];
-  importDish(terminal.store, "B", three, 3);
-  importDish(terminal.store, "A", three, 3);
-  importDish(terminal.store, "C", three, 2);
-  const cookedThreeTimes = importDish(terminal.store, "D", three, 5);
-  const cookedOnce = importDish(terminal.store, "E", three, 4);
-  importDish(terminal.store, "F", two, 6);
+  const twoMissingKeys = ["tofu", "miso"];
+  const threeMissingKeys = [...twoMissingKeys, "egg"];
+  importDish(terminal.store, "B", threeMissingKeys, 3);
+  importDish(terminal.store, "A", threeMissingKeys, 3);
+  importDish(terminal.store, "C", threeMissingKeys, 2);
+  const cookedThreeTimesId = importDish(terminal.store, "D", threeMissingKeys, 5);
+  const cookedOnceId = importDish(terminal.store, "E", threeMissingKeys, 4);
+  importDish(terminal.store, "F", twoMissingKeys, 6);
   for (let timesCooked = 0; timesCooked < 3; timesCooked++) {
-    await cook(terminal, cookedThreeTimes, 5);
+    await cook(terminal, cookedThreeTimesId, 5);
   }
-  await cook(terminal, cookedOnce, 4);
+  await cook(terminal, cookedOnceId, 4);
   const { "The rest": theRest } = await groupsOnWeek(terminal);
   assert.deepEqual(
     theRest.filter((recipe) => recipe.startsWith("Dish")),
@@ -1573,12 +1577,10 @@ test("inside a group recipes come by fewest missing, then cooked before, then fe
 
 test("a picker row says what is to buy, its steps and how often it was cooked, and leaves out what is zero", async () => {
   const terminal = freshTerminal();
-  const single = importDish(terminal.store, "single", ["egg"], 1);
+  const singleStepId = importDish(terminal.store, "single", ["egg"], 1);
   const rowOf = async (recipeName: string) => {
-    const page = await (await terminal.backoffice.request("/week")).text();
-    const [, picker] = page.split('id="picker"');
-    const line = picker.split("<li ").find((text) => text.includes(`>${recipeName}</span>`));
-    return [...(line ?? "").matchAll(/<span class="quiet">(.*?)</g)].map(([, shown]) => shown)[1];
+    const line = await pickerLineOf(terminal, recipeName);
+    return [...line.matchAll(/<span class="quiet">(.*?)</g)].map(([, shown]) => shown)[1];
   };
   assert.equal(await rowOf("Plain rice"), "2 to buy · 4 steps");
   await cook(terminal, "fixture-plain-rice", 4);
@@ -1590,7 +1592,7 @@ test("a picker row says what is to buy, its steps and how often it was cooked, a
   assert.equal(await rowOf("Plain rice"), "4 steps · cooked twice");
   await tapOnKitchen(terminal, "put-on", "egg");
   assert.equal(await rowOf("Dish single"), "1 step");
-  await cook(terminal, single, 1);
+  await cook(terminal, singleStepId, 1);
   assert.equal(await rowOf("Dish single"), "needs egg · 1 step · cooked once");
 });
 

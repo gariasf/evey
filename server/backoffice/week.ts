@@ -37,7 +37,7 @@ function toBuyLabel({ group, missing }: CookOption) {
   return group === "one item away" ? `needs ${missing[0].name}` : `${missing.length} to buy`;
 }
 
-function rowLabel(cookOption: CookOption) {
+function pickerLabel(cookOption: CookOption) {
   const { stepCount, timesCooked } = cookOption;
   const steps = `${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
   return [toBuyLabel(cookOption), steps, cookedLabel(timesCooked)].filter(Boolean).join(" · ");
@@ -47,7 +47,7 @@ function plannedLabel(cookOption: CookOption) {
   return cookOption.group === "can cook now" ? "can cook now" : toBuyLabel(cookOption);
 }
 
-const quietLines = (labels: (string | undefined)[]) =>
+const quietSpans = (labels: (string | undefined)[]) =>
   labels.map((label) => label && html`<span class="quiet">${label}</span>`);
 
 function weekPage(
@@ -67,13 +67,13 @@ function weekPage(
   const planLines = plan.map(({ recipe, multiplier }) => {
     const cookOption = optionsById.get(recipe.id);
     const labels = cookOption && [plannedLabel(cookOption), needsLabel(cookOption.notOwned)];
-    return html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span>${labels && quietLines(labels)}</a>
+    return html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span>${labels && quietSpans(labels)}</a>
 ${stepper(recipe.id, multiplier)}</li>`;
   });
   const pickerLine = (cookOption: CookOption) => {
     const { recipe } = cookOption;
-    const labels = [rowLabel(cookOption), needsLabel(cookOption.notOwned)];
-    return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${quietLines(labels)}</a>
+    const labels = [pickerLabel(cookOption), needsLabel(cookOption.notOwned)];
+    return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${quietSpans(labels)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`;
   };
   const options = cookOptions(store, now, withinMinutes);
