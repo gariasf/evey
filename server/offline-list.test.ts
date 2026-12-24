@@ -286,3 +286,55 @@ test("the delete button is off until a recipe is ticked, then says how many are"
   await deletePage.click('[value="fixture-miso-soup"]');
   assert.deepEqual(await button(), { disabled: false, textContent: "Delete 2 recipes" });
 });
+
+test("a page that can't be reached away from home leads to the kept list", async (testContext) => {
+  const { leaveHome, open, openListAtHome } = await phoneAtHome(testContext);
+  await (await openListAtHome()).close();
+  await leaveHome();
+  const away = await open("/week");
+  assert.equal(new URL(away.url()).pathname, "/shopping");
+  assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /Root ginger/);
+});
+
+test("two quick ticks in Kitchen both count, and both lines end on hand", async (testContext) => {
+  const { open } = await phoneAtHome(testContext);
+  const kitchen = await open("/kitchen");
+  await kitchen.evaluate(() => {
+    for (const key of ["butter", "cabbage"]) {
+      document.querySelector<HTMLButtonElement>(`[value="put-on ${key}"]`)?.click();
+    }
+  });
+  await kitchen.waitForSelector('[value="take-out butter"]');
+  await kitchen.waitForSelector('[value="take-out cabbage"]');
+  assert.deepEqual((await linesTicked(kitchen)).toSorted(), ["butter", "cabbage"]);
+});
+
+test("a line in Kitchen ticked and at once unticked ends as it was", async (testContext) => {
+  const { store, open } = await phoneAtHome(testContext);
+  const kitchen = await open("/kitchen");
+  const kindsTapped = await kitchen.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>('[value="put-on butter"]');
+    button?.click();
+    const kindAfterOneTap = button?.value;
+    button?.click();
+    return [kindAfterOneTap, button?.value];
+  });
+  assert.deepEqual(kindsTapped, ["take-out butter", "put-on butter"]);
+  await kitchen.waitForNetworkIdle({ idleTime: 200 });
+  assert.deepEqual(await linesTicked(kitchen), []);
+  assert.equal(store.lastDayOnHand("butter"), undefined);
+});
+
+test("a refusal stays on the page when another press is answered with it", async (testContext) => {
+  const { open } = await phoneAtHome(testContext);
+  const kitchen = await open("/kitchen");
+  await kitchen.evaluate(() => {
+    const shops = document.querySelector<HTMLFormElement>("#shops form");
+    if (shops) shops.noValidate = true;
+    for (const field of shops?.querySelectorAll("input") ?? []) field.value = "";
+    shops?.requestSubmit();
+    document.querySelector<HTMLButtonElement>('[value="put-on butter"]')?.click();
+  });
+  await kitchen.waitForNetworkIdle({ idleTime: 200 });
+  assert.match(await kitchen.$eval("main", (main) => main.textContent ?? ""), /Not changed/);
+});

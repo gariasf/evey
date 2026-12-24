@@ -428,7 +428,7 @@ async function walkToSessionEnd(terminal: ReturnType<typeof freshTerminal>, step
 const planOnPhone = async (terminal: ReturnType<typeof freshTerminal>) =>
   [
     ...(await (await terminal.backoffice.request("/week")).text()).matchAll(
-      /<li class="planned">.*?<span class="name">(.*?)<\/span>[\s\S]*?<output>×(\d)</g,
+      /<li class="planned"[^>]*>.*?<span class="name">(.*?)<\/span>[\s\S]*?<output>×(\d)</g,
     ),
   ].map(([, name, multiplier]) => `${name} ×${multiplier}`);
 

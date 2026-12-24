@@ -41,7 +41,7 @@ function weekPage(
     `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
   const planLines = plan.map(
     ({ recipe, multiplier }) =>
-      html`<li class="planned"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
+      html`<li class="planned" data-line="${recipe.id}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${timeToEatingLabel(recipe)}</span></a>
 ${stepper(recipe.id, multiplier)}</li>`,
   );
   const needsLine = (recipe: RecipeDocument) => {

@@ -1,5 +1,5 @@
-// The backoffice app: its four sections and its service worker, from server/backoffice/, behind one
-// same-host guard.
+// The backoffice app: its four sections, its service worker and its home-screen icon, from
+// server/backoffice/, behind one same-host guard.
 import { readFileSync } from "node:fs";
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
@@ -12,6 +12,7 @@ import type { Renderer } from "./renderer.ts";
 import type { Store } from "./store.ts";
 
 const workerScript = readFileSync(new URL("backoffice/worker.js", import.meta.url), "utf8");
+const icon = readFileSync(new URL("backoffice/icon.png", import.meta.url));
 
 export function createBackoffice(
   store: Store,
@@ -34,6 +35,7 @@ export function createBackoffice(
     .get("/worker.js", (context) =>
       context.body(workerScript, 200, { "Content-Type": "text/javascript; charset=UTF-8" }),
     )
+    .get("/icon.png", (context) => context.body(icon, 200, { "Content-Type": "image/png" }))
     .route("/", week(store, clock, lastBackup))
     .route("/", shopping(store, clock))
     .route("/", kitchen(store, clock))
