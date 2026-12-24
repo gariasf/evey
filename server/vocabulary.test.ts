@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { RecipeDocument } from "./recipe.ts";
 import { openStore } from "./store.ts";
-import { glosses, type HeldEntry } from "./vocabulary.ts";
+import { glosses, type HeldEntry, newWords } from "./vocabulary.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-vocabulary-"));
 after(() => rmSync(temporaryDirectory, { recursive: true }));
@@ -159,4 +160,57 @@ test("the load command fills a live store from a vocabulary file, and the correc
     { word: "reduce the sauce", howTo: "boil until thick", known: false },
     { noAmountIngredientKey: "oil", howTo: "a thin film", known: false },
   ]);
+});
+
+function recipeSaying(id: string, texts: string[], noAmountKeys: string[] = []) {
+  const ingredients = [
+    ...noAmountKeys.map((key) => ({ id: key, ingredientKey: key })),
+    { id: "rice", ingredientKey: "rice", quantity: 1 },
+  ];
+  const steps = texts.map((text, index) => ({ id: `step-${index}`, text, inputs: [] }));
+  return { id, source: { ingredients, steps } } as unknown as RecipeDocument;
+}
+const wordsNewTo = (heldTexts: string[], texts: string[], vocabulary: HeldEntry[] = []) =>
+  newWords(recipeSaying("new", texts), [recipeSaying("held", heldTexts)], vocabulary).words;
+
+test("a word new to the corpus is listed once, as first seen, and an entry for it glosses its other forms", () => {
+  for (const texts of [
+    ["Deglaze", "deglazing"],
+    ["Sprinkling", "sprinkle", "sprinkled"],
+    ["Scored", "score"],
+    ["Fried", "fry", "fries"],
+    ["Basted", "baste"],
+    ["Simmering", "simmers"],
+    ["Tossed", "toss"],
+    ["Chopped", "chop"],
+    ["Patties", "patty"],
+    ["Sautéing", "sauté"],
+    ["String"],
+    ["Pan's", "pans", "10min"],
+  ]) {
+    const [firstSeen] = texts[0].toLowerCase().split("'");
+    assert.deepEqual(wordsNewTo([], texts), [firstSeen], texts.join());
+    const vocabulary = [heldEntry({ word: firstSeen, howTo: "how-to" })];
+    for (const text of texts.filter((other) => other !== "10min")) {
+      assert.equal(glosses(vocabulary, [text], []).length, 1, text);
+    }
+  }
+});
+
+test("a word that only looks like a form of another is its own", () => {
+  assert.deepEqual(wordsNewTo(["until you see the base"], ["Seed"]), ["seed"]);
+  assert.deepEqual(glosses([heldEntry({ word: "seed", howTo: "how-to" })], ["see"], []), []);
+});
+
+test("a word is not listed when a held recipe has it in another form or the vocabulary holds it", () => {
+  assert.deepEqual(wordsNewTo(["Keep searing"], ["Sear, seared, sears"]), []);
+  const vocabulary = [heldEntry({ word: "deep fry" }), heldEntry({ word: "toss", known: true })];
+  assert.deepEqual(wordsNewTo([], ["Deep fried, tossed, in at 5 cm"], vocabulary), []);
+});
+
+test("an ingredient with no amount is listed until the vocabulary, or the version being corrected, has it", () => {
+  const recipe = recipeSaying("new", [], ["salt", "pepper", "oil"]);
+  const held = [recipeSaying("new", [], ["pepper"]), recipeSaying("other", [], ["oil"])];
+  const vocabulary = [heldEntry({ noAmountIngredientKey: "salt" })];
+  assert.deepEqual(newWords(recipe, held, vocabulary).noAmountIngredientKeys, ["oil"]);
 });

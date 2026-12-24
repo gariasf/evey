@@ -1437,8 +1437,7 @@ function correctPork(freshStore: Store) {
   const held = freshStore.recipe("fixture-ginger-pork-bowl");
   assert.ok(held);
   const refusal = freshStore.approveRecipe(
-    correctedPork(freshStore),
-    [],
+    { recipe: correctedPork(freshStore), newIngredients: [], newVocabulary: [] },
     fixedNow,
     contentHash(held),
   );
@@ -1484,4 +1483,19 @@ test("a long Move after a correction doesn't skip to the session that ended befo
   const home = await terminal.post();
   await terminal.post(undoPress(home.headers.get(terminalHeaders.frameId)));
   assert.equal(terminal.store.session(fixedNow), undefined);
+});
+
+test("a new word given a local word in review is glossed on that recipe's step screen", async () => {
+  const terminal = freshTerminal();
+  const pork = terminal.store.recipe("fixture-ginger-pork-bowl");
+  assert.ok(pork);
+  const [firstStep, ...laterSteps] = pork.source.steps;
+  const steps = [{ ...firstStep, text: "Deglaze the pan, deglazing its corners" }, ...laterSteps];
+  const pasted = JSON.stringify({ ...pork, id: undefined, source: { ...pork.source, steps } });
+  const response = await terminal.postFromPhone("/recipes/approve", {
+    pasted,
+    "word.deglaze.gloss": "local deglaze",
+  });
+  const id = response.headers.get("location")?.split("/").at(-1) ?? "";
+  assertMatchesGolden("step-new-word-glossed", await frameOf(await openFirstStep(terminal, id)));
 });
