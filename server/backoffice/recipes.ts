@@ -21,7 +21,13 @@ import {
 } from "../recipe-import.ts";
 import { recipePrompt } from "../recipe-prompt.ts";
 import type { Renderer } from "../renderer.ts";
-import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
+import {
+  equipmentName,
+  hasOwnName,
+  placeInSeries,
+  shownIngredient,
+  stepsInDisplayOrder,
+} from "../screens.ts";
 import type { Shop, Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
 import { isVocabularyEntry, type NewWords, newWords, type VocabularyEntry } from "../vocabulary.ts";
@@ -122,7 +128,7 @@ function recipeText(
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
-<p class="quiet">${name.romaji}</p>
+${hasOwnName(name) && html`<p class="quiet">${name.romaji}</p>`}
 <p>Source: <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && `, by ${reference.author}`}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}

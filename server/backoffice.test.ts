@@ -1273,6 +1273,21 @@ test("a how-to typed in review that makes its step too long for the terminal is 
   assert.deepEqual(store.vocabulary(), vocabularyBefore);
 });
 
+test("a dish whose two names are the same shows its name once on its page, and one with two names shows both", async () => {
+  const { page, post } = freshBackoffice();
+  const document = toastDocument();
+  for (const [romaji, timesShown] of [
+    ["Egg on toast", 1],
+    ["Tamago tōsuto", 2],
+  ] as const) {
+    document.source.name.romaji = romaji;
+    const response = await post("/recipes/approve", { pasted: JSON.stringify(document) });
+    const recipePage = await page(response.headers.get("location") ?? "");
+    const names = recipePage.match(/<(h1|p class="quiet")>(Egg on toast|Tamago tōsuto)</g);
+    assert.equal(names?.length, timesShown, romaji);
+  }
+});
+
 const documentOnPage = (page: string) =>
   unescaped(page.match(/<textarea id="document"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "");
 

@@ -13,6 +13,7 @@ import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
 import { contentHash } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
+import { sessionStart } from "./screens.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const goldenDirectory = new URL("../fixtures/golden/", import.meta.url);
@@ -1498,4 +1499,26 @@ test("a new word given a local word in review is glossed on that recipe's step s
   });
   const id = response.headers.get("location")?.split("/").at(-1) ?? "";
   assertMatchesGolden("step-new-word-glossed", await frameOf(await openFirstStep(terminal, id)));
+});
+
+test("a dish whose two names are the same shows its name once on home and session start", async () => {
+  const terminal = freshTerminal();
+  for (const [heldId, english] of [
+    ["fixture-ginger-pork-bowl", "Traybake"],
+    ["fixture-plain-rice", "Flatbread"],
+  ]) {
+    const held = terminal.store.recipe(heldId);
+    assert.ok(held);
+    const source = { ...held.source, name: { romaji: english, english } };
+    const recipe = { ...held, id: `fixture-${english}`, source };
+    terminal.store.approveRecipe({ recipe, newIngredients: [], newVocabulary: [] }, fixedNow);
+    terminal.store.planRecipe(recipe.id, fixedNow);
+  }
+  const home = await terminal.post();
+  assertMatchesGolden("home-names-shown-once", await frameOf(home.clone()));
+  const start = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-name-shown-once", await frameOf(start));
+  const [firstPlanned] = terminal.store.plan(fixedNow);
+  const gridAndList = await sessionStart(firstPlanned, terminal.store.ingredient);
+  assert.equal(gridAndList.split("Traybake").length - 1, 2, "once in each layout");
 });
