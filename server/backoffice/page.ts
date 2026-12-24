@@ -206,7 +206,9 @@ document.addEventListener("submit", async (event) => {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-copies]");
   if (!button) return;
-  document.getElementById(button.dataset.copies).select();
+  const field = document.getElementById(button.dataset.copies);
+  field.focus();
+  field.setSelectionRange(0, field.value.length);
   button.textContent = document.execCommand("copy") ? "Copied" : "Not copied: use the phone's own Copy";
 });
 // Going back restores the page as it was left, with a plan another page may have changed since.

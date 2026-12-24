@@ -125,7 +125,7 @@ const pasteForm = (pastedText: string) =>
 </form>`;
 
 const promptToCopy = (store: Store) =>
-  html`<p>Copy this prompt into an assistant, with the recipe's text or link after it. Then paste its answer below.</p>
+  html`<p>Copy this prompt into an assistant, with the recipe's link and text after it. Then paste its answer below.</p>
 <textarea id="prompt" class="prompt" readonly aria-label="The prompt">${recipePrompt(store)}</textarea>
 <p><button type="button" data-copies="prompt">Copy the prompt</button></p>`;
 

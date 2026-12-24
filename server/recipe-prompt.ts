@@ -5,10 +5,12 @@ import { equipmentKinds, schemaVersion } from "./recipe.ts";
 import type { Store } from "./store.ts";
 
 const recipeSource = readFileSync(new URL("recipe.ts", import.meta.url), "utf8");
-const typesStart = recipeSource.indexOf("export type IngredientLine");
-const documentTypes = recipeSource
-  .slice(typesStart, recipeSource.indexOf("export type Ingredient =", typesStart))
-  .trim();
+const typesStart = recipeSource.indexOf("export type IngredientLine =");
+const typesEnd = recipeSource.indexOf("export type Ingredient =");
+if (typesStart < 0 || typesEnd < typesStart) {
+  throw new Error("recipe.ts no longer holds the document's types where the prompt quotes them");
+}
+const documentTypes = recipeSource.slice(typesStart, typesEnd).trim();
 
 const { id: _id, ...example } = JSON.parse(
   readFileSync(
@@ -23,32 +25,35 @@ export function recipePrompt(store: Pick<Store, "ingredients">): string {
   return `Turn the recipe I give you into one JSON document. Answer with the JSON document and nothing else. If I haven't given you a recipe, or you can't open its link, say so and stop: never fill in a recipe from memory.
 
 THE SOURCE'S PART ("source")
-- Transcribe, don't improve. Keep the source's words, amounts, units and order. Translate into English if needed.
-- reference: the author or site, and the link I gave you. Give series and day only when the source is a numbered series.
+- Transcribe, don't improve. Keep the source's words, amounts and order. Translate into English if needed.
+- reference holds the author or site, and the link I gave you. If I gave no link, ask me for it and stop. Give series and day only when the source is a numbered series.
 - name.romaji is the dish's own name in Latin letters. When it has none, repeat the English name.
 - One ingredient line for each ingredient and use. When an ingredient is used in two steps, give it two lines and split the amount as the source does.
-- quantity is a number: 0.5, not "1/2". Leave quantity and unit out when the source gives no amount, and put its words in note ("to taste").
-- unit is g, ml, tbsp, tsp, cup, or the source's own word (clove, knob, slice). Use pc for things that are counted. Turn ounces, pounds and Fahrenheit into metric.
+- quantity is a number: 0.5, not "1/2". Leave quantity and unit out when the source gives no amount, and put its words in note ("to taste"). For a range, give the lower number and put the range in note.
+- unit is g, ml, tbsp, tsp, cup, or the source's own word (2 garlic cloves: clove). Use pc for things counted without such a word (4 eggs).
+- Turn ounces, pounds and fluid ounces into g and ml, and keep the source's own amount in note ("1 oz"). Turn Fahrenheit into Celsius and keep the source's figure in brackets.
 - Leave fixed out, unless the source says an amount stays the same when the recipe is doubled. A splash or a knob is not fixed.
 - Never use subRecipeId.
 
 THE STEPS
+- Every id is unique across ingredient lines and steps together: a line "ginger" and a step "ginger" can't both exist.
 - The steps form a tree that ends in the finished dish. A step's inputs are the ids of the ingredient lines it uses and of the earlier steps whose result it uses.
 - Use every ingredient line exactly once. Use every step's result exactly once, except the last step's.
-- One main action in each step, and under 200 characters of text. Split a long step where the source's sentences allow, without rewording or reordering.
-- A step that uses no food, such as heating the oven, has no inputs. It names its equipment and feeds the step that needs it.
+- Aim for one main action and under 200 characters of text in each step. Split a long step where the source's sentences allow, without rewording or reordering. Never merge two of the source's steps.
+- A step that uses no food, such as heating the oven, has no inputs. It names its equipment and feeds the step that needs it. Preparation that uses neither food nor listed equipment, such as lining a tin, goes in notes.
 - equipment lists what the step occupies, only from: ${Object.keys(equipmentKinds).join(", ")}. Anything else, such as a grater, goes in additions.utensils.
 - Give a timer when the source gives a time. attention is always needed: "hands-on" when the cook stays at it, as in frying, and "walk-away" when they can leave, as in simmering, baking or soaking.
+- roundCapacity is for a step that fries in a frying-pan or fryer: how many times the whole recipe's food for that step fits at once, at about 500 g in a frying-pan and 300 g in a fryer. Give a whole number, rounded down, and 1 when even one doesn't fit.
 - doneCue holds the source's own words for when a step is done. Take them out of text. Never make one up.
 - displayOrder lists every step id once, in the order to show them. A step comes after the steps it uses.
 - notes holds the source's own tips.
 
 YOUR PART ("additions")
-- These are estimates and remarks that the source doesn't state. Leave out what you can't judge.
+- These are your estimates and remarks, kept apart from the source's words. Leave out what you can't judge.
+- servings is the source's number when it gives one, otherwise your estimate.
 - handsOnMinutes is always needed: the minutes the cook is busy, without the walk-away timers.
-- batchRating says how well the dish keeps and reheats. keepTime.days is whole days in the fridge.
-- roundCapacity, on a frying step, is how many times the recipe fits in one pan at once, at about 500 g of food in a frying pan and 300 g in a fryer.
-- When I ask you to change the recipe, say what changed and why in adaptation.
+- batchRating says how well the dish keeps and reheats. keepTime.days is whole days in the fridge, at least 1. Leave it out for less.
+- When I ask you to leave out or swap a food, say what changed and why in adaptation.
 
 INGREDIENTS
 For ingredientKey, use one of the keys below when it is the same food. When none is, write a new key in the same style.
