@@ -196,5 +196,5 @@ export function createApp(
         [terminalHeaders.glyphs]: glyphs,
       });
     });
-  return { terminal, backoffice: createBackoffice(store, clock, lastBackup) };
+  return { terminal, backoffice: createBackoffice(store, clock, lastBackup, renderer) };
 }

@@ -1096,6 +1096,70 @@ test("the prompt names the excluded foods, and says nothing of them once there a
   assert.ok(!promptShown(await backofficeApp.page("/recipes/add")).includes(heading));
 });
 
+const wordsOfText = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) => ["stir", "gently", "while", "it", "browns"][index % 5],
+  ).join(" ");
+
+test("a step too long for the terminal stops the recipe in review and at approval, which name it, and split in two it can be approved", async () => {
+  const backofficeApp = freshBackoffice();
+  const recipesBefore = backofficeApp.store.recipes();
+  const document = toastDocument();
+  document.source.steps[0].text = wordsOfText(200);
+  for (const path of ["/recipes/review", "/recipes/approve"]) {
+    const response = await backofficeApp.post(path, { pasted: JSON.stringify(document) });
+    assert.equal(response.status, 400, path);
+    assert.ok(
+      (await response.text()).includes(
+        "<li>too long for the terminal, split it in two: step fry</li>",
+      ),
+    );
+  }
+  assert.deepEqual(backofficeApp.store.recipes(), recipesBefore);
+  const [fry, serve] = document.source.steps;
+  document.source.steps = [
+    { ...fry, text: wordsOfText(100) },
+    { id: "fry-on", text: wordsOfText(100), inputs: ["fry"] },
+    { ...serve, inputs: ["fry-on"] },
+  ];
+  document.source.displayOrder = ["fry", "fry-on", "serve"];
+  const response = await backofficeApp.post("/recipes/approve", {
+    pasted: JSON.stringify(document),
+  });
+  assert.equal(response.status, 303);
+});
+
+test("a step that fits for one batch and not for six, where its amounts are longer, stops the recipe", async () => {
+  const ingredientKeys = ["egg", "butter", "carrot", "potato", "onion", "honey", "ketchup"];
+  const documentWith = (scaling: { fixed?: true }) => {
+    const document = toastDocument();
+    const ingredients = ingredientKeys.map((key) => ({
+      id: key,
+      ingredientKey: key,
+      quantity: 9,
+      unit: "slice",
+      note: "cut cut cut",
+      ...scaling,
+    }));
+    const fry = {
+      id: "fry",
+      text: wordsOfText(118),
+      inputs: ingredientKeys,
+      equipment: ["frying-pan"],
+    };
+    const source = { ...document.source, ingredients, steps: [fry], displayOrder: ["fry"] };
+    return JSON.stringify({ ...document, source });
+  };
+  const backofficeApp = freshBackoffice();
+  const scaled = await backofficeApp.post("/recipes/review", { pasted: documentWith({}) });
+  assert.ok((await scaled.text()).includes("split it in two: step fry"));
+  const fixed = await backofficeApp.post("/recipes/review", {
+    pasted: documentWith({ fixed: true }),
+  });
+  assert.equal(fixed.status, 200);
+});
+
 test("a new ingredient's key may hold accented letters", async () => {
   const document = toastDocument();
   document.source.ingredients[1].ingredientKey = "crème-fraîche";

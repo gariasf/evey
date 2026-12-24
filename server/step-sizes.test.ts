@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import type { Step } from "./recipe.ts";
 import { createRenderer } from "./renderer.ts";
-import { stepSizesReport } from "./step-sizes.ts";
+import { stepSizesReport, unfitSteps } from "./step-sizes.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-step-sizes-"));
@@ -52,4 +53,32 @@ test("a step that doesn't fit at the smallest type is reported, and the steps af
     "20 px: 1",
     "under 18 px: 1",
   ]);
+});
+
+async function unfitAmong(steps: Omit<Step, "inputs">[]) {
+  const rice = store.recipe("fixture-plain-rice");
+  assert.ok(rice);
+  const source = {
+    ...rice.source,
+    ingredients: [],
+    steps: steps.map((step) => ({ ...step, inputs: [] })),
+    displayOrder: steps.map(({ id }) => id),
+  };
+  const lookups = { ingredientByKey: store.ingredient, vocabulary: [] };
+  return unfitSteps({ ...rice, source }, lookups, renderer);
+}
+const walkAway = { minutes: 5, attention: "walk-away" } as const;
+
+test("a step that fits until an earlier step's timer is done is unfit", async () => {
+  const long = { id: "long", text: "stir ".repeat(290) };
+  assert.deepEqual(await unfitAmong([{ id: "rest", text: "Rest" }, long]), []);
+  assert.deepEqual(await unfitAmong([{ id: "rest", text: "Rest", timer: walkAway }, long]), [
+    "long",
+  ]);
+});
+
+test("a step that fits until its own timer from an earlier round is done is unfit", async () => {
+  const long = { id: "long", text: "stir ".repeat(200), timer: walkAway };
+  assert.deepEqual(await unfitAmong([long]), []);
+  assert.deepEqual(await unfitAmong([{ ...long, roundCapacity: 1 }]), ["long"]);
 });

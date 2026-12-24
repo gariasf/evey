@@ -10,6 +10,8 @@ import {
   schemaVersion,
 } from "./recipe.ts";
 import { readShape } from "./recipe-shape.ts";
+import type { Renderer } from "./renderer.ts";
+import { unfitSteps } from "./step-sizes.ts";
 import type { Shop, Store } from "./store.ts";
 
 // newIngredients are the ones evey doesn't know, as they join when the owner changes nothing.
@@ -66,16 +68,35 @@ function newIngredient(key: string, shops: Shop[]): Ingredient {
 
 const breachText = ({ rule, where }: Breach) => `${rule}: ${where}`;
 
+// Finds an ingredient among the recipe's new ones and those evey knows.
+export function ingredientLookup(
+  { newIngredients }: Pick<ReadRecipe, "newIngredients">,
+  store: Pick<Store, "ingredient">,
+) {
+  const newByKey = new Map(newIngredients.map((ingredient) => [ingredient.key, ingredient]));
+  return (key: string) => newByKey.get(key) ?? store.ingredient(key);
+}
+
 export function dietProblems(
-  { recipe, newIngredients }: ReadRecipe,
+  read: ReadRecipe,
   store: Pick<Store, "excludedFoods" | "ingredient">,
 ): string[] {
-  const newByKey = new Map(newIngredients.map((ingredient) => [ingredient.key, ingredient]));
-  return dietBreaches(
-    recipe,
-    store.excludedFoods(),
-    (key) => newByKey.get(key) ?? store.ingredient(key),
-  ).map(breachText);
+  const ingredientByKey = ingredientLookup(read, store);
+  return dietBreaches(read.recipe, store.excludedFoods(), ingredientByKey).map(breachText);
+}
+
+// What stops a recipe that evey could store and the terminal couldn't show.
+export async function fitProblems(
+  read: ReadRecipe,
+  store: Pick<Store, "ingredient" | "vocabulary">,
+  renderer: Renderer,
+): Promise<string[]> {
+  const lookups = {
+    ingredientByKey: ingredientLookup(read, store),
+    vocabulary: store.vocabulary(),
+  };
+  const stepIds = await unfitSteps(read.recipe, lookups, renderer);
+  return stepIds.map((id) => `too long for the terminal, split it in two: step ${id}`);
 }
 
 export function withIngredientKeys(
