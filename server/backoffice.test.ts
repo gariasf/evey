@@ -743,6 +743,12 @@ test("Add a recipe shows a prompt that names every equipment kind, every ingredi
   for (const type of ["IngredientLine", "Timer", "Step", "RecipeDocument"]) {
     assert.ok(prompt.includes(`export type ${type} = {`), type);
   }
+  const typesText = prompt.slice(prompt.indexOf("export type"), prompt.indexOf("AN EXAMPLE"));
+  const outermostLines = typesText.split("\n").filter((line) => /^\S/.test(line));
+  assert.deepEqual(
+    outermostLines.filter((line) => !/^(export type \w+ = \{|\};)$/.test(line)),
+    [],
+  );
   assert.ok(!prompt.includes("export type OwnerHalf"));
 });
 

@@ -62,6 +62,36 @@ function formsPattern(word: string) {
   return new RegExp(`(?<![\\p{L}\\p{N}])${eachWord.join("\\s+")}(?![\\p{L}\\p{N}])`, "giu");
 }
 
+// Plain English that no recipe needs explained. A word with a meaning of its own in a kitchen, such
+// as rest or fold, stays out.
+const ordinaryWords = `
+  the this that these those they them their you your yourself its itself our who which what when
+  where while why how one two three four five six seven eight nine ten first second third half
+  once twice and but nor yet not for from with without within into onto out off over under above
+  below between underneath beneath behind beside against around about across along through
+  throughout during before after until since because though although unless than then there here
+  again also too very just only even still quite rather much many more most less least few several
+  some any all both each every either neither other another same such enough almost nearly are was
+  were been being have has had does did done doing can could may might must shall should will
+  would let get got give given gives take taken make made keep kept put use need want like prefer
+  try look see seen sure start begin end finish continue stop repeat leave left go going gone come
+  become came happen happens help allow ensure avoid miss notice find found place bring move push
+  hold reach remain depend include call say tell think know mean work seem small smaller smallest
+  large larger largest big bigger long longer short shorter wide wider width thick thicker
+  thickness high higher low lower good better best nice easy extra whole main next last later
+  early earlier side bottom middle centre center edge inside outside internal external surface
+  part piece way time times minute hour day night week moment spot area amount number bit lot lots
+  kind type sort couple remaining possible necessary optional desired ready right wrong away back
+  forward together apart aside further already always never often sometimes usually occasionally
+  immediately quickly slowly gently carefully lightly loosely tightly evenly completely fully
+  mostly slightly roughly thoroughly rapidly naturally freshly otherwise however instead else etc
+  maybe perhaps careful except ingredient ingredients recipe mixture his her she old new
+  everything nothing something anything whether upon via cannot finally different similar eleven
+  twelve fifteen twenty thirty
+`
+  .trim()
+  .split(/\s+/);
+
 export type NewWords = { words: string[]; noAmountIngredientKeys: string[] };
 
 const stepTexts = ({ source }: RecipeDocument) =>
@@ -70,21 +100,22 @@ const stepTexts = ({ source }: RecipeDocument) =>
 const wordsIn = (text: string) =>
   [...text.toLowerCase().matchAll(/(?<![\p{L}\p{N}])\p{L}+(?:['’]\p{L}+)*(?![\p{L}\p{N}])/gu)]
     .map(([word]) => word.replace(/['’]s$/, ""))
-    .filter(isInflected);
+    .filter((word) => isInflected(word) && !/['’]/.test(word));
 
 const noAmountKeys = ({ source }: RecipeDocument) =>
   source.ingredients.flatMap(({ quantity, ingredientKey }) =>
     quantity === undefined ? [ingredientKey] : [],
   );
 
-// What the recipe says that no held recipe does and the vocabulary doesn't hold. An ingredient with
-// no amount is new unless the vocabulary or an earlier version of the recipe has it.
+// What the recipe says that no held recipe does and the vocabulary doesn't hold, ordinary words
+// aside. An ingredient with no amount is new unless the vocabulary or an earlier version of the recipe has it.
 export function newWords(
   recipe: RecipeDocument,
   heldRecipes: RecipeDocument[],
   vocabulary: VocabularyEntry[],
 ): NewWords {
-  const seenBases = new Set(heldRecipes.flatMap(stepTexts).flatMap(wordsIn).flatMap(possibleBases));
+  const seenWords = [...ordinaryWords, ...heldRecipes.flatMap(stepTexts).flatMap(wordsIn)];
+  const seenBases = new Set(seenWords.flatMap(possibleBases));
   const heldPatterns = vocabulary.flatMap((entry) =>
     "word" in entry ? [formsPattern(entry.word)] : [],
   );
