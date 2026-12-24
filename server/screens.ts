@@ -10,17 +10,37 @@ export const largestStepPx = 39;
 const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }`;
 
+// Text that doesn't fit at its smallest gives up the box's [data-spare] elements, lowest number
+// first, and grows back into their room. droppedStops then holds the places of the [data-stop]
+// elements that went, counted before any did.
 function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: string) {
   return raw(`<script>
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
   const box = document.querySelector("${boxSelector}");
   const text = document.querySelector("${textSelector}");
-  let sizePx = parseFloat(getComputedStyle(text).fontSize);
-  for (; box.scrollHeight > box.clientHeight && sizePx > ${smallestFontPx}; sizePx--) {
-    text.style.fontSize = (sizePx - 1) + "px";
+  const largestPx = parseFloat(getComputedStyle(text).fontSize);
+  const overflows = () => box.scrollHeight > box.clientHeight;
+  const settle = () => {
+    let sizePx = largestPx;
+    text.style.fontSize = sizePx + "px";
+    for (; overflows() && sizePx > ${smallestFontPx}; sizePx--) {
+      text.style.fontSize = (sizePx - 1) + "px";
+    }
+    document.documentElement.dataset.settledPx = sizePx;
+  };
+  settle();
+  const stops = [...document.querySelectorAll("[data-stop]")];
+  const droppedStops = [];
+  const spares = [...box.querySelectorAll("[data-spare]")]
+    .sort((first, second) => first.dataset.spare - second.dataset.spare);
+  while (overflows() && spares.length > 0) {
+    const spare = spares.shift();
+    spare.remove();
+    if (stops.includes(spare)) droppedStops.push(stops.indexOf(spare));
+    document.documentElement.dataset.droppedStops = droppedStops.join(" ");
+    settle();
   }
-  document.documentElement.dataset.settledPx = sizePx;
-  if (box.scrollHeight > box.clientHeight) {
+  if (overflows()) {
     document.documentElement.dataset.clipped = "";
     ${unfitMessage === undefined ? "" : `document.documentElement.dataset.unfit = ${JSON.stringify(unfitMessage).replaceAll("<", "\\u003c")};`}
   }
@@ -433,7 +453,7 @@ export async function stepScreen(
     withLocalWords(text, stepGlosses, textIndex, startsAt);
   const howTos = stepGlosses.flatMap((gloss) =>
     "howTo" in gloss
-      ? html`<p class="how-to" data-stop><i><b>${gloss.label}:</b> ${gloss.howTo}</i></p>`
+      ? html`<p class="how-to" data-stop data-spare="3"><i><b>${gloss.label}:</b> ${gloss.howTo}</i></p>`
       : [],
   );
   const stopRank = (gloss: Gloss) =>
@@ -488,8 +508,8 @@ ${banners}
 ${howTos}
 ${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
 <ul>${listItems}</ul>
-${next && html`<p class="next"><b>Next:</b> ${next.text}</p>`}
-${then && html`<p class="next"><b>Then:</b> ${then.text}</p>`}
+${next && html`<p class="next" data-spare="2"><b>Next:</b> ${next.text}</p>`}
+${then && html`<p class="next" data-spare="1"><b>Then:</b> ${then.text}</p>`}
 </div>
 ${lastDone && html`<div class="done">Done: ${lastDone.text}</div>`}
 ${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}

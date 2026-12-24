@@ -1522,3 +1522,77 @@ test("a dish whose two names are the same shows its name once on home and sessio
   const gridAndList = await sessionStart(firstPlanned, terminal.store.ingredient);
   assert.equal(gridAndList.split("Traybake").length - 1, 2, "once in each layout");
 });
+
+async function tightStepFrame(textRepeats: number) {
+  const terminal = freshTerminal();
+  const recipe = terminal.store.recipe("fixture-chicken-vegetable-curry");
+  assert.ok(recipe);
+  const [cut, grate, ...laterSteps] = recipe.source.steps;
+  const timer = { minutes: 5, attention: "walk-away" } as const;
+  const steps = [
+    { ...cut, text: "Marinate the carrot", timer },
+    { ...grate, text: `Shave the ginger${", then the garlic".repeat(textRepeats)}` },
+    ...laterSteps,
+  ];
+  const newVocabulary = [
+    { word: "marinate", howTo: "leave it covered in the sauce" },
+    { word: "shave", howTo: "pull the peeler over it for thin strips" },
+    { word: "ginger", localWord: "local ginger" },
+  ];
+  const id = `fixture-tight-${textRepeats}`;
+  const refusal = terminal.store.approveRecipe(
+    {
+      recipe: { ...recipe, id, source: { ...recipe.source, steps } },
+      newIngredients: [],
+      newVocabulary,
+    },
+    fixedNow,
+  );
+  assert.equal(refusal, undefined);
+  terminal.store.planRecipe(id, fixedNow);
+  const endsAtUnixSeconds = fixedNow.getTime() / 1000 - 1;
+  terminal.store.saveSession({
+    recipeId: id,
+    stepsDone: ["cut"],
+    roundsDone: 0,
+    idleFrom: fixedNow,
+    timers: [{ stepId: "cut", endsAtUnixSeconds }],
+  });
+  const response = await terminal.post();
+  const stops = response.headers.get(terminalHeaders.moveStops)?.split(" ") ?? [];
+  const shown = terminal.store.shownByFrame(response.headers.get(terminalHeaders.frameId) ?? "");
+  const words = shown?.glossedEntries?.map((entry) => "word" in entry && entry.word);
+  return {
+    terminal,
+    response,
+    frame: await frameOf(response.clone()),
+    stopCount: stops.length,
+    words,
+  };
+}
+
+test("a step that doesn't fit gives up its Then line, its Next line and its how-tos, in that order, and Move stops only at what is left", async (context: TestContext) => {
+  for (const [textRepeats, gone, wordsLeft] of [
+    [24, "then", ["ginger", "marinate", "shave"]],
+    [30, "next", ["ginger", "marinate", "shave"]],
+    [42, "first-how-to", ["ginger", "shave"]],
+    [54, "how-tos", ["ginger"]],
+  ] as const) {
+    const { frame, stopCount, words } = await tightStepFrame(textRepeats);
+    assert.deepEqual(words, wordsLeft, gone);
+    assert.equal(stopCount, wordsLeft.length, gone);
+    const frameName = `step-tight-without-${gone}`;
+    await context.test(frameName, () => assertMatchesGolden(frameName, frame));
+  }
+});
+
+test("Next on a how-to that is left marks its word known, not the one that went", async () => {
+  const { terminal, response } = await tightStepFrame(42);
+  const frameId = response.headers.get(terminalHeaders.frameId);
+  await terminal.post(nextPress(frameId, "1"));
+  const known = terminal.store.vocabulary().filter((entry) => entry.known);
+  assert.deepEqual(
+    known.map((entry) => "word" in entry && entry.word),
+    ["shave"],
+  );
+});

@@ -93,7 +93,7 @@ export function dietProblems(
   return dietBreaches(read.recipe, store.excludedFoods(), ingredientByKey).map(breachText);
 }
 
-// What stops a recipe that evey could store and the terminal couldn't show.
+// What stops a recipe that evey could store and the terminal couldn't show whole.
 export async function fitProblems(
   read: ReadRecipe,
   store: Pick<Store, "ingredient" | "vocabulary">,
