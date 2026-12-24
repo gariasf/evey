@@ -299,8 +299,11 @@ test("a page that can't be reached away from home leads to the kept list", async
 test("two quick ticks in Kitchen both count, and both lines end on hand", async (testContext) => {
   const { open } = await phoneAtHome(testContext);
   const kitchen = await open("/kitchen");
-  await kitchen.click('[value="put-on butter"]');
-  await kitchen.click('[value="put-on cabbage"]');
+  await kitchen.evaluate(() => {
+    for (const key of ["butter", "cabbage"]) {
+      document.querySelector<HTMLButtonElement>(`[value="put-on ${key}"]`)?.click();
+    }
+  });
   await kitchen.waitForSelector('[value="take-out butter"]');
   await kitchen.waitForSelector('[value="take-out cabbage"]');
   assert.deepEqual((await linesTicked(kitchen)).toSorted(), ["butter", "cabbage"]);
