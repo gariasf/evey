@@ -1065,14 +1065,14 @@ test("Kitchen lists the starting excluded foods, and one added and one removed s
   const starting = excludedOnKitchen(await (await app.request("/kitchen")).text());
   for (const food of ["shellfish", "surimi", "prawn"]) assert.ok(starting.includes(food), food);
   await post({ exclude: "  Blue   Cheese " });
-  await post({ exclude: "blue cheese" });
+  await post({ exclude: "blue cheese, Celery" });
   await post({ exclude: " " });
   await post({ allow: "whelk", exclude: "" });
   firstStore.close();
   const reopened = openLiveOrFixtureStore(undefined, path);
   assert.deepEqual(
     reopened.excludedFoods(),
-    [...starting.filter((food) => food !== "whelk"), "blue cheese"].sort(),
+    [...starting.filter((food) => food !== "whelk"), "blue cheese", "celery"].sort(),
   );
   reopened.close();
 });
@@ -1080,10 +1080,10 @@ test("Kitchen lists the starting excluded foods, and one added and one removed s
 test("a food excluded on Kitchen stops the next recipe that names it, and leaves the held ones", async () => {
   const backofficeApp = freshBackoffice();
   const recipesBefore = backofficeApp.store.recipes();
-  await backofficeApp.post("/kitchen/diet-rules", { exclude: "egg" });
+  await backofficeApp.post("/kitchen/diet-rules", { exclude: "eggs" });
   const pasted = JSON.stringify(toastDocument());
   const response = await backofficeApp.post("/recipes/review", { pasted });
-  assert.ok((await response.text()).includes("no excluded food: egg in ingredient line egg"));
+  assert.ok((await response.text()).includes("no excluded food: eggs in ingredient line egg"));
   assert.deepEqual(backofficeApp.store.recipes(), recipesBefore);
 });
 

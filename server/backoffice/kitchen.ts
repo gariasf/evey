@@ -215,8 +215,11 @@ export function kitchen(store: Store, clock: Clock) {
     })
     .post("/kitchen/diet-rules", async (context) => {
       const { allow, exclude } = await context.req.parseBody();
-      if (allow === undefined) store.excludeFood(String(exclude ?? ""));
-      else store.allowFood(String(allow));
+      if (allow !== undefined) store.allowFood(String(allow));
+      else
+        String(exclude ?? "")
+          .split(",")
+          .forEach(store.excludeFood);
       return context.redirect("/kitchen", 303);
     })
     .post("/shops", async (context) => {

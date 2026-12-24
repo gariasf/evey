@@ -1,16 +1,20 @@
 // The diet rules: which foods the owner's diet excludes, and where a recipe names one.
 import type { Breach, Ingredient, RecipeDocument } from "./recipe.ts";
-import { formsPattern } from "./word-forms.ts";
 
 export const startingExcludedFoods = [
   "abalone",
+  "chikuwa",
   "clam",
   "cockle",
+  "conch",
   "crab",
+  "crabcake",
   "crabmeat",
   "crabstick",
   "crawfish",
   "crayfish",
+  "kamaboko",
+  "kanikama",
   "krill",
   "langoustine",
   "lobster",
@@ -19,28 +23,51 @@ export const startingExcludedFoods = [
   "prawn",
   "scallop",
   "scampi",
-  "seafood mix",
+  "seafood",
   "shellfish",
   "shrimp",
   "surimi",
   "whelk",
+  "winkle",
 ];
 
 // Phrases that hold an excluded food's word and none of the food.
-const harmlessPhrases: Record<string, string[]> = {
-  crab: ["crab apple"],
-  oyster: ["oyster mushroom"],
-  scallop: ["scalloped"],
-};
+const harmlessPhrases = new Map([
+  ["crab", ["crab apple"]],
+  ["lobster", ["lobster mushroom"]],
+  ["oyster", ["oyster mushroom", "king oyster", "vegetarian oyster sauce", "vegan oyster sauce"]],
+]);
 
-export const excludedFoodName = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+// A word without its plural ending. Both sides of a comparison are cut the same way, so what is
+// left need not be a word.
+const stem = (word: string) =>
+  word
+    .replace(/(?<![su])s$/, "")
+    .replace(/e$/, "")
+    .replace(/y$/, "i");
+
+const stemsIn = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map(stem);
+
+// Where a phrase stands among the words, also when one side writes it as a single word.
+function findPhrase(words: string[], phrase: string) {
+  const wanted = stemsIn(phrase).join("");
+  for (let start = 0; start < words.length; start++) {
+    let joined = "";
+    for (let end = start; end < words.length && joined.length < wanted.length; end++) {
+      joined += words[end];
+      if (joined === wanted) return { start, end };
+    }
+  }
+}
 
 function names(text: string, food: string) {
-  const searched = (harmlessPhrases[food] ?? []).reduce(
-    (remaining, phrase) => remaining.replace(formsPattern(phrase), ";"),
-    text,
-  );
-  return formsPattern(food).test(searched);
+  const words = stemsIn(text);
+  for (const phrase of harmlessPhrases.get(food) ?? []) {
+    for (let found = findPhrase(words, phrase); found; found = findPhrase(words, phrase)) {
+      words.splice(found.start, found.end - found.start + 1, "");
+    }
+  }
+  return findPhrase(words, food) !== undefined;
 }
 
 // The adaptation note and the source's notes are left out, since they may name what was replaced.
@@ -49,21 +76,18 @@ export function dietBreaches(
   excludedFoods: string[],
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Breach[] {
-  const lineTexts = source.ingredients.map(({ id, ingredientKey, note }) => {
+  const lines = source.ingredients.map(({ id, ingredientKey, unit, note }) => {
     const ingredient = ingredientByKey(ingredientKey);
-    const texts = [ingredientKey.replaceAll("-", " "), ingredient?.name];
-    return {
-      where: `ingredient line ${id}`,
-      text: [...texts, ingredient?.owner?.shelfName, note].filter(Boolean).join("; "),
-    };
+    const texts = [ingredientKey, ingredient?.name, ingredient?.owner?.shelfName, unit, note];
+    return { where: `ingredient line ${id}`, texts };
   });
-  const stepTexts = source.steps.map(({ id, text, doneCue }) => ({
+  const steps = source.steps.map(({ id, text, doneCue }) => ({
     where: `step ${id}`,
-    text: [text, doneCue].filter(Boolean).join("; "),
+    texts: [text, doneCue],
   }));
-  return [...lineTexts, ...stepTexts].flatMap(({ where, text }) =>
+  return [...lines, ...steps].flatMap(({ where, texts }) =>
     excludedFoods
-      .filter((food) => names(text, food))
+      .filter((food) => texts.some((text) => text && names(text, food)))
       .map((food): Breach => ({ rule: "no excluded food", where: `${food} in ${where}` })),
   );
 }

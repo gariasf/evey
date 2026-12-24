@@ -15,7 +15,7 @@ Where recipes, the pantry and plans are edited, from a phone or a computer.
 _Avoid_: admin, dashboard, web app
 
 **Kitchen**:
-The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group which equipment and utensils are owned. It also edits ingredients, shops and defaults.
+The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group which equipment and utensils are owned. It also edits ingredients, diet rules, shops and defaults.
 _Avoid_: pantry page, inventory
 
 **Server**:

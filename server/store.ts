@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { dayOf } from "./days.ts";
-import { dietBreaches, excludedFoodName, startingExcludedFoods } from "./diet-rules.ts";
+import { dietBreaches, startingExcludedFoods } from "./diet-rules.ts";
 import {
   freshIngredientKeys,
   isFlaggedOut,
@@ -140,15 +140,15 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
   `);
+  database.exec("BEGIN IMMEDIATE");
   if (!database.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'excluded_foods'").get()) {
     const startingRows = startingExcludedFoods.map((food) => `('${food}')`).join(", ");
     database.exec(`
-      BEGIN IMMEDIATE;
       CREATE TABLE excluded_foods (food TEXT PRIMARY KEY);
       INSERT INTO excluded_foods (food) VALUES ${startingRows};
-      COMMIT;
     `);
   }
+  database.exec("COMMIT");
   function addColumnIfMissing(table: string, column: string, definition: string) {
     const columns = database.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
     if (!columns.some((existing) => existing.name === column)) {
@@ -510,7 +510,7 @@ export function openStore(path: string) {
     excludedFoods,
     // Recipes already held are not searched for it.
     excludeFood(name: string) {
-      const food = excludedFoodName(name);
+      const food = plainText(name);
       if (food !== "") insertExcludedFood.run(food);
     },
     allowFood(food: string) {
@@ -730,10 +730,10 @@ export function openStore(path: string) {
   };
 }
 
+const plainText = (text: string) => text.trim().split(/\s+/).join(" ").toLowerCase();
+
 function vocabularyKey(entry: VocabularyEntry) {
-  return "word" in entry
-    ? entry.word.trim().split(/\s+/).join(" ").toLowerCase()
-    : `no amount: ${entry.noAmountIngredientKey}`;
+  return "word" in entry ? plainText(entry.word) : `no amount: ${entry.noAmountIngredientKey}`;
 }
 
 function heldEntryFrom(row: Record<string, unknown>): HeldEntry {
@@ -790,7 +790,9 @@ export function openLiveOrFixtureStore(
   for (const file of readdirSync(new URL("recipes/", fixtureDirectory))) {
     const recipe = readFixture(`recipes/${file}`);
     const broken = store.importRecipe(recipe);
-    if (broken.length > 0 && !store.recipe(recipe.id))
+    // The owner may exclude a food that a fixture recipe already held names.
+    const isHeld = store.recipe(recipe.id) !== undefined;
+    if (broken.some((rule) => !isHeld || rule !== "no excluded food"))
       throw new Error(`${file} breaks ${broken.join(", ")}`);
   }
   if (store.vocabulary().length === 0) store.loadVocabulary(readFixture("vocabulary.json"));
