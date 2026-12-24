@@ -1,4 +1,4 @@
-export const schemaVersion = 1;
+export const schemaVersion = 2;
 
 export const equipmentKinds: Record<string, { onBurner: boolean }> = {
   "frying-pan": { onBurner: true },
@@ -42,7 +42,7 @@ export type RecipeDocument = {
   id: string;
   source: {
     name: { romaji: string; english: string };
-    reference: { author: string; series: string; day: number; video: string };
+    reference: { author: string; link: string; series?: string; day?: number };
     ingredients: IngredientLine[];
     steps: Step[];
     displayOrder: string[];
@@ -105,6 +105,7 @@ export type Rule =
   | "each step output used once";
 
 const isText = (value: unknown) => typeof value === "string";
+const isFilledText = (value: unknown) => typeof value === "string" && value.trim() !== "";
 const isTextList = (value: unknown) => Array.isArray(value) && value.every(isText);
 
 function hasShape({ id, source, additions }: RecipeDocument) {
@@ -114,10 +115,12 @@ function hasShape({ id, source, additions }: RecipeDocument) {
     additions !== null &&
     isText(source?.name?.romaji) &&
     isText(source.name.english) &&
-    isText(source.reference?.author) &&
-    isText(source.reference.series) &&
-    typeof source.reference.day === "number" &&
-    isText(source.reference.video) &&
+    isFilledText(source.reference?.author) &&
+    isFilledText(source.reference.link) &&
+    (source.reference.series === undefined
+      ? source.reference.day === undefined
+      : isFilledText(source.reference.series)) &&
+    ["number", "undefined"].includes(typeof source.reference.day) &&
     Array.isArray(source.ingredients) &&
     source.ingredients.every((line) => isText(line?.id) && isText(line.ingredientKey)) &&
     Array.isArray(source.steps) &&

@@ -5,7 +5,7 @@ import type { Clock } from "../clock.ts";
 import { dayOf } from "../days.ts";
 import { needsLabel } from "../owned.ts";
 import type { RecipeDocument, Step, Timer } from "../recipe.ts";
-import { equipmentName, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
+import { equipmentName, placeInSeries, shownIngredient, stepsInDisplayOrder } from "../screens.ts";
 import type { Store } from "../store.ts";
 import { chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
 import {
@@ -78,6 +78,7 @@ function ourAdditions({ additions }: RecipeDocument) {
 function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackLink) {
   const { source, additions } = recipe;
   const { name, reference, notes = [] } = source;
+  const series = placeInSeries(reference);
   const today = dayOf(now);
   const needs = needsLabel(store, recipe);
   const multiplier = store.plan(now).find((entry) => entry.recipe.id === recipe.id)?.multiplier;
@@ -90,7 +91,7 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
     html`<p><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
 <h1>${name.english}</h1>
 <p class="quiet">${name.romaji}</p>
-<p>Source: <a class="text-link" href="${reference.video}">${reference.series}, day ${reference.day}</a>, by ${reference.author}</p>
+<p>Source: <a class="text-link" href="${reference.link}">${series || reference.author}</a>${series && `, by ${reference.author}`}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}
 <div class="plan-control"><b>${multiplier === undefined ? "Not planned" : "Planned"}</b>${stepper(recipe.id, multiplier ?? 0)}</div>

@@ -60,7 +60,7 @@ function storeKnowingBreadAndButter(name: string) {
 
 function toastRecipe(): RecipeDocument {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: "fixture-toast",
     source: {
       name: { romaji: "Batā tōsuto", english: "Butter toast" },
@@ -68,7 +68,7 @@ function toastRecipe(): RecipeDocument {
         author: "Fixture Cook",
         series: "Fixture Kitchen",
         day: 9,
-        video: "https://example.com/9",
+        link: "https://example.com/9",
       },
       ingredients: [
         { id: "bread", ingredientKey: "bread", quantity: 2, unit: "slice" },
@@ -181,10 +181,40 @@ const invalidDocuments: [string, Rule, (document: RecipeDocument) => void][] = [
     ({ source }) => Reflect.deleteProperty(source.steps[1], "inputs"),
   ],
   [
+    "no author to credit",
+    "document shape",
+    ({ source }) => Reflect.deleteProperty(source.reference, "author"),
+  ],
+  [
+    "no link to its source",
+    "document shape",
+    ({ source }) => Reflect.deleteProperty(source.reference, "link"),
+  ],
+  [
+    "an empty author",
+    "document shape",
+    ({ source }) => Object.assign(source.reference, { author: " " }),
+  ],
+  [
+    "an empty link",
+    "document shape",
+    ({ source }) => Object.assign(source.reference, { link: "" }),
+  ],
+  [
+    "a day and no series",
+    "document shape",
+    ({ source }) => Reflect.deleteProperty(source.reference, "series"),
+  ],
+  [
+    "a day that isn't a number",
+    "document shape",
+    ({ source }) => Object.assign(source.reference, { day: "9" }),
+  ],
+  [
     "an unknown schema version",
     "known schema version",
     (document) => {
-      Object.assign(document, { schemaVersion: 2 });
+      Object.assign(document, { schemaVersion: 3 });
     },
   ],
 ];
@@ -244,6 +274,28 @@ test("planning a recipe logs one recipe planned, and planning an unknown recipe 
   assert.equal(store.planRecipe("no-such-recipe", at), false);
   assert.deepEqual(store.inputsSince(new Date(0)), [{ kind: "recipe planned", at }]);
   store.close();
+});
+
+test("a store that holds version 1 documents opens with each at version 2, its video as its link and the rest unchanged, and opens again the same", () => {
+  const seeded = storeKnowingBreadAndButter("version-1");
+  seeded.importRecipe(toastRecipe());
+  seeded.close();
+  const storePath = join(temporaryDirectory, "version-1.sqlite");
+  const { link, ...reference } = toastRecipe().source.reference;
+  const versionOne = {
+    ...toastRecipe(),
+    schemaVersion: 1,
+    source: { ...toastRecipe().source, reference: { ...reference, video: link } },
+  };
+  execFileSync("sqlite3", [
+    storePath,
+    `UPDATE recipes SET document = '${JSON.stringify(versionOne)}';`,
+  ]);
+  for (const opening of ["first", "second"]) {
+    const store = openStore(storePath);
+    assert.deepEqual(store.recipes(), [toastRecipe()], opening);
+    store.close();
+  }
 });
 
 test("a store that holds M1's single plan opens with that recipe as the plan's one entry, at its multiplier, and it leaves 7 days after the plan is first read", () => {

@@ -735,6 +735,18 @@ test("several presses in one body apply in sequence-number order", async () => {
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-2", await frameOf(response));
 });
 
+test("session start credits a recipe from a source with no series by its author alone", async () => {
+  const fresh = freshTerminal();
+  const soup = fresh.store.recipe("fixture-miso-soup") ?? assert.fail("no soup");
+  const reference = { author: "Fixture Site", link: "https://example.com/miso-soup" };
+  const credited = { ...soup, source: { ...soup.source, reference } };
+  assert.deepEqual(fresh.store.importRecipe(credited), []);
+  fresh.store.planRecipe(soup.id, fixedNow);
+  const home = await fresh.post();
+  const start = await fresh.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-author-only", await frameOf(start));
+});
+
 test("a step that overflows at the smallest type fails the frame with its recipe and step id", async (context) => {
   const pancake = store.recipe("fixture-chicken-cabbage-pancake");
   assert.ok(pancake);

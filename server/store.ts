@@ -162,6 +162,13 @@ export function openStore(path: string) {
   database.exec(
     "UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop') WHERE json_extract(ingredient, '$.owner.shop') = '-'",
   );
+  database.exec(
+    `UPDATE recipes SET document = json_set(
+      json_remove(document, '$.source.reference.video'),
+      '$.schemaVersion', 2,
+      '$.source.reference.link', json_extract(document, '$.source.reference.video')
+    ) WHERE json_extract(document, '$.schemaVersion') = 1`,
+  );
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );

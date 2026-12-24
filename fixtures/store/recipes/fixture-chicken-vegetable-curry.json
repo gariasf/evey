@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "fixture-chicken-vegetable-curry",
   "source": {
     "name": { "romaji": "Chikin yasai karē", "english": "Chicken and vegetable curry" },
@@ -7,7 +7,7 @@
       "author": "Fixture Cook",
       "series": "Fixture Kitchen",
       "day": 3,
-      "video": "https://example.com/fixture-kitchen/3"
+      "link": "https://example.com/fixture-kitchen/3"
     },
     "ingredients": [
       { "id": "onion", "ingredientKey": "onion", "quantity": 2, "unit": "pc", "note": "sliced into wedges" },

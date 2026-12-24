@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "fixture-chicken-cabbage-pancake",
   "source": {
     "name": { "romaji": "Chikin okonomiyaki", "english": "Chicken and cabbage pancake" },
@@ -7,7 +7,7 @@
       "author": "Fixture Cook",
       "series": "Fixture Kitchen",
       "day": 4,
-      "video": "https://example.com/fixture-kitchen/4"
+      "link": "https://example.com/fixture-kitchen/4"
     },
     "ingredients": [
       { "id": "flour", "ingredientKey": "flour", "quantity": 100, "unit": "g" },

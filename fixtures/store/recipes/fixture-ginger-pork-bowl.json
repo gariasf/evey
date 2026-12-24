@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "fixture-ginger-pork-bowl",
   "source": {
     "name": { "romaji": "Shōga-yaki don", "english": "Ginger pork rice bowl" },
@@ -7,7 +7,7 @@
       "author": "Fixture Cook",
       "series": "Fixture Kitchen",
       "day": 1,
-      "video": "https://example.com/fixture-kitchen/1"
+      "link": "https://example.com/fixture-kitchen/1"
     },
     "ingredients": [
       { "id": "pork", "ingredientKey": "pork-shoulder", "quantity": 250, "unit": "g", "note": "thinly sliced" },
