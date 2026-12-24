@@ -116,13 +116,15 @@ function kitchenPage(store: Store, now: Date) {
   return page(
     "kitchen",
     html`<h1>Kitchen</h1>
+<div class="columns"><section>
 ${nameFilter("ingredients")}
 <form method="post" action="/kitchen/taps">
 <h2>On hand <span class="count">${onHand.length}</span></h2>
-<ul class="lines">${onHand.map((ingredient) => ingredientLine(ingredient, true))}</ul>
+<ul class="lines" id="on-hand">${onHand.map((ingredient) => ingredientLine(ingredient, true))}</ul>
 <h2>Not on hand <span class="count">${notOnHand.length}</span></h2>
-<ul class="lines">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul>
+<ul class="lines" id="not-on-hand">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul>
 </form>
+</section><section class="keeps-in-view">
 <h2>Set up</h2>
 <div class="folds">
 <details id="equipment"><summary>Equipment and utensils <span class="count">${ownable.length}</span></summary>
@@ -147,7 +149,8 @@ ${store.shops().map(shopFields)}
 ${defaultFields}
 <button>Save</button>
 </form></details>
-</div>`,
+</div>
+</section></div>`,
   );
 }
 
