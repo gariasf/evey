@@ -9,8 +9,8 @@ update it in the same change. Don't let this file go stale.
 
 evey has two parts:
 
-- **The terminal**: a dedicated kitchen screen that lives on the fridge door, not a laptop or a phone. It shows recipes, runs cooking sessions step by step with timers, and knows what is in the pantry and the fridge ("can cook now").
-- **The backoffice**: where recipes, pantry and weekend plans are edited.
+- **The terminal**: a dedicated kitchen screen that lives on the fridge door, not a laptop or a phone. It shows the plan and its recipes, and runs cooking sessions step by step with timers.
+- **The backoffice**: where recipes, pantry and weekend plans are edited, and where the owner sees what can be cooked now.
 
 evey grows out of japanese-batch-kitchen: Shota Horii's *Aisle to Tokyo* recipes laid out as process grids, with a weekend batch-cooking planner.
 
@@ -66,7 +66,7 @@ The backoffice is built, not adopted; other recipe tools lend ideas, never AGPL 
 
 A recipe is one document: a step tree with stable ids, its source part and its labelled additions kept apart (ADR 0006).
 
-The server runs at home on the owner's Umbrel as one Linux container; the backoffice answers on the home network only (ADR 0004).
+The server runs at home on the owner's Umbrel as one Linux container; the backoffice answers on the home network only (ADR 0004). The owner's assistant reaches one path, `/mcp`, from the internet with a key (ADR 0011).
 
 The private store is one SQLite file on the server's data volume, the server its only writer, backed up nightly as a text dump to a private repo; recipes change only through import with review and leave only when the owner deletes them (ADR 0008).
 

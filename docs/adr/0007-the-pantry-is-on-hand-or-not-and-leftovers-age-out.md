@@ -28,11 +28,11 @@ People stop tracking food mainly because every entry costs effort, and a missed 
   A new ingredient starts as fresh: wrongly fresh hides a dish, while wrongly staple offers one that cannot be cooked. The staple flag and the shelf life are owner data on the ingredient, in the private store, beside the ingredient identity that [Recipe data model](https://github.com/gariasf/evey/issues/16) defines.
 
   Amended 2026-12-12 ([M2 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7649211984)): a staple was in stock from the start. Nothing starts on hand now, so evey never promises a staple the owner does not own, and one tick puts each in. The one exception is an ingredient with no shop: it is never bought and always counts as on hand.
-- **What puts food in.** Ticking a fresh ingredient on the shopping list puts it in, dated that day; ticking a staple brings it back. An optional "have it" toggle on the phone covers food bought off the list. evey never assumes the list was bought.
+- **What puts food in.** Ticking a fresh ingredient on the shopping list puts it in, dated that day; ticking a staple brings it back. An optional "have it" toggle on the phone covers food bought off the list, and so does telling the owner's assistant ([ADR 0011](0011-the-owners-assistant-reaches-evey-through-one-public-path.md)), which starts a fresh ingredient's shelf life again even if it is on hand (amended 2026-12-24, [M4 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8037356070)). evey never assumes the list was bought.
 - **What takes food out.**
   - When a session ends, however it ends, every fresh ingredient its recipes used leaves the pantry; staples stay. A session ends at its last Next, when the phone ends it, when its recipe is removed from the plan with a step done, or after 12 h with no press and no running timer ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06; [M2 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7649211984), 2026-12-12).
   - The phone can flag out any staple at any time (amended 2026-12-22, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-7951863814): put away was also to list the staples the session used, and that screen is gone).
-  - A flagged-out staple goes onto the shopping list, and can cook now counts it as missing, so its dishes show as one item away. There is no third state for "short, but already on the list".
+  - A flagged-out staple goes onto the shopping list, and can cook now counts it as missing, so a dish that lacks only that shows as one item away. There is no third state for "short, but already on the list".
 - **Shelf life.** One default of 5 days, changeable in the backoffice and overridden per ingredient there. Ingredients have no category. FoodKeeper (CC0) is a reference for setting overrides, not a data dependency.
 
 ## Consequences
@@ -45,5 +45,5 @@ People stop tracking food mainly because every entry costs effort, and a missed 
   The cabbage's error hides a dish. Only the staple's offers something that is not there, until it is flagged out.
 - **Grocy stays unused.** [ADR 0003](0003-the-backoffice-is-built-not-adopted.md) kept it as a fallback stock service in case counted quantities or barcode scanning were chosen. Neither was.
 - **Not decided here.**
-  - Grocy's `due_score`, which ranks recipes by the stock about to leave: an input to ordering can cook now, later.
+  - Grocy's `due_score`, which ranks recipes by the stock about to leave. M4 orders by fewest to buy, then cooked before, then fewest steps ([M4 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8037356070), 2026-12-24).
   - Receipts, which come back if food bought off the list turns out to be the main gap in can cook now.

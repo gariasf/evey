@@ -14,7 +14,7 @@ The two things evey exists for, the process grid and the conductor, both need st
 
 - **What the backoffice edits first.** The weekly data: plans, shopping and pantry. Small recipe edits come next: additions such as batch rating and keep time, and typo fixes. A full step-tree editor stays the backoffice's job but comes later. Until then, recipes join the corpus through import and review. The ladder sets the timing; [The private store: where the corpus and the owner's data live](https://github.com/gariasf/evey/issues/18) decides whether recipes are files or rows.
 - **Ideas, not code.** No code is copied from Mealie or KitchenOwl (AGPL-3.0), or from Tandoor (AGPL-3.0 with the Commons Clause, which [ADR 0001](0001-the-repo-is-public-recipe-content-stays-out.md) forbids copying). Grocy is MIT. Its code may be adapted with a citation if it ever helps, but none is planned.
-- **Can cook now takes an allowed-missing count**, copied from Tandoor's `makenow`. Can cook now is the query with 0 missing; one item away is the same query with 1.
+- **Can cook now takes an allowed-missing count**, copied from Tandoor's `makenow`. Can cook now is the query with 0 missing; one item away is the same query with 1. Neither lists a recipe that needs equipment or a utensil the owner does not own (amended 2026-12-24, [M4 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8037356070)).
 
 ## Consequences
 
