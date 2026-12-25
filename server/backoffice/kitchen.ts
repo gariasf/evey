@@ -35,7 +35,8 @@ const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURICompone
 
 type UsedIngredient = Ingredient & { recipeCount: number };
 
-function usedIngredients(store: Store): UsedIngredient[] {
+// The ingredients Kitchen lists, by name.
+export function usedIngredients(store: Store): UsedIngredient[] {
   const recipeCounts = new Map<string, number>();
   for (const { source } of store.recipes()) {
     for (const key of new Set(source.ingredients.map((line) => line.ingredientKey))) {

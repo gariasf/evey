@@ -132,6 +132,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS ingredients (key TEXT PRIMARY KEY, ingredient TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, document TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL, last_sequence INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS assistant_key (id INTEGER PRIMARY KEY, key_hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS plan (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS session (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, steps_done TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS frames (id TEXT PRIMARY KEY, shown TEXT NOT NULL);
@@ -254,6 +255,10 @@ export function openStore(path: string) {
     "INSERT OR REPLACE INTO terminal (id, token_hash, last_sequence) VALUES (1, ?, 0)",
   );
   const selectTokenHash = database.prepare("SELECT 1 FROM terminal WHERE token_hash = ?");
+  const replaceAssistantKey = database.prepare(
+    "INSERT OR REPLACE INTO assistant_key (id, key_hash) VALUES (1, ?)",
+  );
+  const selectAssistantKeyHash = database.prepare("SELECT 1 FROM assistant_key WHERE key_hash = ?");
   const updateBattery = database.prepare("UPDATE terminal SET battery_millivolts = ?");
   const selectBattery = database.prepare("SELECT battery_millivolts FROM terminal");
   const replaceFrame = database.prepare("INSERT OR REPLACE INTO frames (id, shown) VALUES (?, ?)");
@@ -797,12 +802,21 @@ export function openStore(path: string) {
       }
     },
     mintToken(): string {
-      const token = randomBytes(32).toString("base64url");
+      const token = randomToken();
       replaceTerminal.run(tokenHash(token));
       return token;
     },
     acceptsToken(token: string): boolean {
       return selectTokenHash.get(tokenHash(token)) !== undefined;
+    },
+    // Cancels the key made before it.
+    makeAssistantKey(): string {
+      const key = randomToken();
+      replaceAssistantKey.run(tokenHash(key));
+      return key;
+    },
+    acceptsAssistantKey(key: string): boolean {
+      return selectAssistantKeyHash.get(tokenHash(key)) !== undefined;
     },
     applyPressOnce(token: string, sequence: number, apply: () => void): boolean {
       return inTransaction(() => {
@@ -827,6 +841,10 @@ function vocabularyKey(entry: VocabularyEntry) {
 
 function heldEntryFrom(row: Record<string, unknown>): HeldEntry {
   return { ...JSON.parse(row.entry as string), known: row.known === 1 };
+}
+
+function randomToken() {
+  return randomBytes(32).toString("base64url");
 }
 
 function tokenHash(token: string) {

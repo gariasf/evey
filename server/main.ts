@@ -10,10 +10,11 @@ import { openLiveOrFixtureStore } from "./store.ts";
 const liveStorePath = process.env.EVEY_LIVE_STORE_PATH;
 const store = openLiveOrFixtureStore(liveStorePath);
 console.log(`evey time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
-const { terminal, backoffice } = createApp(createRenderer(), store, systemClock, () =>
+const { terminal, backoffice, mcp } = createApp(createRenderer(), store, systemClock, () =>
   liveStorePath ? lastBackup(dirname(liveStorePath)) : undefined,
 );
 if (liveStorePath) startNightlyBackup(liveStorePath, systemClock);
+const mcpAddress = process.env.EVEY_MCP_ADDRESS;
 const listeners = [
   {
     name: "terminal",
@@ -27,6 +28,9 @@ const listeners = [
     hostname: listenAddress(process.env.EVEY_BACKOFFICE_ADDRESS),
     port: Number(process.env.EVEY_BACKOFFICE_PORT ?? 8022),
   },
+  ...(mcpAddress
+    ? [{ name: "mcp", fetch: mcp.fetch, hostname: listenAddress(mcpAddress), port: 8025 }]
+    : []),
 ];
 for (const { name, fetch, hostname, port } of listeners) {
   serve({ fetch, hostname, port }, () => {
