@@ -33,13 +33,26 @@ const defaultLabels: Record<DefaultName, string> = {
 
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
 
-function usedIngredients(store: Store): Ingredient[] {
-  const usedKeys = store
-    .recipes()
-    .flatMap(({ source }) => source.ingredients.map((line) => line.ingredientKey));
-  return [...new Set(usedKeys)]
-    .flatMap((key) => store.ingredient(key) ?? [])
+type UsedIngredient = Ingredient & { recipeCount: number };
+
+function usedIngredients(store: Store): UsedIngredient[] {
+  const recipeCounts = new Map<string, number>();
+  for (const { source } of store.recipes()) {
+    for (const key of new Set(source.ingredients.map((line) => line.ingredientKey))) {
+      recipeCounts.set(key, (recipeCounts.get(key) ?? 0) + 1);
+    }
+  }
+  return [...recipeCounts]
+    .flatMap(([key, recipeCount]) => {
+      const ingredient = store.ingredient(key);
+      return ingredient ? [{ ...ingredient, recipeCount }] : [];
+    })
     .sort((first, second) => first.name.localeCompare(second.name));
+}
+
+function byStaplesMostUsed(first: UsedIngredient, second: UsedIngredient) {
+  const stapleUses = ({ owner, recipeCount }: UsedIngredient) => (owner?.staple ? recipeCount : 0);
+  return stapleUses(second) - stapleUses(first) || first.name.localeCompare(second.name);
 }
 
 function shopFields({ id, name }: Shop, index: number) {
@@ -107,7 +120,9 @@ function kitchenPage(store: Store, now: Date) {
   const noShop = used.filter(({ owner }) => !owner?.shop);
   const ingredients = used.filter(({ owner }) => owner?.shop);
   const onHand = ingredients.filter(({ key }) => store.onHand(key, today));
-  const notOnHand = ingredients.filter(({ key }) => !store.onHand(key, today));
+  const notOnHand = ingredients
+    .filter(({ key }) => !store.onHand(key, today))
+    .sort(byStaplesMostUsed);
   const defaultFields = defaultNames.map(
     (name) =>
       html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" max="${largestDefault}" step="1" required></label>`,
