@@ -99,9 +99,6 @@ const focused = (page: Page) =>
     };
   });
 
-const countVisible = (elements: Element[]) =>
-  elements.filter((element) => element.checkVisibility()).length;
-
 async function redrawAfter(page: Page, act: () => Promise<unknown>) {
   await page.evaluate(() => document.querySelector("main")?.setAttribute("data-old", ""));
   await act();
@@ -167,7 +164,10 @@ test("Week's way to Kitchen shows while no recipe can be cooked now, whatever th
   assert.ok(await linkShows());
   await week.type("[data-filter]", "no such recipe");
   assert.ok(await linkShows());
-  assert.equal(await week.$$eval("#picker h2", countVisible), 1);
+  const headingsShown = await week.$$eval("#picker h2", (headings) =>
+    headings.filter((heading) => heading.checkVisibility()).map((heading) => heading.textContent),
+  );
+  assert.deepEqual(headingsShown, ["Can cook now"]);
 });
 
 test("a set-up form keeps the focus on what was pressed as its lines change", async (testContext) => {

@@ -50,10 +50,7 @@ function usedIngredients(store: Store): UsedIngredient[] {
     .sort((first, second) => first.name.localeCompare(second.name));
 }
 
-function byStaplesMostUsed(first: UsedIngredient, second: UsedIngredient) {
-  const stapleUses = ({ owner, recipeCount }: UsedIngredient) => (owner?.staple ? recipeCount : 0);
-  return stapleUses(second) - stapleUses(first) || first.name.localeCompare(second.name);
-}
+const stapleUses = ({ owner, recipeCount }: UsedIngredient) => (owner?.staple ? recipeCount : 0);
 
 function shopFields({ id, name }: Shop, index: number) {
   return html`<div class="shop-fields"><input type="text" name="name ${id}" value="${name}" aria-label="Name of shop ${index + 1}" required><button name="move up" value="${id}" aria-label="Move ${name} up"${index === 0 && " disabled"}>↑</button></div>`;
@@ -122,7 +119,7 @@ function kitchenPage(store: Store, now: Date) {
   const onHand = ingredients.filter(({ key }) => store.onHand(key, today));
   const notOnHand = ingredients
     .filter(({ key }) => !store.onHand(key, today))
-    .sort(byStaplesMostUsed);
+    .sort((first, second) => stapleUses(second) - stapleUses(first));
   const defaultFields = defaultNames.map(
     (name) =>
       html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" max="${largestDefault}" step="1" required></label>`,

@@ -1971,19 +1971,15 @@ test("Kitchen lists the staples not on hand first, by how many recipes use them 
   const backofficeApp = freshBackoffice();
   importWithLineTwice(backofficeApp, porkId, "soy-sauce");
   const [, notOnHandList] = (await backofficeApp.page("/kitchen")).split('id="not-on-hand"');
-  const names = [...notOnHandList.split("</ul>")[0].matchAll(/<span class="name">(.*?)</g)];
-  assert.deepEqual(
-    names.map(([, name]) => name),
-    [
-      ...["neutral oil", "salt", "soy sauce"],
-      ...["bay leaf", "butter", "chicken stock granules", "curry roux"],
-      ...["dark chocolate, 70% cocoa", "frozen peas", "fukujinzuke, pickled vegetable relish"],
-      ...["garam masala", "garlic", "honey", "ketchup", "kombu", "mayonnaise", "mirin", "miso"],
-      ...["okonomi sauce", "onion", "plain flour", "short-grain rice", "Worcestershire sauce"],
-      ...["cabbage", "carrot", "chestnut mushrooms", "chicken thigh", "cucumber", "egg"],
-      ...["firm tofu", "ginger", "pork shoulder", "potato"],
-    ],
+  const names = [...notOnHandList.split("</ul>")[0].matchAll(/<span class="name">(.*?)</g)].map(
+    ([, name]) => name,
   );
+  const inSeveralRecipes = ["neutral oil", "salt", "soy sauce"];
+  const inOneRecipe =
+    "bay leaf|butter|chicken stock granules|curry roux|dark chocolate, 70% cocoa|frozen peas|fukujinzuke, pickled vegetable relish|garam masala|garlic|honey|ketchup|kombu|mayonnaise|mirin|miso|okonomi sauce|onion|plain flour|short-grain rice|Worcestershire sauce";
+  const fresh =
+    "cabbage|carrot|chestnut mushrooms|chicken thigh|cucumber|egg|firm tofu|ginger|pork shoulder|potato";
+  assert.deepEqual(names, [...inSeveralRecipes, ...inOneRecipe.split("|"), ...fresh.split("|")]);
 });
 
 test("Kitchen lists what is on hand by name, staple or fresh", async () => {
@@ -2332,7 +2328,10 @@ test("while no recipe can be cooked now Week's first group links to Kitchen; onc
   assert.equal(withRice.linksToKitchen, false);
 
   const underChip = await firstGroup("/week?within=20");
-  assert.match(underChip.group, /<h2>Can cook now<\/h2>\s*<p[^>]*>Nothing fits 20 min\./);
+  assert.match(
+    underChip.group,
+    /<h2>Can cook now<\/h2>\s*<p[^>]*>Nothing you can cook now fits 20 min\./,
+  );
   assert.doesNotMatch(underChip.group, /No recipe has/);
   assert.equal(underChip.linksToKitchen, false);
 });
