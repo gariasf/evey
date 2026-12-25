@@ -14,15 +14,12 @@ import { readShape } from "./recipe-shape.ts";
 import type { Renderer } from "./renderer.ts";
 import { unfitSteps } from "./step-sizes.ts";
 import type { Shop, Store } from "./store.ts";
-import type { VocabularyEntry } from "./vocabulary.ts";
 
 // newIngredients are the ones evey doesn't know, as they join when the owner changes nothing.
-// newVocabulary is what the owner said in review about its new words. replaces is the recipe evey
-// holds under the id the pasted document names.
+// replaces is the recipe evey holds under the id the pasted document names.
 export type ReadRecipe = {
   recipe: RecipeDocument;
   newIngredients: Ingredient[];
-  newVocabulary: VocabularyEntry[];
   replaces?: RecipeDocument;
 };
 export type PastedRecipe = ReadRecipe | { problems: string[] };
@@ -100,19 +97,11 @@ export function dietProblems(
 // What stops a recipe that evey could store and the terminal couldn't show whole.
 export async function fitProblems(
   read: ReadRecipe,
-  store: Pick<Store, "ingredient" | "vocabulary">,
+  store: Pick<Store, "ingredient">,
   renderer: Renderer,
 ): Promise<string[]> {
-  const lookups = {
-    ingredientByKey: ingredientLookup(read, store),
-    vocabulary: [
-      ...store.vocabulary(),
-      ...read.newVocabulary.map((entry) => ({ ...entry, known: false })),
-    ],
-  };
-  const stepIds = await unfitSteps(read.recipe, lookups, renderer);
-  const cure = read.newVocabulary.length > 0 ? "shorten what you typed or split it" : "split it";
-  return stepIds.map((id) => `too long for the terminal, ${cure} in two: step ${id}`);
+  const stepIds = await unfitSteps(read.recipe, ingredientLookup(read, store), renderer);
+  return stepIds.map((id) => `too long for the terminal, split it in two: step ${id}`);
 }
 
 export function withIngredientKeys(
@@ -161,7 +150,6 @@ export function readPastedRecipe(
   return {
     recipe,
     newIngredients: newKeys.map((key) => newIngredient(key, shops)),
-    newVocabulary: [],
     replaces,
   };
 }

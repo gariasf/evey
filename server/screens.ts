@@ -3,7 +3,6 @@ import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.
 import { heatLevels } from "./recipe-shape.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
 import type { PlanEntry, Session, SessionTimer } from "./store.ts";
-import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
 
 export const smallestFontPx = 18;
 export const largestStepPx = 39;
@@ -12,8 +11,7 @@ const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }`;
 
 // Text that doesn't fit at its smallest gives up the box's [data-spare] elements, lowest number
-// first, and grows back into their room. droppedStops then holds the places of the [data-stop]
-// elements that went, counted before any did.
+// first, and grows back into their room. droppedLines is then set.
 function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: string) {
   return raw(`<script>
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
@@ -30,15 +28,11 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
     document.documentElement.dataset.settledPx = sizePx;
   };
   settle();
-  const stops = [...document.querySelectorAll("[data-stop]")];
-  const droppedStops = [];
   const spares = [...box.querySelectorAll("[data-spare]")]
     .sort((first, second) => first.dataset.spare - second.dataset.spare);
   while (overflows() && spares.length > 0) {
-    const spare = spares.shift();
-    spare.remove();
-    if (stops.includes(spare)) droppedStops.push(stops.indexOf(spare));
-    document.documentElement.dataset.droppedStops = droppedStops.join(" ");
+    spares.shift().remove();
+    document.documentElement.dataset.droppedLines = "";
     settle();
   }
   if (overflows()) {
@@ -147,21 +141,6 @@ function ingredientLabel(
     showShelfName,
   );
   return html`<b>${quantityText}</b> ${showsShelfName ? html`<i>${name}</i>` : name}`;
-}
-
-function withLocalWords(text: string, stepGlosses: Gloss[], textIndex: number, startsAt: number) {
-  const pieces = [];
-  let pieceStart = 0;
-  for (const gloss of stepGlosses) {
-    if (!("localWord" in gloss) || gloss.textIndex !== textIndex) continue;
-    const wordEndInText = gloss.wordEnd - startsAt;
-    if (wordEndInText <= pieceStart || wordEndInText > text.length) continue;
-    pieces.push(
-      html`${text.slice(pieceStart, wordEndInText)} (<i class="local-word" data-stop>${gloss.localWord}</i>)`,
-    );
-    pieceStart = wordEndInText;
-  }
-  return [...pieces, text.slice(pieceStart)];
 }
 
 export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
@@ -442,54 +421,25 @@ export async function stepScreen(
   multiplier: number,
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
-  vocabulary: HeldEntry[],
   timersDone: SessionTimer[],
-): Promise<{ screen: string; glossedEntries: HeldEntry[] }> {
+): Promise<string> {
   const { stepsDone } = session;
   const { ingredients, steps } = recipe.source;
   const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
-  const shownLines = current.inputs.flatMap((input) =>
-    ingredients
-      .filter((line) => line.id === input)
-      .map((line) => {
-        const shown = shownIngredient(line, ingredientByKey, multiplier, true);
-        const noteText = line.note ? `, ${line.note}` : "";
-        const text = `${shown.quantityText} ${shown.name}${noteText}`;
-        return { ...line, ...shown, noteText, text };
-      }),
-  );
   const rungSteps = timersDone.flatMap((timer) => steps.filter((step) => step.id === timer.stepId));
-  const stepTexts = [...rungSteps.map((step) => step.doneCue ?? step.text), current.text];
-  const stepGlosses = glosses(vocabulary, stepTexts, shownLines);
-  const glossed = (text: string, textIndex: number, startsAt = 0) =>
-    withLocalWords(text, stepGlosses, textIndex, startsAt);
-  const howTos = stepGlosses.flatMap((gloss) =>
-    "howTo" in gloss
-      ? html`<p class="how-to" data-stop data-spare="3"><i><b>${gloss.label}:</b> ${gloss.howTo}</i></p>`
-      : [],
-  );
-  const stopRank = (gloss: Gloss) =>
-    "howTo" in gloss ? 1 : gloss.textIndex < stepTexts.length ? 0 : 2;
-  // the order the [data-stop] glosses take in the document below
-  const glossedEntries = stepGlosses
-    .toSorted((first, second) => stopRank(first) - stopRank(second))
-    .map((gloss) => gloss.entry);
   const listItems = current.inputs.map((input) => {
-    const lineIndex = shownLines.findIndex((line) => line.id === input);
-    if (lineIndex < 0) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    const { quantityText, name, showsShelfName, noteText } = shownLines[lineIndex];
-    const textIndex = stepTexts.length + lineIndex;
-    const nameStart = quantityText.length + 1;
-    const glossedName = glossed(name, textIndex, nameStart);
-    return html`<li><b>${glossed(quantityText, textIndex)}</b> ${showsShelfName ? html`<i>${glossedName}</i>` : glossedName}${glossed(noteText, textIndex, nameStart + name.length)}</li>`;
+    const line = ingredients.find(({ id }) => id === input);
+    if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
+    const label = ingredientLabel(line, ingredientByKey, multiplier, { showShelfName: true });
+    return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const equipment = equipmentWithHeat(current);
   const banners = rungSteps.map(
-    (step, textIndex) =>
-      html`<div class="timer-done"><b>Timer done · step ${stepNumber(recipe.source, step.id)}:</b> ${glossed(step.doneCue ?? step.text, textIndex)}</div>`,
+    (step) =>
+      html`<div class="timer-done"><b>Timer done · step ${stepNumber(recipe.source, step.id)}:</b> ${step.doneCue ?? step.text}</div>`,
   );
   const runningTimers = (session.timers ?? []).filter((timer) => !timersDone.includes(timer));
-  const screen = String(
+  return String(
     await html`<!doctype html>
 <html>
 <head>
@@ -502,10 +452,9 @@ ${raw(timerStripStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .timer-done { flex: none; padding: 6px 16px; background: #000; color: #fff; font-size: 22px; line-height: 1.3; }
 .text { font-size: ${largestStepPx}px; font-weight: bold; line-height: 1.15; }
-.how-to, .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
+.equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
-.local-word { white-space: nowrap; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
 .next, .done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
@@ -516,8 +465,7 @@ ${sessionHead(recipe, session, current, multiplier)}
 ${timerStrip(recipe, runningTimers, current)}
 ${banners}
 <div class="now">
-<div class="text">${glossed(current.text, rungSteps.length)}</div>
-${howTos}
+<div class="text">${current.text}</div>
 ${equipment && html`<p class="equipment">In: <i>${equipment}</i></p>`}
 <ul>${listItems}</ul>
 ${next && html`<p class="next" data-spare="2"><b>Next:</b> ${next.text}</p>`}
@@ -529,7 +477,6 @@ ${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}
 </html>
 `,
   );
-  return { screen, glossedEntries };
 }
 
 export async function gridScreen(

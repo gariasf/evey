@@ -74,7 +74,7 @@ run_drill "$image" node server/backup.ts restore /app/data/store.sql
 sudo docker exec "$live" node server/backup.ts counts
 ```
 
-- **The two lines match:** `restored recipes=… vocabulary=…` from the fresh store, `store …` from the live one. A recipe or word added since 03:00 accounts for a difference, as does a plan changed since then for the check below.
+- **The two lines match:** `restored recipes=…` from the fresh store, `store …` from the live one. A recipe added since 03:00 accounts for a difference, as does a plan changed since then for the check below.
 - **`restore` refuses a path that already holds a store,** and a dump that fails to load, or doesn't end in `COMMIT;`, leaves no store behind.
 - **A restored store brings back the assistant's key of that day,** which may be one replaced since. When a restored store becomes the live one, make a new key and give it to the assistant.
 - **The restored backoffice:** `run_drill --detach --name evey-drill --network host --env EVEY_TERMINAL_ADDRESS=127.0.0.1 --env EVEY_BACKOFFICE_ADDRESS=0.0.0.0 --env EVEY_BACKOFFICE_PORT=8024 "$image"`, then open port 8024 on the Umbrel's `.local` name beside the app's page and compare the recipe list and the plan.

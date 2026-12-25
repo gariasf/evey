@@ -121,14 +121,12 @@ test("a dump that fails to load leaves no store behind, so the server can't open
   assert.equal(existsSync(restoredPath), false);
 });
 
-test("the drill counts a store's recipes and vocabulary entries", () => {
+test("the drill counts a store's recipes", () => {
   const countedPath = join(temporaryDirectory, "counted", "live.sqlite");
   openLiveOrFixtureStore(undefined, countedPath).close();
   const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
   assert.deepEqual(storeCounts(countedPath), {
     recipes: readdirSync(new URL("recipes/", fixtureDirectory)).length,
-    vocabulary: JSON.parse(readFileSync(new URL("vocabulary.json", fixtureDirectory), "utf8"))
-      .length,
   });
 });
 

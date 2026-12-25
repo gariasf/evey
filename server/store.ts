@@ -22,7 +22,6 @@ import {
   type Rule,
 } from "./recipe.ts";
 import type { ReadRecipe } from "./recipe-import.ts";
-import type { HeldEntry, VocabularyEntry } from "./vocabulary.ts";
 
 const fixtureDirectory = new URL("../fixtures/store/", import.meta.url);
 const defaultFixtureStorePath = fileURLToPath(
@@ -53,7 +52,6 @@ export type Shown = {
   roundsDone?: number;
   grid?: boolean;
   timersDoneEndUnixSeconds?: number[];
-  glossedEntries?: HeldEntry[];
 };
 type SessionEndTrailEntry = {
   undoes: "session end";
@@ -69,10 +67,7 @@ type SessionProgress = {
   roundsDone: number;
   timers: SessionTimer[];
 };
-export type TrailEntry =
-  | ({ undoes: "step done" } & SessionProgress)
-  | SessionEndTrailEntry
-  | { undoes: "word marked known"; word: VocabularyEntry };
+export type TrailEntry = ({ undoes: "step done" } & SessionProgress) | SessionEndTrailEntry;
 const trailLength = 5;
 // A kind nothing logs any more stays listed, so the usage report still counts its old rows.
 export const inputKinds = [
@@ -143,7 +138,6 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS inputs (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS opened (id INTEGER PRIMARY KEY, screen TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS defaults (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
@@ -181,6 +175,7 @@ export function openStore(path: string) {
   database.exec(`
     DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
     DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.leftoverId') IS NOT NULL);
+    DELETE FROM trail WHERE json_extract(entry, '$.undoes') = 'word marked known';
   `);
   database.exec(
     "UPDATE ingredients SET ingredient = json_remove(ingredient, '$.owner.shop') WHERE json_extract(ingredient, '$.owner.shop') = '-'",
@@ -274,19 +269,6 @@ export function openStore(path: string) {
     "UPDATE terminal SET last_sequence = ? WHERE token_hash = ?",
   );
   const insertInput = database.prepare("INSERT INTO inputs (kind, at) VALUES (?, ?)");
-  const insertVocabularyEntry = database.prepare(
-    "INSERT INTO vocabulary (key, entry) VALUES (?, ?)",
-  );
-  const updateVocabularyEntry = database.prepare(
-    "UPDATE vocabulary SET key = ?, entry = ?, known = ? WHERE key = ?",
-  );
-  const selectVocabularyEntry = database.prepare(
-    "SELECT entry, known FROM vocabulary WHERE key = ?",
-  );
-  const selectVocabulary = database.prepare("SELECT entry, known FROM vocabulary ORDER BY rowid");
-  const markVocabularyEntryKnown = database.prepare(
-    "UPDATE vocabulary SET known = 1 WHERE key = ? AND known = 0",
-  );
   const insertTrailEntry = database.prepare("INSERT INTO trail (entry) VALUES (?)");
   const trimTrail = database.prepare(
     "DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail) - ?",
@@ -298,9 +280,6 @@ export function openStore(path: string) {
   // Entries older than the recipe's go too, or undoing would skip to them.
   const deleteTrailToRecipe = database.prepare(
     "DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.recipeId') = ?)",
-  );
-  const unmarkVocabularyEntryKnown = database.prepare(
-    "UPDATE vocabulary SET known = 0 WHERE key = ?",
   );
   const selectInputsSince = database.prepare(
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
@@ -622,11 +601,11 @@ export function openStore(path: string) {
       return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
     },
     importRecipe,
-    // Imports a recipe the owner approved in review, with the ingredients and vocabulary it brings, or
+    // Imports a recipe the owner approved in review, with the ingredients it brings, or
     // says why not. replacedVersion is the contentHash of the held recipe the review showed as
     // replaced; without it, a recipe the store holds already is left as it is.
     approveRecipe(
-      { recipe: document, newIngredients, newVocabulary }: Omit<ReadRecipe, "replaces">,
+      { recipe: document, newIngredients }: Omit<ReadRecipe, "replaces">,
       at: Date,
       replacedVersion?: string,
     ): string | undefined {
@@ -644,10 +623,6 @@ export function openStore(path: string) {
           deleteTrailToRecipe.run(document.id);
         }
         newIngredients.forEach(putIngredient);
-        for (const entry of newVocabulary) {
-          if (selectVocabularyEntry.get(vocabularyKey(entry)) !== undefined) continue;
-          insertVocabularyEntry.run(vocabularyKey(entry), JSON.stringify(entry));
-        }
         const broken = importRecipe(document);
         if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
         const kind = heldRow === undefined ? "recipe imported" : "recipe corrected";
@@ -787,46 +762,6 @@ export function openStore(path: string) {
         at: new Date(row.at as string),
       }));
     },
-    vocabulary(): HeldEntry[] {
-      return selectVocabulary.all().map(heldEntryFrom);
-    },
-    loadVocabulary(entries: VocabularyEntry[]) {
-      inTransaction(() => {
-        if (selectVocabulary.get() !== undefined) {
-          throw new Error("The store already holds a vocabulary");
-        }
-        for (const entry of entries) {
-          insertVocabularyEntry.run(vocabularyKey(entry), JSON.stringify(entry));
-        }
-      });
-    },
-    correctVocabularyEntry(
-      heldAs: VocabularyEntry,
-      correct: (heldEntry: HeldEntry) => HeldEntry,
-    ): boolean {
-      return inTransaction(() => {
-        const row = selectVocabularyEntry.get(vocabularyKey(heldAs));
-        if (row === undefined) return false;
-        const { known, ...entry } = correct(heldEntryFrom(row));
-        updateVocabularyEntry.run(
-          vocabularyKey(entry),
-          JSON.stringify(entry),
-          known ? 1 : 0,
-          vocabularyKey(heldAs),
-        );
-        return true;
-      });
-    },
-    markWordKnown(heldAs: VocabularyEntry, at: Date): boolean {
-      return inTransaction(() => {
-        const { changes } = markVocabularyEntryKnown.run(vocabularyKey(heldAs));
-        if (changes > 0) insertInput.run("word marked known", at.toISOString());
-        return changes > 0;
-      });
-    },
-    unmarkWordKnown(heldAs: VocabularyEntry) {
-      unmarkVocabularyEntryKnown.run(vocabularyKey(heldAs));
-    },
     pushTrail,
     popTrail(): TrailEntry | undefined {
       const row = popTrailEntry.get();
@@ -884,14 +819,6 @@ export function openStore(path: string) {
 // Text as it is compared: in lower case, with single spaces.
 export const plainText = (text: string) => text.trim().split(/\s+/).join(" ").toLowerCase();
 
-function vocabularyKey(entry: VocabularyEntry) {
-  return "word" in entry ? plainText(entry.word) : `no amount: ${entry.noAmountIngredientKey}`;
-}
-
-function heldEntryFrom(row: Record<string, unknown>): HeldEntry {
-  return { ...JSON.parse(row.entry as string), known: row.known === 1 };
-}
-
 function randomToken() {
   return randomBytes(32).toString("base64url");
 }
@@ -924,10 +851,7 @@ export function storeCounts(storePath: string) {
   const database = new DatabaseSync(storePath, { readOnly: true, timeout: lockWaitMs });
   const count = (table: string) =>
     Number(database.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count);
-  const counts = {
-    recipes: count("recipes"),
-    vocabulary: count("vocabulary"),
-  };
+  const counts = { recipes: count("recipes") };
   database.close();
   return counts;
 }
@@ -951,6 +875,5 @@ export function openLiveOrFixtureStore(
     if (broken.some((rule) => !isHeld || rule !== "no excluded food"))
       throw new Error(`${file} breaks ${broken.join(", ")}`);
   }
-  if (store.vocabulary().length === 0) store.loadVocabulary(readFixture("vocabulary.json"));
   return store;
 }

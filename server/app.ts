@@ -157,10 +157,6 @@ export function createApp(
         store.opened(),
       );
       const rendered = await renderer.render(screen);
-      const droppedStops = rendered.dataset.droppedStops?.split(" ") ?? [];
-      shown.glossedEntries = shown.glossedEntries?.filter(
-        (_entry, stop) => !droppedStops.includes(String(stop)),
-      );
       const frame = encodePng(rendered);
       const frameId = createHash("sha256")
         .update(frame)

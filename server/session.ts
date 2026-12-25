@@ -42,23 +42,10 @@ export function pressNext(
   const shown = store.shownByFrame(frameId);
   if (shown === undefined) return;
   if (stop !== undefined) {
-    const plannedRecipeIds = shown.plannedRecipeIds ?? [];
-    if (stop < plannedRecipeIds.length) {
-      const session = store.session(at);
-      const pickedEntry = planEntryFor(store.plan(at), plannedRecipeIds[stop]);
-      if (session !== undefined || pickedEntry === undefined) return;
-      return { screen: "session start", recipeId: pickedEntry.recipe.id };
-    }
-    const glossedEntry = shown.glossedEntries?.[stop];
-    if (glossedEntry === undefined) return;
-    if (store.markWordKnown(glossedEntry, at)) {
-      store.pushTrail({ undoes: "word marked known", word: glossedEntry });
-    }
     const session = store.session(at);
-    if (session !== undefined && session.recipeId === shown.recipeId) {
-      store.saveSession(afterPress(session, shown, at));
-    }
-    return;
+    const pickedEntry = planEntryFor(store.plan(at), shown.plannedRecipeIds?.[stop]);
+    if (session !== undefined || pickedEntry === undefined) return;
+    return { screen: "session start", recipeId: pickedEntry.recipe.id };
   }
   const session = store.session(at);
   const plan = store.plan(at);
@@ -125,8 +112,7 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
   }
   store.logInput("undo", at);
   store.saveOpened(undefined);
-  if (entry.undoes === "word marked known") store.unmarkWordKnown(entry.word);
-  else if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
+  if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
     const recipe = store.recipe(entry.recipeId);
     const [stepUndone] = recipe ? stepsAhead(recipe, entry.stepsDone) : [];
     const timersLeft = session?.timers;
@@ -196,18 +182,9 @@ export async function currentScreen(
         nextStartsTimerSeconds,
       };
     }
-    const { screen, glossedEntries } = await stepScreen(
-      recipe,
-      session,
-      multiplier,
-      ahead,
-      store.ingredient,
-      store.vocabulary(),
-      timersDone,
-    );
     return {
-      screen,
-      shown: glossedEntries.length > 0 ? { ...shown, glossedEntries } : shown,
+      screen: await stepScreen(recipe, session, multiplier, ahead, store.ingredient, timersDone),
+      shown,
       nextStartsTimerSeconds,
     };
   }

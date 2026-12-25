@@ -6,17 +6,13 @@ import { roundCount } from "./scaling.ts";
 import { largestStepPx, smallestFontPx, stepScreen, stepUnfitMessage } from "./screens.ts";
 import { stepsAhead, walkAwaySeconds } from "./session.ts";
 import { multipliers, openLiveOrFixtureStore, type Store } from "./store.ts";
-import type { HeldEntry } from "./vocabulary.ts";
 
 const earlierTimerCount = 2;
 const sizeLabel = (sizePx: number) => (sizePx > 0 ? `${sizePx} px` : `under ${smallestFontPx} px`);
 
 // sizePx is 0 for a step that doesn't fit with all its lines.
 type StepSize = { recipeId: string; stepId: string; sizePx: number };
-type Lookups = {
-  ingredientByKey: (key: string) => Ingredient | undefined;
-  vocabulary: HeldEntry[];
-};
+type IngredientByKey = (key: string) => Ingredient | undefined;
 
 type TimersCarried = "running" | "done";
 
@@ -25,7 +21,7 @@ async function settledSizePx(
   stepIndex: number,
   multiplier: number,
   timersCarried: TimersCarried,
-  { ingredientByKey, vocabulary }: Lookups,
+  ingredientByKey: IngredientByKey,
   renderer: Renderer,
 ): Promise<number> {
   const steps = stepsAhead(recipe, []);
@@ -48,17 +44,16 @@ async function settledSizePx(
     idleFrom: new Date(0),
     timers,
   };
-  const { screen } = await stepScreen(
+  const screen = await stepScreen(
     recipe,
     session,
     multiplier,
     steps.slice(stepIndex),
     ingredientByKey,
-    vocabulary,
     timersCarried === "done" ? timers : [],
   );
   const settledPx = await renderer.render(screen).then(
-    ({ dataset }) => (dataset.droppedStops === undefined ? dataset.settledPx : "0"),
+    ({ dataset }) => (dataset.droppedLines === undefined ? dataset.settledPx : "0"),
     (error) => {
       if (error?.message === stepUnfitMessage(recipe.id, step.id)) return "0";
       throw error;
@@ -74,7 +69,7 @@ async function settledSizePx(
 // is done, which takes the most room.
 export async function unfitSteps(
   recipe: RecipeDocument,
-  lookups: Lookups,
+  ingredientByKey: IngredientByKey,
   renderer: Renderer,
 ): Promise<string[]> {
   const [smallest, ...larger] = multipliers;
@@ -82,7 +77,7 @@ export async function unfitSteps(
   const unfit: string[] = [];
   for (const [stepIndex, step] of stepsAhead(recipe, []).entries()) {
     const sizePxAt = (multiplier: number) =>
-      settledSizePx(recipe, stepIndex, multiplier, "done", lookups, renderer);
+      settledSizePx(recipe, stepIndex, multiplier, "done", ingredientByKey, renderer);
     const sizesPx = [await sizePxAt(smallest), await sizePxAt(largest)];
     if (Math.min(...sizesPx) < largestStepPx) {
       for (const multiplier of larger) sizesPx.push(await sizePxAt(multiplier));
@@ -93,11 +88,17 @@ export async function unfitSteps(
 }
 
 export async function stepSizesReport(store: Store, renderer: Renderer): Promise<string> {
-  const lookups = { ingredientByKey: store.ingredient, vocabulary: store.vocabulary() };
   const measured: StepSize[] = [];
   for (const recipe of store.recipes()) {
     for (const [stepIndex, step] of stepsAhead(recipe, []).entries()) {
-      const sizePx = await settledSizePx(recipe, stepIndex, 1, "running", lookups, renderer);
+      const sizePx = await settledSizePx(
+        recipe,
+        stepIndex,
+        1,
+        "running",
+        store.ingredient,
+        renderer,
+      );
       measured.push({ recipeId: recipe.id, stepId: step.id, sizePx });
     }
   }
