@@ -4,10 +4,15 @@ import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { areNamesToChange, changeWhatIsOnHand, nameableIngredients } from "./assistant-changes.ts";
-import { isCookLimit, isDishToPlan, planDish, whatCanBeCooked } from "./assistant-recipes.ts";
+import {
+  isCookLimit,
+  isRecipeToPlan,
+  planByNameOrId,
+  whatCanBeCooked,
+} from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
-import type { Store } from "./store.ts";
+import { multipliers, type Store } from "./store.ts";
 
 export const requestLimits = {
   requestsPerMinuteWithKey: 60,
@@ -107,8 +112,8 @@ const tools: Tool[] = [
         },
         multiplier: {
           type: "integer",
-          minimum: 1,
-          maximum: 6,
+          minimum: Math.min(...multipliers),
+          maximum: Math.max(...multipliers),
           description: "How many times the recipe's amounts to cook. 1 if left out.",
         },
       },
@@ -117,7 +122,8 @@ const tools: Tool[] = [
     },
     annotations: { readOnlyHint: false },
     takes: "a recipe's name or id as recipe, and an optional whole multiplier from 1 to 6",
-    answer: (store, now, given) => (isDishToPlan(given) ? planDish(store, now, given) : undefined),
+    answer: (store, now, given) =>
+      isRecipeToPlan(given) ? planByNameOrId(store, now, given) : undefined,
   },
 ];
 

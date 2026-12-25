@@ -5,7 +5,7 @@ import type { RecipeDocument } from "./recipe.ts";
 import { multipliers, plainText, type Store } from "./store.ts";
 
 type CookLimit = { withinMinutes?: number };
-type DishToPlan = { recipe: string; multiplier?: number };
+type RecipeToPlan = { recipe: string; multiplier?: number };
 
 const isWholeFrom1 = (value: unknown) => Number.isInteger(value) && Number(value) >= 1;
 
@@ -40,7 +40,7 @@ export function whatCanBeCooked(store: Store, now: Date, { withinMinutes }: Cook
   };
 }
 
-export function isDishToPlan(given: unknown): given is DishToPlan {
+export function isRecipeToPlan(given: unknown): given is RecipeToPlan {
   return (
     holdsOnly(given, {
       recipe: (value) => typeof value === "string",
@@ -49,20 +49,20 @@ export function isDishToPlan(given: unknown): given is DishToPlan {
   );
 }
 
-export function planDish(
+export function planByNameOrId(
   store: Store,
   now: Date,
-  { recipe: givenName, multiplier = 1 }: DishToPlan,
+  { recipe: nameOrId, multiplier = 1 }: RecipeToPlan,
 ) {
-  const recipesWith = (namesOf: (recipe: RecipeDocument) => string[]) =>
+  const recipesCalled = (whatItIsCalled: (recipe: RecipeDocument) => string[]) =>
     store
       .recipes()
-      .filter((recipe) => namesOf(recipe).map(plainText).includes(plainText(givenName)));
-  const withId = recipesWith(({ id }) => [id]);
+      .filter((recipe) => whatItIsCalled(recipe).map(plainText).includes(plainText(nameOrId)));
+  const withId = recipesCalled(({ id }) => [id]);
   const fitting =
     withId.length > 0
       ? withId
-      : recipesWith(({ source }) => [source.name.english, source.name.romaji]);
+      : recipesCalled(({ source }) => [source.name.english, source.name.romaji]);
   if (fitting.length === 0) return { notPlanned: "no recipe has this name or id" };
   if (fitting.length > 1) {
     return {

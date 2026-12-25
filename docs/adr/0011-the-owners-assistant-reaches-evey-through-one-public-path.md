@@ -18,7 +18,7 @@ One sentence costs the owner less than a tap per food, and evey only learns what
 - **`/mcp` has a listener of its own,** and the tunnel points at that listener only. It answers no other path.
 - **One key,** sent as a bearer token. A command on the host makes it and shows it once; the store keeps its hash. Making a new one cancels the old one. The backoffice cannot make one, because it has no login.
 - **What the key can change:** put an ingredient on hand, take one out, and add a recipe to the plan. Each applies at once, and the answer says what changed. It cannot remove a recipe from the plan, which can end a session, and it cannot change recipes, ingredients, shops, diet rules or defaults.
-- **What the key can read:** each ingredient's name and whether it is on hand; each recipe's name, time to eating, missing ingredients and what it needs that is not owned; and a recipe's id when it shares its name with another. Quantities, steps and notes never leave through `/mcp`.
+- **What the key can read:** each ingredient's name and whether it is on hand; each recipe's name, time to eating, missing ingredients and what it needs that is not owned; a recipe's id when it shares its name with another; and, for a recipe it asks to plan, whether that was planned already and its multiplier. Quantities, steps and notes never leave through `/mcp`.
 - **evey limits requests and their size itself,** and refuses every call without the key.
 - **No new dependency.** The assistant accepted plain JSON answers from a server that keeps no session, so the messages are handled on Hono ([ADR 0009](0009-the-server-is-typescript-on-node-rendering-with-headless-chromium.md)).
 

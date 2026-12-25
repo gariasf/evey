@@ -117,6 +117,7 @@ test("what is on hand names every ingredient Kitchen lists, follows a tap there,
 async function appsWithLapsedSession() {
   const apps = freshApps();
   await tapOnKitchen(apps, "put-on cucumber");
+  await tapOnKitchen(apps, "put-on salt");
   apps.store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"));
   apps.store.saveSession({
     recipeId: "fixture-cucumber-pickle",
@@ -580,13 +581,12 @@ test("each recipe has its name, time to eating, missing ingredients and what it 
 
 test("fresh food a lapsed session used doesn't count for what can be cooked", async () => {
   const apps = await appsWithLapsedSession();
-  await changeAnswer(apps, { putOnHand: ["salt"] });
   const [canCookNow, oneItemAway] = await namesTheToolGives(apps);
   assert.deepEqual([canCookNow, oneItemAway], [[], ["Quick cucumber pickle"]]);
 });
 
 test("a limit that is no whole number of minutes is refused", async () => {
-  const { post } = freshApps();
+  const apps = freshApps();
   for (const given of [
     { withinMinutes: "30" },
     { withinMinutes: 7.5 },
@@ -595,12 +595,18 @@ test("a limit that is no whole number of minutes is refused", async () => {
     { within: 30 },
     [30],
   ]) {
-    const call = request("tools/call", { name: "what_can_be_cooked", arguments: given });
-    const { result } = await (await post(call)).json();
-    assert.equal(result.isError, true, JSON.stringify(given));
-    assert.match(result.content[0].text, /^what_can_be_cooked takes /);
+    const refusal = await refusalText(apps, "what_can_be_cooked", given);
+    assert.match(refusal, /^what_can_be_cooked takes /);
   }
 });
+
+async function refusalText(apps: ReturnType<typeof freshApps>, name: string, given: unknown) {
+  const { result } = await (
+    await apps.post(request("tools/call", { name, arguments: given }))
+  ).json();
+  assert.equal(result.isError, true, JSON.stringify(given));
+  return result.content[0].text;
+}
 
 async function planOnWeek({ backoffice }: ReturnType<typeof freshApps>) {
   const text = await (await backoffice.request("/week")).text();
@@ -640,10 +646,10 @@ test("a dish already planned at ×3 stays at ×3 and leaves the plan on the day 
   });
   assert.deepEqual(await planOnWeek(apps), ["Plain rice ×3"]);
   apps.passSeconds(daySeconds);
-  assert.deepEqual(await planOnWeek(apps), []);
   assert.deepEqual(await plan(apps, { recipe: "plain rice", multiplier: 2 }), {
     planned: { name: "Plain rice", multiplier: 2 },
   });
+  assert.deepEqual(await planOnWeek(apps), ["Plain rice ×2"]);
 });
 
 test("a dish whose session has lapsed is planned again", async () => {
@@ -682,10 +688,8 @@ test("a multiplier outside 1 to 6, or no recipe, plans nothing, and the answer s
     { recipe: 7 },
     { recipe: "plain rice", remove: true },
   ]) {
-    const call = request("tools/call", { name: "plan_a_recipe", arguments: given });
-    const { result } = await (await apps.post(call)).json();
-    assert.equal(result.isError, true, JSON.stringify(given));
-    assert.match(result.content[0].text, /^plan_a_recipe takes .*multiplier from 1 to 6$/);
+    const refusal = await refusalText(apps, "plan_a_recipe", given);
+    assert.match(refusal, /^plan_a_recipe takes .*multiplier from 1 to 6$/);
   }
   assert.deepEqual(await planOnWeek(apps), []);
 });

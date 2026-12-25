@@ -687,7 +687,8 @@ export function openStore(path: string) {
       });
       return true;
     },
-    // Unlike planRecipe, leaves a dish already planned as it is, and then answers with its multiplier.
+    // Answers undefined once it has planned the recipe. Unlike planRecipe, it leaves one already planned
+    // as it is, and answers with its multiplier.
     planForAssistant(recipeId: string, at: Date, multiplier: number): number | undefined {
       return inTransaction(() => {
         ageOutPlan(at);
