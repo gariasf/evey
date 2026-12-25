@@ -124,7 +124,11 @@ export type DefaultName = (typeof defaultNames)[number];
 export type Defaults = Record<DefaultName, number>;
 export const largestDefault = 365;
 const lowBatteryMillivolts = 3490;
-const emptyOwnerHalf: OwnerHalf = { shop: undefined, staple: false, shelfLifeDays: undefined };
+const emptyOwnerHalf = {
+  shop: undefined,
+  staple: false,
+  shelfLifeDays: undefined,
+} satisfies Record<keyof OwnerHalf, unknown>;
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });

@@ -2597,7 +2597,7 @@ test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and 
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe planned", "ingredient edited"]);
 });
 
-// What a store from before 2026-12-25 may still hold beside an ingredient's owner half.
+// Stands in for an older store, whose owner halves hold a shelf name.
 function keepShelfNames(keptIn: Store) {
   for (const ingredient of keptIn.ingredients()) {
     if (ingredient.owner === undefined) continue;
@@ -2610,7 +2610,9 @@ test("no page shows a shelf name an older store holds", async () => {
   const backofficeApp = freshBackoffice();
   keepShelfNames(backofficeApp.store);
   const recipeIds = backofficeApp.store.recipes().map(({ id }) => id);
-  for (const recipe of recipeIds) await backofficeApp.post("/plan", { recipe, multiplier: "1" });
+  for (const recipeId of recipeIds) {
+    await backofficeApp.post("/plan", { recipe: recipeId, multiplier: "1" });
+  }
   await backofficeApp.tapOnKitchen("ginger");
   const paths = [
     ...sectionPaths,
@@ -2619,12 +2621,18 @@ test("no page shows a shelf name an older store holds", async () => {
     ...backofficeApp.store.ingredients().map(({ key }) => `/kitchen/ingredients/${key}`),
   ];
   for (const path of paths) {
-    assert.doesNotMatch(await backofficeApp.page(path), /shelf (label|name)/i, path);
+    const shown = await backofficeApp.page(path);
+    assert.match(shown, /<nav>/, path);
+    assert.doesNotMatch(shown, /shelf (label|name)/i, path);
   }
-  const pasted = pastedWithTwoNewIngredients();
-  const review = await (await backofficeApp.post("/recipes/review", { pasted })).text();
-  assert.match(review, /New to evey/);
-  assert.doesNotMatch(review, /shelf (label|name)/i);
+  for (const [pasted, shownInReview] of [
+    [JSON.stringify(toastDocument()), "<span>butter "],
+    [pastedWithTwoNewIngredients(), "New to evey"],
+  ]) {
+    const review = await (await backofficeApp.post("/recipes/review", { pasted })).text();
+    assert.ok(review.includes(shownInReview), shownInReview);
+    assert.doesNotMatch(review, /shelf (label|name)/i);
+  }
 });
 
 test("saving an ingredient leaves a shelf name an older store holds where it is, and saving it unchanged logs nothing", async () => {
