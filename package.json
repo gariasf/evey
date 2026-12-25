@@ -17,7 +17,6 @@
     "check-public-address": "npm run --silent image && docker run --rm --env EVEY_PUBLIC_ADDRESS --env EVEY_ASSISTANT_KEY --env EVEY_REPLACED_KEY evey node server/check-public-address.ts",
     "plan": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/plan.ts",
     "usage": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/usage.ts",
-    "vocabulary": "npm run --silent image && docker run --rm --interactive --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/vocabulary.ts",
     "grid-sizes": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/grid-sizes.ts",
     "step-sizes": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/step-sizes.ts",
     "time-to-eating": "npm run --silent image && docker run --rm --mount type=bind,source=\"$PWD/data\",target=/app/data --env EVEY_LIVE_STORE_PATH evey node server/time-to-eating.ts",

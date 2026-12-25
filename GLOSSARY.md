@@ -35,7 +35,7 @@ The terminal's screen outside a session: the plan.
 _Avoid_: dashboard, idle screen, start screen
 
 **Owner input**:
-Something the owner does that evey asks for, such as planning a recipe or marking a word known. The input log keeps each one's kind and time, nothing else, and the usage report counts them per week by kind. What the assistant changes is logged beside them, under kinds of its own.
+Something the owner does that evey asks for, such as planning a recipe or ticking an ingredient. The input log keeps each one's kind and time, nothing else, and the usage report counts them per week by kind. What the assistant changes is logged beside them, under kinds of its own.
 _Avoid_: input (alone; a step's inputs are ingredients and earlier results), event, action
 
 ### Recipes
@@ -136,7 +136,7 @@ A walk-away step's timer has rung: its done-cue shows above the current step unt
 _Avoid_: alarm, timer screen
 
 **Undo**:
-A long Move, walking back one of the last few presses: a step done with any timer it started, or a word marked known.
+A long Move, walking back one of the last few presses: a step done, with any timer it started.
 _Avoid_: back, cancel
 
 **Hands-on step**:
@@ -166,24 +166,6 @@ _Avoid_: tool, gadget
 **Owned**:
 Whether the owner has an equipment kind or a utensil. Everything is owned until the owner says otherwise on Kitchen, and a recipe says what it needs that is not. A recipe whose steps use the fryer and that carries an air-fryer note needs the fryer or the air fryer.
 _Avoid_: available, on hand (that is the pantry's)
-
-### Words
-
-**Vocabulary**:
-The kitchen words evey can gloss, and the ingredients it can gloss when a line gives no amount, each with the owner's mark: known, needs a local word, or needs a how-to.
-_Avoid_: dictionary, word list
-
-**Gloss**:
-Help set beside a word in a step or its ingredient lines, or with an ingredient line that gives no amount, where the owner marked it as needing help: its local word or its how-to. It belongs to the word in every recipe, so it is ours but not an addition.
-_Avoid_: explanation, hint, tip, definition
-
-**Local word**:
-A kitchen word in the local language, shown in brackets after it.
-_Avoid_: translation
-
-**How-to**:
-A line under a step telling how one of its words is done and what it looks like when it is right.
-_Avoid_: instructions, definition
 
 ### Stock
 

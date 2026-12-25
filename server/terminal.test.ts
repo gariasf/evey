@@ -790,7 +790,7 @@ function pressStop(
   );
 }
 
-test("session start and a step frame with no gloss send no Move stops", async () => {
+test("session start and a step frame send no Move stops", async () => {
   const terminal = freshTerminal();
   const step = await openFirstStep(terminal, "fixture-plain-rice");
   assert.equal(step.headers.get(terminalHeaders.moveStops), null);
@@ -935,64 +935,42 @@ async function openStep(
   return response;
 }
 
-const stopCount = (response: Response) =>
-  response.headers.get(terminalHeaders.moveStops)?.split(" ").length;
-
-test("a step frame lists each gloss as a Move stop; Next on a highlighted how-to answers the same step without it, and Next with none highlighted still marks the step done", async () => {
-  const terminal = freshTerminal();
-  const step = await openStep(terminal, "fixture-chicken-cabbage-pancake", 5);
-  assertMatchesGolden("step-fixture-chicken-cabbage-pancake-5", await frameOf(step));
-  assert.equal(stopCount(step), 4);
-  const marked = await pressStop(terminal, step, 2);
-  assert.equal(marked.headers.get(terminalHeaders.refreshKind), "partial");
-  assertMatchesGolden(
-    "step-fixture-chicken-cabbage-pancake-5-mayonnaise-known",
-    await frameOf(marked),
-  );
-  assert.equal(stopCount(marked), 3);
-  const home = await terminal.post(nextPress(marked.headers.get(terminalHeaders.frameId)));
-  assertMatchesGolden("home-empty", await frameOf(home));
-});
-
-test("a local word that would wrap moves to the next line whole, so its Move stop covers the word alone", async () => {
-  const terminal = freshTerminal();
-  const step = await openStep(terminal, "fixture-chicken-cabbage-pancake", 5);
-  const localWordStop = step.headers.get(terminalHeaders.moveStops)?.split(" ")[3];
-  assert.equal(localWordStop, "443,264,132,25", "the last ingredient line's local word");
-});
-
-test("a word marked known on one recipe's step shows no gloss in another recipe, and the mark logs one input", async () => {
-  const terminal = freshTerminal();
-  const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
-  assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(step));
-  const marked = await pressStop(terminal, step, 0);
-  assertMatchesGolden("step-fixture-ginger-pork-bowl-1-grate-known", await frameOf(marked));
-  assert.equal(marked.headers.get(terminalHeaders.moveStops), null);
-  await pressStop(terminal, step, 0);
-  terminal.store.removeFromPlan("fixture-ginger-pork-bowl", fixedNow);
-  const curryStep = await openStep(terminal, "fixture-chicken-vegetable-curry", 2);
-  assertMatchesGolden(
-    "step-fixture-chicken-vegetable-curry-2-grate-known",
-    await frameOf(curryStep),
-  );
+test("a store that kept words to explain shows a step in its source's words, a highlight from before changes nothing, a long Move passes over a word marked known, and its words are still there", async () => {
+  const storePath = join(temporaryDirectory, "kept-words.sqlite");
+  const before = freshTerminal(fixedClock, storePath);
+  const firstStep = await openFirstStep(before, "fixture-ginger-pork-bowl");
+  const drawnBefore = await before.post(nextPress(firstStep.headers.get(terminalHeaders.frameId)));
+  const frameId = drawnBefore.headers.get(terminalHeaders.frameId);
+  const keptWords = [
+    'grate|{"word":"grate","localWord":"local grate"}|1',
+    'ginger|{"word":"ginger","howTo":"peel it first"}|0',
+    'mirin|{"word":"mirin","localWord":"local mirin"}|0',
+    "",
+  ].join("\n");
+  execFileSync("sqlite3", [
+    storePath,
+    `CREATE TABLE vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO vocabulary VALUES
+      ('grate', '{"word":"grate","localWord":"local grate"}', 1),
+      ('ginger', '{"word":"ginger","howTo":"peel it first"}', 0),
+      ('mirin', '{"word":"mirin","localWord":"local mirin"}', 0);
+    UPDATE frames SET shown = json_set(shown, '$.glossedEntries', json('[{"word":"mirin","localWord":"local mirin","known":false}]')) WHERE id = '${frameId}';
+    INSERT INTO trail (entry) VALUES ('{"undoes":"word marked known","word":{"word":"grate"}}');`,
+  ]);
+  const terminal = freshTerminal(fixedClock, storePath);
+  const secondStep = await pressStop(terminal, drawnBefore, 0);
+  assertMatchesGolden("step-fixture-ginger-pork-bowl-2", await frameOf(secondStep.clone()));
+  const undone = await undo(terminal, secondStep);
+  assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(undone.clone()));
+  assert.equal(undone.headers.get(terminalHeaders.moveStops), null);
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "word marked known", "recipe removed", "recipe planned"],
+    ["recipe planned", "undo"],
   );
-});
-
-test("marking a word known counts as a press: the session ages out 12 h after it", async () => {
-  let now = fixedNow;
-  const terminal = freshTerminal(() => now);
-  const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
-  now = new Date(fixedNow.getTime() + 11 * hourMs);
-  await pressStop(terminal, step, 0, now);
-  const inSessionAfter = async (elapsedMs: number) => {
-    now = new Date(fixedNow.getTime() + elapsedMs);
-    return answersInSession(await terminal.post());
-  };
-  assert.equal(await inSessionAfter(23 * hourMs - 60_000), true);
-  assert.equal(await inSessionAfter(23 * hourMs), false);
+  const wordsAfter = execFileSync("sqlite3", [storePath, "SELECT * FROM vocabulary"], {
+    encoding: "utf8",
+  });
+  assert.equal(wordsAfter, keptWords);
 });
 
 const fixedUnixSeconds = 1796581800;
@@ -1125,7 +1103,6 @@ test("the first frame after a timer's end shows timer done with the done-cue; a 
   const timerDone = await terminal.post();
   const timerDoneFrame = await frameOf(timerDone);
   assertMatchesGolden("step-fixture-chicken-vegetable-curry-5-timer-done", timerDoneFrame);
-  assert.equal(stopCount(timerDone), 1, "the done-cue's local word");
   assert.equal(timerDone.headers.get(terminalHeaders.timerSlots), null);
   const afterStalePress = await terminal.post(
     gridPress(season.headers.get(terminalHeaders.frameId), now),
@@ -1225,20 +1202,6 @@ test("undo after a walk-away step's done answers the step again, with its timer 
   );
 });
 
-test("undo after a word marked known answers the step with its gloss again", async () => {
-  const terminal = freshTerminal();
-  const step = await openFirstStep(terminal, "fixture-ginger-pork-bowl");
-  const marked = await pressStop(terminal, step, 0);
-  assert.equal(marked.headers.get(terminalHeaders.moveStops), null);
-  const undone = await undo(terminal, marked);
-  assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(undone));
-  assert.equal(stopCount(undone), 1);
-  assert.deepEqual(
-    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
-    ["recipe planned", "word marked known", "undo"],
-  );
-});
-
 test("undo right after the last Next reopens the session on its last step; after a wake with no press, undo changes nothing", async () => {
   const terminal = freshTerminal();
   const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
@@ -1327,7 +1290,8 @@ test("undo leaves a timer done banner dismissed since the press it walks back", 
   await openStep(terminal, porkBowl.id, 3);
   now = new Date(fixedNow.getTime() + 5 * 60_000);
   const timerDone = await terminal.post();
-  assert.equal(stopCount(timerDone), 1, "the banner's gloss");
+  const shown = terminal.store.shownByFrame(timerDone.headers.get(terminalHeaders.frameId) ?? "");
+  assert.equal(shown?.timersDoneEndUnixSeconds?.length, 1);
   const dismissed = await terminal.post(
     gridPress(timerDone.headers.get(terminalHeaders.frameId), now),
   );
@@ -1673,7 +1637,7 @@ function correctPork(freshStore: Store) {
   const held = freshStore.recipe("fixture-ginger-pork-bowl");
   assert.ok(held);
   const refusal = freshStore.approveRecipe(
-    { recipe: correctedPork(freshStore), newIngredients: [], newVocabulary: [] },
+    { recipe: correctedPork(freshStore), newIngredients: [] },
     fixedNow,
     contentHash(held),
   );
@@ -1721,21 +1685,6 @@ test("a long Move after a correction doesn't skip to the session that ended befo
   assert.equal(terminal.store.session(fixedNow), undefined);
 });
 
-test("a new word given a local word in review is glossed on that recipe's step screen", async () => {
-  const terminal = freshTerminal();
-  const pork = terminal.store.recipe("fixture-ginger-pork-bowl");
-  assert.ok(pork);
-  const [firstStep, ...laterSteps] = pork.source.steps;
-  const steps = [{ ...firstStep, text: "Deglaze the pan, deglazing its corners" }, ...laterSteps];
-  const pasted = JSON.stringify({ ...pork, id: undefined, source: { ...pork.source, steps } });
-  const response = await terminal.postFromPhone("/recipes/approve", {
-    pasted,
-    "word.deglaze.gloss": "local deglaze",
-  });
-  const id = response.headers.get("location")?.split("/").at(-1) ?? "";
-  assertMatchesGolden("step-new-word-glossed", await frameOf(await openFirstStep(terminal, id)));
-});
-
 test("a recipe held with no heats opens, shows its equipment alone and cooks to its last step", async () => {
   const terminal = freshTerminal();
   const pork = terminal.store.recipe("fixture-ginger-pork-bowl") ?? assert.fail("no pork");
@@ -1773,7 +1722,7 @@ test("a dish whose two names are the same shows its name once on home and sessio
     assert.ok(held);
     const source = { ...held.source, name: { romaji: english, english } };
     const recipe = { ...held, id: `fixture-${english}`, source };
-    terminal.store.approveRecipe({ recipe, newIngredients: [], newVocabulary: [] }, fixedNow);
+    terminal.store.approveRecipe({ recipe, newIngredients: [] }, fixedNow);
     terminal.store.planRecipe(recipe.id, fixedNow);
   }
   const home = await terminal.post();
@@ -1796,18 +1745,9 @@ async function tightStepFrame(textRepeats: number) {
     { ...grate, text: `Shave the ginger${", then the garlic".repeat(textRepeats)}` },
     ...laterSteps,
   ];
-  const newVocabulary = [
-    { word: "marinate", howTo: "leave it covered in the sauce" },
-    { word: "shave", howTo: "pull the peeler over it for thin strips" },
-    { word: "ginger", localWord: "local ginger" },
-  ];
   const id = `fixture-tight-${textRepeats}`;
   const refusal = terminal.store.approveRecipe(
-    {
-      recipe: { ...recipe, id, source: { ...recipe.source, steps } },
-      newIngredients: [],
-      newVocabulary,
-    },
+    { recipe: { ...recipe, id, source: { ...recipe.source, steps } }, newIngredients: [] },
     fixedNow,
   );
   assert.equal(refusal, undefined);
@@ -1820,41 +1760,16 @@ async function tightStepFrame(textRepeats: number) {
     idleFrom: fixedNow,
     timers: [{ stepId: "cut", endsAtUnixSeconds }],
   });
-  const response = await terminal.post();
-  const stops = response.headers.get(terminalHeaders.moveStops)?.split(" ") ?? [];
-  const shown = terminal.store.shownByFrame(response.headers.get(terminalHeaders.frameId) ?? "");
-  const words = shown?.glossedEntries?.map((entry) => "word" in entry && entry.word);
-  return {
-    terminal,
-    response,
-    frame: await frameOf(response.clone()),
-    stopCount: stops.length,
-    words,
-  };
+  return frameOf(await terminal.post());
 }
 
-test("a step that doesn't fit gives up its Then line, its Next line and its how-tos, in that order, and Move stops only at what is left", async (context: TestContext) => {
-  for (const [textRepeats, gone, wordsLeft] of [
-    [24, "then", ["ginger", "marinate", "shave"]],
-    [30, "next", ["ginger", "marinate", "shave"]],
-    [42, "first-how-to", ["ginger", "shave"]],
-    [54, "how-tos", ["ginger"]],
+test("a step that doesn't fit gives up its Then line, then its Next line", async (context: TestContext) => {
+  for (const [textRepeats, gone] of [
+    [42, "then"],
+    [50, "next"],
   ] as const) {
-    const { frame, stopCount, words } = await tightStepFrame(textRepeats);
-    assert.deepEqual(words, wordsLeft, gone);
-    assert.equal(stopCount, wordsLeft.length, gone);
     const frameName = `step-tight-without-${gone}`;
+    const frame = await tightStepFrame(textRepeats);
     await context.test(frameName, () => assertMatchesGolden(frameName, frame));
   }
-});
-
-test("Next on a how-to that is left marks its word known, not the one that went", async () => {
-  const { terminal, response } = await tightStepFrame(42);
-  const frameId = response.headers.get(terminalHeaders.frameId);
-  await terminal.post(nextPress(frameId, "1"));
-  const known = terminal.store.vocabulary().filter((entry) => entry.known);
-  assert.deepEqual(
-    known.map((entry) => "word" in entry && entry.word),
-    ["shave"],
-  );
 });

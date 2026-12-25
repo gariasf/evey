@@ -31,7 +31,6 @@ import {
 } from "../screens.ts";
 import type { Shop, Store } from "../store.ts";
 import { chipMinutesFrom } from "../time-to-eating.ts";
-import { isVocabularyEntry, type NewWords, newWords, type VocabularyEntry } from "../vocabulary.ts";
 import {
   kindField,
   option,
@@ -249,49 +248,6 @@ function newIngredientsSection(store: Store, newIngredients: Ingredient[]) {
 ${newIngredients.map((ingredient) => newIngredientFields(ingredient, knownOptions, shops))}`;
 }
 
-const glossKinds = { localWord: "Its local word", howTo: "How to do it" };
-
-function newWordsSection(
-  { words, noAmountIngredientKeys }: NewWords,
-  ingredientByKey: (key: string) => Ingredient | undefined,
-) {
-  const count = words.length + noAmountIngredientKeys.length;
-  if (count === 0) return "";
-  return html`<h2>New words</h2>
-<div class="folds"><details id="new-words"><summary>${count} you may not know</summary>
-<p>What you type is shown on the terminal, next to the step. Leave the ones you know empty.</p>
-${words.map(
-  (word) => html`<fieldset><legend>${word}</legend>
-<label>You give <select name="word.${word}.kind">${Object.entries(glossKinds).map(([kind, label]) => option(kind, label))}</select></label>
-<label>In your words <input type="text" name="word.${word}.gloss" value=""></label></fieldset>`,
-)}
-${noAmountIngredientKeys.map(
-  (key) => html`<fieldset><legend>${ingredientByKey(key)?.name ?? key}, no amount given</legend>
-<label>How much, or how to judge it <input type="text" name="noAmount.${key}.gloss" value=""></label></fieldset>`,
-)}</details></div>`;
-}
-
-function vocabularyFrom(
-  fields: Record<string, unknown>,
-  keysByPastedKey: Map<string, string>,
-  ingredientByKey: (key: string) => Ingredient | undefined,
-): VocabularyEntry[] {
-  const entries = Object.keys(fields).flatMap((name): VocabularyEntry[] => {
-    const [, about, wordOrKey] = name.match(/^(word|noAmount)\.(.+)\.gloss$/) ?? [];
-    const gloss = textIn(fields, name);
-    if (wordOrKey === undefined || gloss === "") return [];
-    if (about === "noAmount") {
-      const noAmountIngredientKey = keysByPastedKey.get(wordOrKey) ?? wordOrKey;
-      return [{ noAmountIngredientKey, howTo: gloss }];
-    }
-    const isHowTo = textIn(fields, `word.${wordOrKey}.kind`) === "howTo";
-    return [isHowTo ? { word: wordOrKey, howTo: gloss } : { word: wordOrKey, localWord: gloss }];
-  });
-  return entries.filter((entry) =>
-    isVocabularyEntry(entry, (key) => ingredientByKey(key) !== undefined),
-  );
-}
-
 function withAnswers(
   store: Store,
   { recipe, newIngredients, replaces }: ReadRecipe,
@@ -313,11 +269,6 @@ function withAnswers(
   return {
     recipe: withIngredientKeys(recipe, knownKeys),
     newIngredients: joining,
-    newVocabulary: vocabularyFrom(
-      fields,
-      knownKeys,
-      ingredientLookup({ newIngredients: joining }, store),
-    ),
     replaces,
   };
 }
@@ -344,7 +295,6 @@ ${noApprovalByEnter}
 <textarea name="pasted" hidden>${pastedText}</textarea>
 ${replaces && html`<input type="hidden" name="replacedVersion" value="${contentHash(replaces)}">`}
 ${newIngredients.length > 0 && newIngredientsSection(store, newIngredients)}
-${newWordsSection(newWords(recipe, store.recipes(), store.vocabulary()), ingredientLookup({ newIngredients }, store))}
 <button>Approve</button>
 </form>
 ${recipeText(store, now, recipe, { newIngredients })}

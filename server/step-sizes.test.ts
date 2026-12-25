@@ -64,8 +64,7 @@ async function unfitAmong(steps: Omit<Step, "inputs">[]) {
     steps: steps.map((step) => ({ ...step, inputs: [] })),
     displayOrder: steps.map(({ id }) => id),
   };
-  const lookups = { ingredientByKey: store.ingredient, vocabulary: [] };
-  return unfitSteps({ ...rice, source }, lookups, renderer);
+  return unfitSteps({ ...rice, source }, store.ingredient, renderer);
 }
 const walkAway = { minutes: 5, attention: "walk-away" } as const;
 

@@ -1322,9 +1322,7 @@ test("a recipe the store refuses leaves none of its new ingredients behind", () 
   const document = { ...toastDocument(), id: "fixture-broken" } as RecipeDocument;
   document.source.steps[0].inputs.pop();
   const sumac = { key: "sumac", name: "sumac" };
-  assert.throws(() =>
-    store.approveRecipe({ recipe: document, newIngredients: [sumac], newVocabulary: [] }, fixedNow),
-  );
+  assert.throws(() => store.approveRecipe({ recipe: document, newIngredients: [sumac] }, fixedNow));
   assert.equal(store.ingredient("sumac"), undefined);
 });
 
@@ -1342,67 +1340,20 @@ for (const [field, answer] of [
   });
 }
 
-async function reviewOfNewWords() {
-  const backofficeApp = freshBackoffice();
+test("review asks nothing about a recipe's new words or its ingredients with no amount, and the recipe joins", async () => {
+  const { store, post } = freshBackoffice();
   const document = toastDocument();
   document.source.steps[1].text = "Flambe\u0301 it, then lift onto a plate with cress";
   document.source.ingredients.push({ id: "cress", ingredientKey: "garden-cress" } as never);
   document.source.steps[1].inputs.push("cress");
-  const response = await backofficeApp.post("/recipes/review", {
-    pasted: JSON.stringify(document),
-  });
+  const recipesBefore = store.recipes().length;
+  const response = await post("/recipes/review", { pasted: JSON.stringify(document) });
   const review = await response.text();
-  const approve = (answers: Record<string, string> = {}) =>
-    backofficeApp.post("/recipes/approve", { ...approvalAsShown(review), ...answers });
-  return { ...backofficeApp, review, approve };
-}
-
-test("review lists a pasted recipe's new words and its ingredients with no amount, and approving with nothing typed leaves the vocabulary as it was", async () => {
-  const { store, review, approve } = await reviewOfNewWords();
-  const vocabularyBefore = store.vocabulary();
-  assert.ok(review.includes("<legend>flambé</legend>"));
-  assert.ok(review.includes("<legend>garden cress, no amount given</legend>"));
-  assert.ok(!review.includes("<legend>fry</legend>"));
-  assert.equal((await approve()).status, 303);
-  assert.deepEqual(store.vocabulary(), vocabularyBefore);
-});
-
-test("what is typed beside new words joins the vocabulary with the recipe, an ingredient's under the key it was matched to", async () => {
-  const { store, approve } = await reviewOfNewWords();
-  const vocabularyBefore = store.vocabulary();
-  const response = await approve({
-    "word.flambé.gloss": " set it alight ",
-    "word.flambé.kind": "howTo",
-    "word.plate.gloss": "local plate",
-    "noAmount.garden-cress.gloss": "a small handful",
-    "garden-cress.sameAs": "cabbage",
-    "word. .gloss": "no word",
-    "noAmount.unicorn.gloss": "no such ingredient",
-  });
-  assert.equal(response.status, 303);
-  assert.deepEqual(
-    new Set(store.vocabulary().slice(vocabularyBefore.length)),
-    new Set([
-      { word: "flambé", howTo: "set it alight", known: false },
-      { word: "plate", localWord: "local plate", known: false },
-      { noAmountIngredientKey: "cabbage", howTo: "a small handful", known: false },
-    ]),
-  );
-});
-
-test("a how-to typed in review that makes its step too long for the terminal is refused, and nothing joins", async () => {
-  const { store, approve } = await reviewOfNewWords();
-  const [recipesBefore, vocabularyBefore] = [store.recipes(), store.vocabulary()];
-  const response = await approve({
-    "word.flambé.gloss": "tilt the pan ".repeat(150),
-    "word.flambé.kind": "howTo",
-  });
-  assert.equal(response.status, 400);
-  assert.ok(
-    (await response.text()).includes("shorten what you typed or split it in two: step serve"),
-  );
-  assert.deepEqual(store.recipes(), recipesBefore);
-  assert.deepEqual(store.vocabulary(), vocabularyBefore);
+  assert.equal(response.status, 200);
+  const legends = [...review.matchAll(/<legend>(.*?)<\/legend>/g)].map(([, legend]) => legend);
+  assert.deepEqual(legends, ["garden cress"]);
+  assert.equal((await post("/recipes/approve", approvalAsShown(review))).status, 303);
+  assert.equal(store.recipes().length, recipesBefore + 1);
 });
 
 test("a dish whose two names are the same shows its name once on its page, and one with two names shows both", async () => {
@@ -1787,12 +1738,9 @@ test("the Plan control on a recipe's page plans it, changes its multiplier and t
   assert.equal(await planLine(), "Not planned +");
 });
 
-test("a recipe's page has no process grid and no gloss, where the terminal glosses the same words", async () => {
+test("a recipe's page has no process grid", async () => {
   const page = await (await backoffice.request("/recipes/fixture-chicken-cabbage-pancake")).text();
   assert.ok(!page.includes("<table"));
-  for (const help of ["local word", "local phrase", "squeeze thin lines", "about a tablespoon"]) {
-    assert.ok(!page.includes(help), help);
-  }
 });
 
 test("a recipe opens on its page from Recipes, from Week's picker and from the plan, and its way back keeps the time chip", async () => {
