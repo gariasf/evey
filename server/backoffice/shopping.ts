@@ -5,15 +5,14 @@ import { type Clock, plausibleTime } from "../clock.ts";
 import { weekdayAndTime } from "../days.ts";
 import { type ShoppingLine, shoppingList } from "../shopping-list.ts";
 import type { Store, Tap } from "../store.ts";
-import { ownShelfName, page, tapButton } from "./page.ts";
+import { page, tapButton } from "./page.ts";
 
 const tapKinds = ["tick", "untick"] as const;
 const oldestTapAgeMs = 30 * 24 * 60 * 60 * 1000;
 
-function listLine({ ingredient, shelfName, amounts }: ShoppingLine, onHand: boolean) {
-  const detail = ownShelfName(ingredient) && ingredient.name;
+function listLine({ ingredient, amounts }: ShoppingLine, onHand: boolean) {
   const tap = `${onHand ? "untick" : "tick"} ${ingredient.key}`;
-  return html`<li data-line="${ingredient.key}">${tapButton({ tap, pressed: onHand, name: shelfName, detail, aside: amounts })}</li>`;
+  return html`<li data-line="${ingredient.key}">${tapButton({ tap, pressed: onHand, name: ingredient.name, aside: amounts })}</li>`;
 }
 
 function shoppingPage(store: Store, now: Date) {

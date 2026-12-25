@@ -572,27 +572,27 @@ function linesUnder(heading: string, page: string) {
   return lines.slice(start, end < 0 ? undefined : end);
 }
 
-test("a recipe's page lists each ingredient under its shelf name with its amount, at ×1 when it is not planned and at the plan's multiplier when it is", async () => {
+test("a recipe's page lists each ingredient by name with its amount, at ×1 when it is not planned and at the plan's multiplier when it is", async () => {
   const backofficeApp = freshBackoffice();
   const ingredients = async (heading: string) =>
     linesUnder(heading, await backofficeApp.page("/recipes/fixture-ginger-pork-bowl"));
   assert.deepEqual(await ingredients("Ingredients"), [
-    "250 g Shoulder, sliced thinly sliced",
-    "1 knob Root ginger",
+    "250 g pork shoulder thinly sliced",
+    "1 knob ginger",
     "2 tbsp soy sauce",
-    "2 tbsp Rice seasoning",
-    "1 tsp Sunflower oil",
-    "Fine sea salt to taste",
+    "2 tbsp mirin",
+    "1 tsp neutral oil",
+    "salt to taste",
     "300 g cooked rice ✓ on hand",
   ]);
   await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "2" });
   assert.deepEqual(await ingredients("Ingredients for ×2"), [
-    "500 g Shoulder, sliced thinly sliced",
-    "2 knob Root ginger",
+    "500 g pork shoulder thinly sliced",
+    "2 knob ginger",
     "4 tbsp soy sauce",
-    "4 tbsp Rice seasoning",
-    "2 tsp Sunflower oil",
-    "Fine sea salt to taste",
+    "4 tbsp mirin",
+    "2 tsp neutral oil",
+    "salt to taste",
     "600 g cooked rice ✓ on hand",
   ]);
 });
@@ -602,7 +602,7 @@ test("on a recipe's page a fixed line and a line with no amount read as written 
   await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "3" });
   assert.deepEqual(
     linesUnder("Ingredients for ×3", await backofficeApp.page("/recipes/fixture-plain-rice")),
-    ["900 ml raw Sushi rice", "990 ml water ✓ on hand", "1 piece Dried kelp"],
+    ["900 ml raw short-grain rice", "990 ml water ✓ on hand", "1 piece kombu"],
   );
   await backofficeApp.post("/plan", {
     recipe: "fixture-chicken-cabbage-pancake",
@@ -613,7 +613,7 @@ test("on a recipe's page a fixed line and a line with no amount read as written 
       "Ingredients for ×6",
       await backofficeApp.page("/recipes/fixture-chicken-cabbage-pancake"),
     ).at(-1),
-    "Squeeze mayo to finish",
+    "mayonnaise to finish",
   );
 });
 
@@ -625,13 +625,13 @@ test("an ingredient put on hand carries the on-hand mark on a recipe's page thro
       "Ingredients",
       await backofficeApp.page("/recipes/fixture-chicken-cabbage-pancake"),
     ).find((line) => line.includes("cabbage"));
-  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded");
+  assert.equal(await cabbageLine(), "200 g cabbage finely shredded");
   backofficeApp.store.putOnHand("cabbage", new Date("2026-12-05T10:00:00"));
-  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded ✓ on hand");
+  assert.equal(await cabbageLine(), "200 g cabbage finely shredded ✓ on hand");
   now = new Date("2026-12-10T18:30:00Z");
-  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded ✓ on hand");
+  assert.equal(await cabbageLine(), "200 g cabbage finely shredded ✓ on hand");
   now = new Date("2026-12-11T18:30:00Z");
-  assert.equal(await cabbageLine(), "200 g Pointed cabbage finely shredded");
+  assert.equal(await cabbageLine(), "200 g cabbage finely shredded");
 });
 
 test("a recipe's page lists the steps in display order, each with the timer, done-cue and equipment it has", async () => {
@@ -812,14 +812,9 @@ test("the prompt names the heat levels and the equipment that needs a heat", asy
   assert.ok(prompt.includes("heat?: string"));
 });
 
-test("the prompt holds no shelf name, shop or on-hand state", async () => {
+test("the prompt holds no shop or on-hand state", async () => {
   const backofficeApp = freshBackoffice();
   const before = promptShown(await backofficeApp.page("/recipes/add"));
-  for (const { key, name, owner } of backofficeApp.store.ingredients()) {
-    if (owner?.shelfName && owner.shelfName.toLowerCase() !== name.toLowerCase()) {
-      assert.ok(!before.includes(owner.shelfName), key);
-    }
-  }
   for (const { id, name } of backofficeApp.store.shops()) {
     assert.ok(!before.includes(id) && !before.includes(name), id);
   }
@@ -842,10 +837,7 @@ test("a document pasted with an assistant's words and a code fence around it rea
   const response = await backofficeApp.post("/recipes/review", { pasted });
   assert.equal(response.status, 200);
   const review = await response.text();
-  assert.deepEqual(linesUnder("Ingredients", review), [
-    "2 Eggs, free range",
-    "10 g Butter, salted soft",
-  ]);
+  assert.deepEqual(linesUnder("Ingredients", review), ["2 egg", "10 g butter soft"]);
   assert.deepEqual(linesUnder("Steps", review), [
     "1 Fry the egg in the butter 3 min hands-on · until the white sets · frying pan, medium heat",
     "2 Lift onto a plate",
@@ -1128,19 +1120,18 @@ test("new ingredients approved with nothing answered join as fresh from the firs
   assert.ok(shopping.includes("goose egg") && shopping.includes("nut butter"));
 });
 
-test("a new ingredient joins with the name, kind, shop and shelf name the owner gives it", async () => {
+test("a new ingredient joins with the name, kind and shop the owner gives it", async () => {
   const { store, approve } = await reviewOfTwoNewIngredients();
   const shop = store.shops()[1].id;
   await approve({
     "goose-egg.name": "goose egg, large",
     "goose-egg.kind": "staple",
     "goose-egg.shop": shop,
-    "goose-egg.shelfName": "Big eggs",
   });
   assert.deepEqual(store.ingredient("goose-egg"), {
     key: "goose-egg",
     name: "goose egg, large",
-    owner: { staple: true, shop, shelfName: "Big eggs" },
+    owner: { staple: true, shop },
   });
 });
 
@@ -1159,7 +1150,6 @@ test("a new ingredient matched to one evey knows makes the recipe use that one, 
 
 for (const [answer, answers] of [
   ["named as one", { "goose-egg.name": "prawns" }],
-  ["given the shelf name of one", { "goose-egg.shelfName": "Tiger prawns" }],
   ["matched to one", { "goose-egg.sameAs": "sea-snack" }],
 ] as const) {
   test(`a new ingredient that turns out to be an excluded food, ${answer}, stops the approval`, async () => {
@@ -1272,7 +1262,7 @@ test("a step that fits for one batch and not for six, where its amounts are long
       ingredientKey: key,
       quantity: 9,
       unit: "slice",
-      note: "cut cut cut",
+      note: "cut cut cut cut cut",
       ...scaling,
     }));
     const fry = {
@@ -1679,17 +1669,11 @@ test("a recipe approved from another site is refused", async () => {
   assert.deepEqual(store.recipes(), recipesBefore);
 });
 
-test("a recipe's page sets in italics its time to eating, batch rating, shelf names, equipment and attention marks, which are ours, and nothing of the source's", async () => {
+test("a recipe's page sets in italics its time to eating, batch rating, equipment and attention marks, which are ours, and nothing of the source's", async () => {
   const page = await (await backoffice.request("/recipes/fixture-plain-rice")).text();
   assert.deepEqual(
     [...page.matchAll(/<i>(.*?)<\/i>/g)].map(([, text]) => text),
-    [
-      "about 45 min · 5 hands-on · batch hero",
-      "Sushi rice",
-      "Dried kelp",
-      "walk-away",
-      "rice cooker",
-    ],
+    ["about 45 min · 5 hands-on · batch hero", "walk-away", "rice cooker"],
   );
 });
 
@@ -1799,30 +1783,30 @@ function shopsShown(page: string) {
     });
 }
 
-test("Shopping shows each shop in order, with its lines to buy as shelf name, amount and ingredient, and what is on hand below, closed", async () => {
+test("Shopping shows each shop in order, with its lines to buy in name order, each with its amount, and what is on hand below, closed", async () => {
   const backofficeApp = freshBackoffice();
   backofficeApp.store.putOnHand("ginger", new Date("2026-12-06T10:00:00"));
   await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "3" });
   assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), [
     {
       shop: "supermarket 2 to buy",
-      toBuy: ["Fine sea salt salt", "Sunflower oil neutral oil 3 tsp"],
+      toBuy: ["neutral oil 3 tsp", "salt"],
       onHand: [],
     },
     {
       shop: "market 1 to buy",
-      toBuy: ["Shoulder, sliced pork shoulder 750 g"],
-      onHand: ["✓ Root ginger ginger 3 knob"],
+      toBuy: ["pork shoulder 750 g"],
+      onHand: ["✓ ginger 3 knob"],
     },
     {
       shop: "asian-grocer 2 to buy",
-      toBuy: ["Rice seasoning mirin 6 tbsp", "Soy sauce 6 tbsp"],
+      toBuy: ["mirin 6 tbsp", "soy sauce 6 tbsp"],
       onHand: [],
     },
   ]);
   await backofficeApp.post("/plan", { recipe: "fixture-chicken-vegetable-curry", multiplier: "1" });
   const page = await backofficeApp.page("/shopping");
-  assert.ok(shopsShown(page)[2].toBuy.includes("Soy sauce 6 tbsp + 1 tsp"));
+  assert.ok(shopsShown(page)[2].toBuy.includes("soy sauce 6 tbsp + 1 tsp"));
   assert.match(
     page,
     /<details id="on-hand-market"><summary>On hand <span class="count">1<\/span><\/summary>/,
@@ -1857,14 +1841,14 @@ test("a tap on a line to buy moves it to on hand, and a tap on it there moves it
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("location"), "/shopping");
   const ticked = {
-    toBuy: ["Shoulder, sliced pork shoulder 250 g"],
-    onHand: ["✓ Root ginger ginger 1 knob"],
+    toBuy: ["pork shoulder 250 g"],
+    onHand: ["✓ ginger 1 knob"],
   };
   assert.deepEqual(await market(), ticked);
   assert.deepEqual(await market(), ticked, "after a reload");
   await tapGinger();
   assert.deepEqual(await market(), {
-    toBuy: ["Root ginger ginger 1 knob", "Shoulder, sliced pork shoulder 250 g"],
+    toBuy: ["ginger 1 knob", "pork shoulder 250 g"],
     onHand: [],
   });
   assert.deepEqual(backofficeApp.store.inputsSince(fixedNow), [
@@ -1880,12 +1864,12 @@ test("a tap on an on-hand staple flags it out: it is to buy, and stays so after 
   await backofficeApp.post("/shopping/taps", { tap: "tick soy-sauce" });
   await backofficeApp.post("/shopping/taps", { tap: "untick soy-sauce" });
   assert.deepEqual(linesOf(await backofficeApp.page("/shopping"), "asian-grocer"), {
-    toBuy: ["Rice seasoning mirin 2 tbsp", "Soy sauce 2 tbsp"],
+    toBuy: ["mirin 2 tbsp", "soy sauce 2 tbsp"],
     onHand: [],
   });
   await backofficeApp.post("/plan/remove", { recipe: "fixture-ginger-pork-bowl" });
   assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), [
-    { shop: "asian-grocer 1 to buy", toBuy: ["Soy sauce"], onHand: [] },
+    { shop: "asian-grocer 1 to buy", toBuy: ["soy sauce"], onHand: [] },
   ]);
 });
 
@@ -2012,16 +1996,16 @@ test("a tap posted from another site is refused", async () => {
   assert.equal(store.onHand("cabbage", "2026-12-06"), false);
 });
 
-test("in a new store Kitchen lists every fixture ingredient that has a shop as not on hand, with its shop and shelf name", async () => {
+test("in a new store Kitchen lists every fixture ingredient that has a shop as not on hand, with its shop", async () => {
   const page = await freshBackoffice().page("/kitchen");
   const { onHand, notOnHand } = kitchenGroups(page);
   assert.deepEqual(onHand, []);
   assert.equal(notOnHand.length, 33);
   assert.deepEqual(notOnHand.slice(0, 4), [
-    "neutral oil supermarket · Sunflower oil",
-    "salt supermarket · Fine sea salt",
+    "neutral oil supermarket",
+    "salt supermarket",
     "soy sauce asian-grocer",
-    "bay leaf supermarket · Dried bay leaves",
+    "bay leaf supermarket",
   ]);
   assert.ok(!notOnHand.some((line) => /^(water|cooked rice) /.test(line)), "no shop");
 });
@@ -2098,17 +2082,14 @@ test("a tap on Kitchen puts a fresh ingredient on hand from today until its last
   assert.equal(response.headers.get("location"), "/kitchen");
   await backofficeApp.tapOnKitchen("egg");
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
-  assert.deepEqual(onHand, [
-    "✓ cabbage market · Pointed cabbage until Thu",
-    "✓ egg supermarket · Eggs, free range until Sat 19 Dec",
-  ]);
+  assert.deepEqual(onHand, ["✓ cabbage market until Thu", "✓ egg supermarket until Sat 19 Dec"]);
   assert.equal(notOnHand.length, 31);
   now = new Date("2026-12-10T18:30:00Z");
   assert.equal(kitchenGroups(await backofficeApp.page("/kitchen")).onHand.length, 2, "Thursday");
   now = new Date("2026-12-11T18:30:00Z");
   const friday = kitchenGroups(await backofficeApp.page("/kitchen"));
   assert.equal(friday.onHand.length, 1);
-  assert.ok(friday.notOnHand.includes("cabbage market · Pointed cabbage"));
+  assert.ok(friday.notOnHand.includes("cabbage market"));
 });
 
 test("a tap on a fresh ingredient that is on hand moves it back, and each tap is logged once", async () => {
@@ -2117,7 +2098,7 @@ test("a tap on a fresh ingredient that is on hand moves it back, and each tap is
   await backofficeApp.tapOnKitchen("cabbage");
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
   assert.deepEqual(onHand, []);
-  assert.ok(notOnHand.includes("cabbage market · Pointed cabbage"));
+  assert.ok(notOnHand.includes("cabbage market"));
   assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
     { kind: "marked on hand", at: fixedNow },
     { kind: "marked not on hand", at: fixedNow },
@@ -2138,12 +2119,12 @@ test("a tap on a staple that is on hand flags it out: Kitchen says it is on the 
     ["soy sauce on the shopping list · asian-grocer"],
   );
   assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), [
-    { shop: "asian-grocer 1 to buy", toBuy: ["Soy sauce"], onHand: [] },
+    { shop: "asian-grocer 1 to buy", toBuy: ["soy sauce"], onHand: [] },
   ]);
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["marked on hand", "flagged out"]);
 });
 
-test("Kitchen has the name filter outside its forms, and every line in its groups carries its shelf name and name in lower case for it", async () => {
+test("Kitchen has the name filter outside its forms, and every line in its groups carries its name in lower case for it", async () => {
   const backofficeApp = freshBackoffice();
   await backofficeApp.tapOnKitchen("cabbage");
   const page = await backofficeApp.page("/kitchen");
@@ -2153,8 +2134,8 @@ test("Kitchen has the name filter outside its forms, and every line in its group
   );
   const names = [...page.matchAll(/<li data-name="([^"]*)"[^>]*>/g)].map(([, name]) => name);
   assert.equal(names.length, 35);
-  assert.equal(names[0], "pointed cabbage cabbage", "on hand");
-  assert.ok(names.includes("squeeze mayo mayonnaise"), "not on hand");
+  assert.equal(names[0], "cabbage", "on hand");
+  assert.ok(names.includes("mayonnaise"), "not on hand");
   assert.ok(names.includes("water"), "no shop");
 });
 
@@ -2321,7 +2302,7 @@ test("a sub-recipe's dish is never missing, even one a shop sells", async () => 
   backofficeApp.store.putIngredient({
     key: "cooked-rice",
     name: "cooked rice",
-    owner: { shelfName: "Microwave rice", shop: "supermarket", staple: false },
+    owner: { shop: "supermarket", staple: false },
   });
   assert.deepEqual(pickerGroups(await backofficeApp.page("/week"))["Can cook now"], [
     "Ginger pork rice bowl",
@@ -2583,7 +2564,7 @@ function formFields(page: string) {
   return Object.fromEntries([...inputs, ...selects].map(([, name, value]) => [name, value]));
 }
 
-test("an ingredient's form saves its kind, shelf life, shop and shelf name, and Kitchen, Shopping and a recipe's page show them", async () => {
+test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and Shopping show them", async () => {
   const backofficeApp = freshBackoffice();
   await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
   const page = await backofficeApp.page("/kitchen/ingredients/ginger");
@@ -2591,13 +2572,11 @@ test("an ingredient's form saves its kind, shelf life, shop and shelf name, and 
     kind: "fresh",
     shelfLifeDays: "",
     shop: "market",
-    shelfName: "Root ginger",
   });
   const response = await editOnKitchen(backofficeApp, "ginger", {
     kind: "staple",
     shelfLifeDays: "20",
     shop: "asian-grocer",
-    shelfName: "  Young ginger ",
   });
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("location"), "/kitchen");
@@ -2605,24 +2584,68 @@ test("an ingredient's form saves its kind, shelf life, shop and shelf name, and 
     kind: "staple",
     shelfLifeDays: "20",
     shop: "asian-grocer",
-    shelfName: "Young ginger",
   });
   assert.ok(
-    kitchenGroups(await backofficeApp.page("/kitchen")).notOnHand.includes(
-      "ginger asian-grocer · Young ginger",
-    ),
+    kitchenGroups(await backofficeApp.page("/kitchen")).notOnHand.includes("ginger asian-grocer"),
   );
   const shoppingPage = await backofficeApp.page("/shopping");
   assert.deepEqual(linesOf(shoppingPage, "asian-grocer").toBuy, [
-    "Rice seasoning mirin 2 tbsp",
-    "Soy sauce 2 tbsp",
-    "Young ginger ginger 1 knob",
+    "ginger 1 knob",
+    "mirin 2 tbsp",
+    "soy sauce 2 tbsp",
   ]);
-  assert.match(
-    await backofficeApp.page("/recipes/fixture-ginger-pork-bowl"),
-    /<i>Young ginger<\/i>/,
-  );
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe planned", "ingredient edited"]);
+});
+
+// Stands in for an older store, whose owner halves hold a shelf name.
+function keepShelfNames(keptIn: Store) {
+  for (const ingredient of keptIn.ingredients()) {
+    if (ingredient.owner === undefined) continue;
+    const owner = { ...ingredient.owner, shelfName: `Shelf label ${ingredient.key}` };
+    keptIn.putIngredient({ ...ingredient, owner });
+  }
+}
+
+test("no page shows a shelf name an older store holds", async () => {
+  const backofficeApp = freshBackoffice();
+  keepShelfNames(backofficeApp.store);
+  const recipeIds = backofficeApp.store.recipes().map(({ id }) => id);
+  for (const recipeId of recipeIds) {
+    await backofficeApp.post("/plan", { recipe: recipeId, multiplier: "1" });
+  }
+  await backofficeApp.tapOnKitchen("ginger");
+  const paths = [
+    ...sectionPaths,
+    "/recipes/add",
+    ...recipeIds.map((id) => `/recipes/${id}`),
+    ...backofficeApp.store.ingredients().map(({ key }) => `/kitchen/ingredients/${key}`),
+  ];
+  for (const path of paths) {
+    const shown = await backofficeApp.page(path);
+    assert.match(shown, /<nav>/, path);
+    assert.doesNotMatch(shown, /shelf (label|name)/i, path);
+  }
+  for (const [pasted, shownInReview] of [
+    [JSON.stringify(toastDocument()), "<span>butter "],
+    [pastedWithTwoNewIngredients(), "New to evey"],
+  ]) {
+    const review = await (await backofficeApp.post("/recipes/review", { pasted })).text();
+    assert.ok(review.includes(shownInReview), shownInReview);
+    assert.doesNotMatch(review, /shelf (label|name)/i);
+  }
+});
+
+test("saving an ingredient leaves a shelf name an older store holds where it is, and saving it unchanged logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  keepShelfNames(backofficeApp.store);
+  await editOnKitchen(backofficeApp, "egg");
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+  await editOnKitchen(backofficeApp, "egg", { kind: "staple", shelfLifeDays: "", shop: "" });
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["ingredient edited"]);
+  assert.deepEqual(backofficeApp.store.ingredient("egg")?.owner, {
+    staple: true,
+    shelfName: "Shelf label egg",
+  });
 });
 
 test("an ingredient's form saved unchanged logs nothing", async () => {
@@ -2641,12 +2664,12 @@ test("a shelf life of 14 days keeps a fresh ingredient on hand through the fourt
   await backofficeApp.tapOnKitchen("cabbage");
   await editOnKitchen(backofficeApp, "cabbage", { shelfLifeDays: "14" });
   now = new Date("2026-12-19T18:30:00Z");
-  assert.deepEqual(await onHandLines(), ["✓ cabbage market · Pointed cabbage until Sat"]);
+  assert.deepEqual(await onHandLines(), ["✓ cabbage market until Sat"]);
   now = new Date("2026-12-20T18:30:00Z");
   assert.deepEqual(await onHandLines(), []);
   await editOnKitchen(backofficeApp, "cabbage", { shelfLifeDays: "" });
   await backofficeApp.tapOnKitchen("cabbage");
-  assert.deepEqual(await onHandLines(), ["✓ cabbage market · Pointed cabbage until Fri"]);
+  assert.deepEqual(await onHandLines(), ["✓ cabbage market until Fri"]);
 });
 
 test("an ingredient's form evey can't use is refused, and changes and logs nothing", async () => {
@@ -2685,23 +2708,21 @@ test("an ingredient whose shop is cleared leaves Shopping, counts as on hand and
   await editOnKitchen(backofficeApp, "ginger", { shop: "" });
   assert.deepEqual(await withNoShop(), {
     count: 3,
-    lines: [others[0], "ginger Root ginger ›", others[1]],
+    lines: [others[0], "ginger ›", others[1]],
   });
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
-  assert.ok(![...onHand, ...notOnHand].some((line) => line.includes("Root ginger")));
+  assert.ok(![...onHand, ...notOnHand].some((line) => line.includes("ginger")));
   assert.doesNotMatch(await backofficeApp.page("/shopping"), /ginger/);
   assert.match(
     await backofficeApp.page("/recipes/fixture-ginger-pork-bowl"),
-    /<i>Root ginger<\/i><\/span><span class="on-hand">/,
+    /<span>ginger<\/span><span class="on-hand">/,
   );
   await editOnKitchen(backofficeApp, "ginger", { shop: "market" });
   assert.deepEqual(await withNoShop(), { count: 2, lines: others });
   assert.ok(
-    kitchenGroups(await backofficeApp.page("/kitchen")).notOnHand.includes(
-      "ginger market · Root ginger",
-    ),
+    kitchenGroups(await backofficeApp.page("/kitchen")).notOnHand.includes("ginger market"),
   );
-  assert.match(await backofficeApp.page("/shopping"), /Root ginger/);
+  assert.match(await backofficeApp.page("/shopping"), /ginger/);
 });
 
 test("a fresh ingredient on hand that is made a staple is still on hand after its old shelf life, and made fresh again it leaves by the day it came in", async () => {
@@ -2711,7 +2732,7 @@ test("a fresh ingredient on hand that is made a staple is still on hand after it
   await backofficeApp.tapOnKitchen("cabbage");
   await editOnKitchen(backofficeApp, "cabbage", { kind: "staple" });
   now = new Date(fixedNow.getTime() + 30 * dayMs);
-  assert.deepEqual(await onHandLines(), ["✓ cabbage market · Pointed cabbage"]);
+  assert.deepEqual(await onHandLines(), ["✓ cabbage market"]);
   await editOnKitchen(backofficeApp, "cabbage", { kind: "fresh" });
   assert.deepEqual(await onHandLines(), []);
 });
@@ -2734,8 +2755,8 @@ test("a fresh ingredient made a staple once its shelf life has run, or once take
   }
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
   assert.deepEqual(onHand, []);
-  assert.ok(notOnHand.includes("cabbage market · Pointed cabbage"));
-  assert.ok(notOnHand.includes("carrot market · Carrots, loose"));
+  assert.ok(notOnHand.includes("cabbage market"));
+  assert.ok(notOnHand.includes("carrot market"));
   assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), []);
 });
 

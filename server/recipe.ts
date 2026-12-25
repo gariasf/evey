@@ -79,7 +79,6 @@ export type Ingredient = {
 };
 
 export type OwnerHalf = {
-  shelfName?: string;
   shop?: string;
   staple: boolean;
   shelfLifeDays?: number;

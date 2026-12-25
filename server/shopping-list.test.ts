@@ -23,8 +23,8 @@ function fixtureStore() {
   return openLiveOrFixtureStore(undefined, fixtureStorePath());
 }
 
-const lineText = ({ shelfName, amounts }: ShoppingLine) =>
-  amounts ? `${shelfName}: ${amounts}` : shelfName;
+const lineText = ({ ingredient, amounts }: ShoppingLine) =>
+  amounts ? `${ingredient.name}: ${amounts}` : ingredient.name;
 
 function amountsOf(store: Store, ingredientKey: string) {
   return shoppingList(store, saturdayMorning)
@@ -41,7 +41,7 @@ function listed(store: Store) {
   }));
 }
 
-test("each planned ingredient is listed once, under its shop and by shelf name, with its amounts summed across the recipes at their multipliers", () => {
+test("each planned ingredient is listed once, under its shop and in name order, with its amounts summed across the recipes at their multipliers", () => {
   const store = fixtureStore();
   store.planRecipe("fixture-chicken-cabbage-pancake", saturdayMorning, 2);
   store.planRecipe("fixture-chicken-vegetable-curry", saturdayMorning, 1);
@@ -49,17 +49,17 @@ test("each planned ingredient is listed once, under its shop and by shelf name, 
     {
       shop: "supermarket",
       toBuy: [
-        "Butter, salted: 10 g",
-        "Cooking chocolate: 10 g",
-        "Dried bay leaves: 2 leaf",
-        "Eggs, free range: 4",
-        "Garam masala: ½ tsp",
-        "Garden peas: 80 g",
-        "Plain flour: 200 g",
-        "Runny honey: 1 tsp",
-        "Stock granules: 1 tsp",
-        "Sunflower oil: 3 tbsp",
-        "Tomato ketchup: 1 tbsp",
+        "bay leaf: 2 leaf",
+        "butter: 10 g",
+        "chicken stock granules: 1 tsp",
+        "dark chocolate, 70% cocoa: 10 g",
+        "egg: 4",
+        "frozen peas: 80 g",
+        "garam masala: ½ tsp",
+        "honey: 1 tsp",
+        "ketchup: 1 tbsp",
+        "neutral oil: 3 tbsp",
+        "plain flour: 200 g",
         "Worcestershire sauce: 1 tsp",
       ],
       onHand: [],
@@ -67,25 +67,25 @@ test("each planned ingredient is listed once, under its shop and by shelf name, 
     {
       shop: "market",
       toBuy: [
-        "Brown onions: 2",
-        "Carrots, loose: 1",
-        "Chestnut mushrooms: 150 g",
-        "Garlic bulbs: 2 clove",
-        "Pointed cabbage: 400 g",
-        "Root ginger: 1 knob",
-        "Thigh fillets: 600 g",
-        "Waxy potatoes: 2",
+        "cabbage: 400 g",
+        "carrot: 1",
+        "chestnut mushrooms: 150 g",
+        "chicken thigh: 600 g",
+        "garlic: 2 clove",
+        "ginger: 1 knob",
+        "onion: 2",
+        "potato: 2",
       ],
       onHand: [],
     },
     {
       shop: "asian-grocer",
       toBuy: [
-        "Curry blocks: 4 cube",
-        "Curry relish: 2 tbsp",
-        "Pancake sauce: 4 tbsp",
-        "Soy sauce: 1 tsp",
-        "Squeeze mayo",
+        "curry roux: 4 cube",
+        "fukujinzuke, pickled vegetable relish: 2 tbsp",
+        "mayonnaise",
+        "okonomi sauce: 4 tbsp",
+        "soy sauce: 1 tsp",
       ],
       onHand: [],
     },
@@ -129,9 +129,9 @@ test("an ingredient the pantry holds is in its shop's on-hand lines, and the res
   store.putOnHand("soy-sauce", saturdayMorning);
   store.putOnHand("ginger", saturdayMorning);
   assert.deepEqual(listed(store), [
-    { shop: "supermarket", toBuy: ["Fine sea salt", "Sunflower oil: 1 tsp"], onHand: [] },
-    { shop: "market", toBuy: ["Shoulder, sliced: 250 g"], onHand: ["Root ginger: 1 knob"] },
-    { shop: "asian-grocer", toBuy: ["Rice seasoning: 2 tbsp"], onHand: ["Soy sauce: 2 tbsp"] },
+    { shop: "supermarket", toBuy: ["neutral oil: 1 tsp", "salt"], onHand: [] },
+    { shop: "market", toBuy: ["pork shoulder: 250 g"], onHand: ["ginger: 1 knob"] },
+    { shop: "asian-grocer", toBuy: ["mirin: 2 tbsp"], onHand: ["soy sauce: 2 tbsp"] },
   ]);
   store.close();
 });
@@ -140,11 +140,11 @@ test("a flagged-out staple is to buy, with an amount only when a planned recipe 
   const store = fixtureStore();
   store.putOnHand("soy-sauce", saturdayMorning);
   store.takeOut("soy-sauce", saturdayMorning);
-  assert.deepEqual(listed(store), [{ shop: "asian-grocer", toBuy: ["Soy sauce"], onHand: [] }]);
+  assert.deepEqual(listed(store), [{ shop: "asian-grocer", toBuy: ["soy sauce"], onHand: [] }]);
   store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 1);
   assert.deepEqual(listed(store).at(-1), {
     shop: "asian-grocer",
-    toBuy: ["Rice seasoning: 2 tbsp", "Soy sauce: 2 tbsp"],
+    toBuy: ["mirin: 2 tbsp", "soy sauce: 2 tbsp"],
     onHand: [],
   });
   store.close();
@@ -170,7 +170,7 @@ test("an ingredient with no shop and a sub-recipe line's dish are never listed",
   store.putIngredient({
     key: "cooked-rice",
     name: "cooked rice",
-    owner: { shelfName: "Microwave rice", shop: "supermarket", staple: false },
+    owner: { shop: "supermarket", staple: false },
   });
   store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 1);
   store.planRecipe("fixture-plain-rice", saturdayMorning, 1);

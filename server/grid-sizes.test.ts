@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { gridSizesReport } from "./grid-sizes.ts";
 import { createRenderer } from "./renderer.ts";
-import { openLiveOrFixtureStore } from "./store.ts";
+import { openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-grid-sizes-"));
 const store = openLiveOrFixtureStore(undefined, join(temporaryDirectory, "fixture.sqlite"));
@@ -42,9 +42,26 @@ function pancakeGridPx(report: string) {
   return Number(report.match(/^fixture-chicken-cabbage-pancake +(\d+) px/m)?.[1]);
 }
 
-test("at ×6 the report measures session start with its scaled amounts: the pancake's grid is smaller than at ×1, and no fixture list clips", async () => {
+test("at ×6 the report measures session start with its scaled amounts: a pancake with a wide ingredient has a smaller grid than at ×1, and no fixture list clips", async () => {
+  const pancake = store.recipe("fixture-chicken-cabbage-pancake");
+  assert.ok(pancake);
+  const ingredients = pancake.source.ingredients.map((line) =>
+    line.id === "chicken" ? { ...line, quantity: 9 } : line,
+  );
+  const widePancake = { ...pancake, source: { ...pancake.source, ingredients } };
+  const wideStore: Store = {
+    ...store,
+    recipes: () => [widePancake],
+    ingredient: (key) =>
+      key === "chicken-thigh"
+        ? { key, name: "chicken thigh, skinned and boned" }
+        : store.ingredient(key),
+  };
+  assert.ok(
+    pancakeGridPx(await gridSizesReport(wideStore, renderer, 6)) <
+      pancakeGridPx(await gridSizesReport(wideStore, renderer)),
+  );
   const report = await gridSizesReport(store, renderer, 6);
-  assert.ok(pancakeGridPx(report) < pancakeGridPx(await gridSizesReport(store, renderer)));
   assert.match(report.split("\n").at(-1) ?? "", /^×6: .*; of the 1 on the list, 0 clip$/);
 });
 

@@ -78,7 +78,7 @@ export function dietBreaches(
 ): Breach[] {
   const lines = source.ingredients.map(({ id, ingredientKey, unit, note }) => {
     const ingredient = ingredientByKey(ingredientKey);
-    const texts = [ingredientKey, ingredient?.name, ingredient?.owner?.shelfName, unit, note];
+    const texts = [ingredientKey, ingredient?.name, unit, note];
     return { where: `ingredient line ${id}`, texts };
   });
   const steps = source.steps.map(({ id, text, doneCue }) => ({

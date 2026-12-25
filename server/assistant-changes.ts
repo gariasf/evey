@@ -25,8 +25,8 @@ export function nameableIngredients(store: Store, now: Date) {
 const namesOf = (ingredients: Ingredient[]) => ingredients.map(({ name }) => name);
 const keysOf = (ingredients: Ingredient[]) => ingredients.map(({ key }) => key);
 
-function fits({ key, name, owner }: Ingredient, givenName: string) {
-  return [key, name, owner?.shelfName ?? name].map(plainText).includes(plainText(givenName));
+function fits({ key, name }: Ingredient, givenName: string) {
+  return [key, name].map(plainText).includes(plainText(givenName));
 }
 
 export function changeWhatIsOnHand(

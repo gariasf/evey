@@ -973,6 +973,25 @@ test("a store that kept words to explain shows a step in its source's words, a h
   assert.equal(wordsAfter, keptWords);
 });
 
+test("a store that kept shelf names shows each ingredient's own name on session start, a step and the grid", async () => {
+  const terminal = freshTerminal();
+  for (const ingredient of terminal.store.ingredients()) {
+    if (ingredient.owner === undefined) continue;
+    const owner = { ...ingredient.owner, shelfName: "Shelf label" };
+    terminal.store.putIngredient({ ...ingredient, owner });
+  }
+  const recipeId = "fixture-chicken-cabbage-pancake";
+  terminal.store.planRecipe(recipeId, fixedNow);
+  let shown = await terminal.post();
+  for (const golden of [`session-start-${recipeId}`, `step-${recipeId}-1`, `step-${recipeId}-2`]) {
+    shown = await terminal.post(nextPress(shown.headers.get(terminalHeaders.frameId)));
+    assertMatchesGolden(golden, await frameOf(shown.clone()));
+  }
+  shown = await terminal.post(nextPress(shown.headers.get(terminalHeaders.frameId)));
+  const grid = await terminal.post(gridPress(shown.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden(`grid-${recipeId}-3`, await frameOf(grid));
+});
+
 const fixedUnixSeconds = 1796581800;
 
 test("Next on a walk-away step answers the next step with the timer's slots, ending 20 min after the press's own time", async () => {
@@ -1421,7 +1440,7 @@ test("food ticked on Saturday and one recipe cooked on Sunday: on Thursday, with
   const terminal = freshTerminal(() => now);
   await terminal.postFromPhone("/defaults", { "plan age days": "7", "fresh shelf life days": "4" });
   for (const key of ["cabbage", "chicken-thigh", "tofu"]) {
-    const fields = { kind: "fresh", shelfLifeDays: "5", shop: "market", shelfName: key };
+    const fields = { kind: "fresh", shelfLifeDays: "5", shop: "market" };
     const response = await terminal.postFromPhone(`/kitchen/ingredients/${key}`, fields);
     assert.equal(response.status, 303);
   }

@@ -59,7 +59,7 @@ Where the corpus and the owner's data live, outside the public repo: the server'
 _Avoid_: private corpus, private repo
 
 **Ingredient**:
-A food a recipe uses, known by the same name across recipes, the pantry and the shopping list.
+A food a recipe uses, known by one name everywhere: on the terminal and in recipes, the pantry and the shopping list.
 
 **Step**:
 One instruction in a recipe. Its inputs are ingredients and the results of earlier steps. Its result goes into exactly one later step, or is the finished dish.
@@ -214,7 +214,3 @@ _Avoid_: check off, bought
 
 **Shop routing**:
 Which shop each ingredient is bought at.
-
-**Shelf name**:
-An ingredient's name as the shop labels it, in the local language.
-_Avoid_: local label

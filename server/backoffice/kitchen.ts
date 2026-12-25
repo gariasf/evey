@@ -16,15 +16,8 @@ import {
   type Store,
   type Tap,
 } from "../store.ts";
-import {
-  isDayCount,
-  kindField,
-  ownerHalfFrom,
-  shelfNameField,
-  shopField,
-  textIn,
-} from "./ingredient-fields.ts";
-import { nameFilter, ownShelfName, page, refused, tapButton } from "./page.ts";
+import { isDayCount, kindField, ownerHalfFrom, shopField, textIn } from "./ingredient-fields.ts";
+import { nameFilter, page, refused, tapButton } from "./page.ts";
 
 const defaultLabels: Record<DefaultName, string> = {
   "plan age days": "Days a recipe stays in the plan",
@@ -74,17 +67,14 @@ function kitchenPage(store: Store, now: Date) {
   const today = dayOf(now);
   const shopNames = new Map(store.shops().map(({ id, name }) => [id, name]));
   const flaggedOutKeys = store.flaggedOut();
-  const editableLine = ({ key, name, owner }: Ingredient, content: unknown) => {
-    const lowerCaseNames = `${owner?.shelfName ?? ""} ${name}`.trim().toLowerCase();
-    return html`<li data-name="${lowerCaseNames}" data-line="${key}">${content}<a class="chevron" href="${ingredientPath(key)}" aria-label="Edit ${name}">›</a></li>`;
-  };
+  const editableLine = ({ key, name }: Ingredient, content: unknown) =>
+    html`<li data-name="${name.toLowerCase()}" data-line="${key}">${content}<a class="chevron" href="${ingredientPath(key)}" aria-label="Edit ${name}">›</a></li>`;
   const ingredientLine = (ingredient: Ingredient, onHand: boolean) => {
     const { key, name, owner } = ingredient;
     const lastDay = onHand ? store.lastDayOnHand(key) : undefined;
     const detail = [
       flaggedOutKeys.includes(key) && "on the shopping list",
       shopNames.get(owner?.shop ?? ""),
-      ownShelfName(ingredient),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -100,13 +90,11 @@ function kitchenPage(store: Store, now: Date) {
       }),
     );
   };
-  const noShopLine = (ingredient: Ingredient) => {
-    const shelfName = ownShelfName(ingredient);
-    return editableLine(
+  const noShopLine = (ingredient: Ingredient) =>
+    editableLine(
       ingredient,
-      html`<span class="line-text"><span class="name">${ingredient.name}</span> ${shelfName && html`<span class="quiet">${shelfName}</span>`}</span>`,
+      html`<span class="line-text"><span class="name">${ingredient.name}</span></span>`,
     );
-  };
   const ownableLine = (name: string) => {
     const owned = store.isOwned(name);
     const tap = `${owned ? "not-owned" : "owned"} ${name}`;
@@ -176,7 +164,6 @@ function ingredientPage(store: Store, { key, name, owner }: Ingredient) {
 ${kindField(owner)}
 <label>Shelf life in days, when fresh <input type="number" name="shelfLifeDays" value="${owner?.shelfLifeDays}" min="1" max="${largestDefault}" step="1" placeholder="${store.defaults()["fresh shelf life days"]}, the default"></label>
 ${shopField(owner, store.shops())}
-${shelfNameField(owner)}
 <button>Save</button>
 </form>`,
   );

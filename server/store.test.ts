@@ -345,7 +345,7 @@ test("a store brought up from M1 has one shop per shop code in use, named and or
   const seeded = openStore(storePath);
   const shopCodeByKey = { tofu: "S", water: "-", "soy-sauce": "J", salt: "S", "spring-onion": "F" };
   for (const [key, shop] of Object.entries(shopCodeByKey)) {
-    seeded.putIngredient({ key, name: key, owner: { shelfName: key, shop, staple: false } });
+    seeded.putIngredient({ key, name: key, owner: { shop, staple: false } });
   }
   seeded.putIngredient({ key: "ice", name: "ice" });
   seeded.close();
@@ -357,7 +357,7 @@ test("a store brought up from M1 has one shop per shop code in use, named and or
     { id: "J", name: "J" },
     { id: "S", name: "S" },
   ]);
-  assert.deepEqual(store.ingredient("water")?.owner, { shelfName: "water", staple: false });
+  assert.deepEqual(store.ingredient("water")?.owner, { staple: false });
   assert.equal(store.ingredient("tofu")?.owner?.shop, "S");
   store.close();
 });

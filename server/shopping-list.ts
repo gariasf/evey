@@ -7,7 +7,6 @@ import type { Shop, Store } from "./store.ts";
 
 export type ShoppingLine = {
   ingredient: Ingredient;
-  shelfName: string;
   amounts: string | undefined;
 };
 export type ShopLines = { shop: Shop; toBuy: ShoppingLine[]; onHand: ShoppingLine[] };
@@ -41,19 +40,18 @@ export function shoppingList(store: Store, now: Date): ShopLines[] {
     const amounts = [...totalsByUnit]
       .map(([unit, total]) => quantityWithUnit(roundedQuantity(total, unit), unit))
       .join(" + ");
-    const shelfName = ingredient.owner?.shelfName ?? ingredient.name;
     const lines = store.onHand(key, today) ? shopLines.onHand : shopLines.toBuy;
-    lines.push({ ingredient, shelfName, amounts: amounts || undefined });
+    lines.push({ ingredient, amounts: amounts || undefined });
   }
   return [...shopLinesById.values()]
     .filter(({ toBuy, onHand }) => toBuy.length + onHand.length > 0)
     .map(({ shop, toBuy, onHand }) => ({
       shop,
-      toBuy: toBuy.sort(byShelfName),
-      onHand: onHand.sort(byShelfName),
+      toBuy: toBuy.sort(byName),
+      onHand: onHand.sort(byName),
     }));
 }
 
-function byShelfName(first: ShoppingLine, second: ShoppingLine) {
-  return first.shelfName.localeCompare(second.shelfName);
+function byName(first: ShoppingLine, second: ShoppingLine) {
+  return first.ingredient.name.localeCompare(second.ingredient.name);
 }

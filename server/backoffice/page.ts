@@ -3,7 +3,7 @@
 // changes it in one tap, the plan's stepper and the way to Week's picker. A section's own page and
 // routes are in the file named after it.
 import { html } from "hono/html";
-import type { Ingredient, RecipeDocument } from "../recipe.ts";
+import type { RecipeDocument } from "../recipe.ts";
 import { multipliers } from "../store.ts";
 import { timeToEatingLabel } from "../time-to-eating.ts";
 
@@ -589,11 +589,6 @@ ${multiplier > 0 && html`${!addsOnly && fewer}<output>×${multiplier}</output>`}
 
 export function weekPickerPath(withinMinutes: number | undefined) {
   return `/week${withinMinutes === undefined ? "" : `?within=${withinMinutes}`}#pick`;
-}
-
-// Undefined where the shelf says what the ingredient's name already does.
-export function ownShelfName({ name, owner }: Ingredient) {
-  return owner?.shelfName?.toLowerCase() === name.toLowerCase() ? undefined : owner?.shelfName;
 }
 
 export function recipeDetail(recipe: RecipeDocument) {
