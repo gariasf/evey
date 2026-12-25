@@ -23,7 +23,7 @@ import {
 import { recipePrompt } from "../recipe-prompt.ts";
 import type { Renderer } from "../renderer.ts";
 import {
-  equipmentName,
+  equipmentWithHeat,
   hasOwnName,
   placeInSeries,
   shownIngredient,
@@ -103,11 +103,13 @@ function timerText({ minutes, upToMinutes, attention }: Timer) {
   return html`${range} min${attention && html` <i>${attention}</i>`}`;
 }
 
-function stepLine({ text, timer, doneCue, equipment = [] }: Step, index: number) {
+function stepLine(step: Step, index: number) {
+  const { text, timer, doneCue } = step;
+  const equipment = equipmentWithHeat(step);
   const details = [
     timer && timerText(timer),
     doneCue,
-    equipment.length > 0 && html`<i>${equipment.map(equipmentName).join(", ")}</i>`,
+    equipment && html`<i>${equipment}</i>`,
   ].filter(Boolean);
   return html`<li><b class="number">${index + 1}</b><span>${text}${details.length > 0 && html` <span class="quiet detail">${details.map((detail, position) => html`${position > 0 && " · "}${detail}`)}</span>`}</span></li>`;
 }

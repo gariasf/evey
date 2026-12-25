@@ -5,6 +5,7 @@ import {
   type Breach,
   breaches,
   contentHash,
+  equipmentKinds,
   type Ingredient,
   type RecipeDocument,
   schemaVersion,
@@ -42,11 +43,14 @@ function documentTextIn(pastedText: string) {
 function missingEstimates({ source, additions }: RecipeDocument) {
   return [
     ...(additions.handsOnMinutes === undefined ? ["additions.handsOnMinutes: missing"] : []),
-    ...source.steps.flatMap(({ timer }, index) =>
-      timer && timer.attention === undefined
+    ...source.steps.flatMap(({ equipment = [], heat, timer }, index) => [
+      ...(heat === undefined && equipment.some((kind) => equipmentKinds[kind]?.needsHeat)
+        ? [`source.steps[${index}].heat: missing`]
+        : []),
+      ...(timer && timer.attention === undefined
         ? [`source.steps[${index}].timer.attention: missing`]
-        : [],
-    ),
+        : []),
+    ]),
   ];
 }
 

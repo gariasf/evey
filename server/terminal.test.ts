@@ -1736,6 +1736,33 @@ test("a new word given a local word in review is glossed on that recipe's step s
   assertMatchesGolden("step-new-word-glossed", await frameOf(await openFirstStep(terminal, id)));
 });
 
+test("a recipe held with no heats opens, shows its equipment alone and cooks to its last step", async () => {
+  const terminal = freshTerminal();
+  const pork = terminal.store.recipe("fixture-ginger-pork-bowl") ?? assert.fail("no pork");
+  const steps = pork.source.steps.map(({ heat: _heat, ...step }) => step);
+  const recipe = { ...pork, id: "fixture-no-heats", source: { ...pork.source, steps } };
+  assert.deepEqual(terminal.store.importRecipe(recipe), []);
+  let response = await openFirstStep(terminal, recipe.id);
+  for (const stepNumber of [1, 2, 3, 4]) {
+    if (stepNumber === 2) assertMatchesGolden("step-no-heat", await frameOf(response.clone()));
+    assert.ok(answersInSession(response), `step ${stepNumber}`);
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  assertMatchesGolden("home-empty", await frameOf(response));
+});
+
+test("a step in the oven shows its temperature beside the oven", async () => {
+  const terminal = freshTerminal();
+  const pork = terminal.store.recipe("fixture-ginger-pork-bowl") ?? assert.fail("no pork");
+  const [firstStep, ...laterSteps] = pork.source.steps;
+  const roast = { ...firstStep, text: "Roast the ginger", equipment: ["oven"], heat: "180 °C" };
+  const source = { ...pork.source, steps: [roast, ...laterSteps] };
+  const recipe = { ...pork, id: "fixture-oven", source };
+  assert.deepEqual(terminal.store.importRecipe(recipe), []);
+  const frame = await frameOf(await openFirstStep(terminal, recipe.id));
+  assertMatchesGolden("step-oven-temperature", frame);
+});
+
 test("a dish whose two names are the same shows its name once on home and session start", async () => {
   const terminal = freshTerminal();
   for (const [heldId, english] of [

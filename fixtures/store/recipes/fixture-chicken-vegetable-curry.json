@@ -45,6 +45,7 @@
         "text": "Heat the oil in the pot and lay the chicken in skin side down, leaving it untouched until the skin lets go of the base by itself, then turn the pieces over, tip in the cut vegetables with the grated garlic and ginger, and keep everything moving with a wooden spatula so that nothing catches on the bottom of the pot while the onion softens",
         "inputs": ["oil", "chicken", "cut", "grate"],
         "equipment": ["pot"],
+        "heat": "medium-high",
         "timer": { "minutes": 8, "upToMinutes": 10, "attention": "hands-on" },
         "doneCue": "until the onion turns translucent at the edges"
       },
@@ -53,6 +54,7 @@
         "text": "Pour in the water, add the bay leaves and stock granules, and simmer with the lid ajar",
         "inputs": ["brown", "water", "bay", "stock"],
         "equipment": ["pot"],
+        "heat": "low",
         "timer": { "minutes": 20, "attention": "walk-away" },
         "doneCue": "until the carrot is tender"
       },
@@ -60,13 +62,15 @@
         "id": "season",
         "text": "Off the heat, melt in the roux, then stir in the soy sauce, honey, ketchup, Worcestershire sauce, garam masala, chocolate and butter",
         "inputs": ["simmer", "roux", "soy", "honey", "ketchup", "worcestershire", "masala", "chocolate", "butter"],
-        "equipment": ["pot"]
+        "equipment": ["pot"],
+        "heat": "off"
       },
       {
         "id": "finish",
         "text": "Add the peas and warm through, then serve over the rice with the relish",
         "inputs": ["season", "peas", "rice", "relish"],
         "equipment": ["pot"],
+        "heat": "medium-low",
         "timer": { "minutes": 3, "attention": "hands-on" }
       }
     ],

@@ -22,12 +22,13 @@
     "steps": [
       { "id": "batter", "text": "Whisk the flour, egg and water into a smooth batter", "inputs": ["flour", "egg", "water"] },
       { "id": "fold", "text": "Fold in the cabbage and chicken", "inputs": ["batter", "cabbage", "chicken"] },
-      { "id": "heat", "text": "Heat the frying pan over a medium flame", "inputs": [], "equipment": ["frying-pan"], "timer": { "minutes": 2 } },
+      { "id": "heat", "text": "Heat the frying pan over a medium flame", "inputs": [], "equipment": ["frying-pan"], "heat": "medium", "timer": { "minutes": 2 } },
       {
         "id": "cook",
         "text": "Oil the pan, spread in the batter and cook, flipping once",
         "inputs": ["fold", "heat", "oil"],
         "equipment": ["frying-pan"],
+        "heat": "medium",
         "timer": { "minutes": 8, "upToMinutes": 10, "attention": "hands-on" },
         "roundCapacity": 1,
         "doneCue": "until both sides are golden"
