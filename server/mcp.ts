@@ -8,7 +8,7 @@ import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
 import type { Store } from "./store.ts";
 
-const limits = {
+export const limits = {
   requestsPerMinuteWithKey: 60,
   requestsPerMinuteWithoutKey: 30,
   requestBytes: 16 * 1024,
