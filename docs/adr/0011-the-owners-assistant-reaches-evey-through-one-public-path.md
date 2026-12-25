@@ -29,4 +29,4 @@ One sentence costs the owner less than a tap per food, and evey only learns what
 - **evey cannot make the assistant ask first.** In the trial it wrote without a question once its owner had trusted the address. The answer to each change and Kitchen are where a mistake shows.
 - **Whoever controls the Cloudflare account controls the way in,** so that account needs two-factor login.
 - **When the internet, Cloudflare or the assistant is down,** Kitchen's taps and the shopping list's ticks work as before.
-- **Not yet tried:** the tunnel reaching evey's listener on the host, and Cloudflare's own checks letting the assistant through. M4's exit proves both.
+- **Tried on 2026-12-25** ([#258](https://github.com/gariasf/evey/issues/258)): the tunnel reaches evey's listener at the host's own address, and Cloudflare lets the assistant through once Browser Integrity Check is skipped for `/mcp`. The steps are in [`host.md`](../host.md#the-assistants-way-in).

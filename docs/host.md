@@ -41,9 +41,9 @@ The steps on the Umbrel itself happen in its web UI, and the wizard says which. 
 The owner's assistant reaches `/mcp` from the internet through the Cloudflare Tunnel app on the Umbrel. The public address and the keys never go in this repo, an issue or the app store.
 
 1. **Two-factor login.** In the Cloudflare dashboard, My Profile › Authentication shows it is on. Whoever controls that account controls the way in.
-2. **The route.** Networking › Tunnels, the Umbrel's tunnel, Routes › Add route › Published application. Choose a hostname, and as its Service URL give `http://`, the Umbrel's address and `:8025`. evey's log names that address in its line `evey mcp listening on …`. `localhost` there is the tunnel app's own container, not evey.
-3. **Browser Integrity Check,** which can refuse the assistant's client with error 1010. Security › Security rules › Create rule › Custom rules, with the expression `(http.host eq "<hostname>" and http.request.uri.path eq "/mcp")`, the action Skip, and only Browser Integrity Check ticked among what to skip.
-4. **Bot Fight Mode** can't be skipped for one path. If it is what refuses the assistant (Security › Analytics › Events names it), it has to be off for the whole domain: Security › Settings › Bot traffic.
+2. **The route.** Networking › Tunnels, the Umbrel's tunnel, Routes › Add route › Published application. Choose a hostname, and as its Service URL give `http://`, the Umbrel's address and `:8025`. evey's log names that address in its line `evey mcp listening on …`. It has to be the number: inside the tunnel app, `localhost` is its own container and the Umbrel's `.local` name is Docker's bridge, and evey listens on neither. With either, the public address answers `502`.
+3. **Browser Integrity Check** refuses the assistant's client with `403` and error 1010 until a rule skips it. Security › Security rules › Create rule › Custom rules, with the expression `(http.host eq "<hostname>" and http.request.uri.path eq "/mcp")`, the action Skip, and only Browser Integrity Check ticked among what to skip.
+4. **Bot Fight Mode** can't be skipped for one path. If it ever refuses the assistant (Security › Analytics › Events names it), it has to be off for the whole domain: Security › Settings › Bot traffic.
 5. **Two keys,** each from `node server/assistant-key.ts` in the evey app's terminal. The second replaces the first.
 6. **The check,** from the evey checkout on the Mac. Each `read` waits for a paste and shows nothing:
 
