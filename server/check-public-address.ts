@@ -2,7 +2,12 @@
 import { requestLimits } from "./mcp.ts";
 
 // Kept apart from the list in mcp.ts, so that a new tool fails the check until it is named here.
-const servedTools = ["what_is_on_hand", "change_what_is_on_hand"];
+const servedTools = [
+  "what_is_on_hand",
+  "change_what_is_on_hand",
+  "what_can_be_cooked",
+  "plan_a_recipe",
+];
 
 // Each is read with GET, which changes nothing should the address turn out to serve them.
 const homePaths = [

@@ -52,11 +52,13 @@ test("initialize, notifications/initialized, tools/list and tools/call each answ
   const { result: listed } = await list.json();
   assert.deepEqual(
     listed.tools.map((tool: { name: string }) => tool.name),
-    ["what_is_on_hand", "change_what_is_on_hand"],
+    ["what_is_on_hand", "change_what_is_on_hand", "what_can_be_cooked", "plan_a_recipe"],
   );
   assert.equal(listed.tools[0].inputSchema.type, "object");
-  assert.equal(listed.tools[0].annotations.readOnlyHint, true);
-  assert.equal(listed.tools[1].annotations.readOnlyHint, false);
+  assert.deepEqual(
+    listed.tools.map((tool: { annotations: object }) => tool.annotations),
+    [true, false, true, false].map((readOnlyHint) => ({ readOnlyHint })),
+  );
 
   const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(initialized.status, 202);
@@ -115,6 +117,7 @@ test("what is on hand names every ingredient Kitchen lists, follows a tap there,
 async function appsWithLapsedSession() {
   const apps = freshApps();
   await tapOnKitchen(apps, "put-on cucumber");
+  await tapOnKitchen(apps, "put-on salt");
   apps.store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"));
   apps.store.saveSession({
     recipeId: "fixture-cucumber-pickle",
@@ -312,11 +315,15 @@ const nothingChanged = {
   notApplied: { unknown: [], fitsSeveral: [], inBothLists: [] },
 };
 
-async function changeAnswer(apps: ReturnType<typeof freshApps>, lists: object) {
-  const { result } = await (await apps.post(changeCall(lists))).json();
+async function toolAnswer(apps: ReturnType<typeof freshApps>, name: string, given: object = {}) {
+  const call = request("tools/call", { name, arguments: given });
+  const { result } = await (await apps.post(call)).json();
   assert.equal(result.isError, undefined, result.content[0].text);
   return JSON.parse(result.content[0].text);
 }
+
+const changeAnswer = (apps: ReturnType<typeof freshApps>, lists: object) =>
+  toolAnswer(apps, "change_what_is_on_hand", lists);
 
 async function keysListed(apps: ReturnType<typeof freshApps>, path: string, listId: string) {
   const text = await (await apps.backoffice.request(path)).text();
@@ -431,16 +438,17 @@ test("a staple taken out is on the shopping list, one never put on hand included
   assert.deepEqual(await keysListed(apps, "/shopping", "to-buy-asian-grocer"), []);
 });
 
+function weekCounts({ store }: ReturnType<typeof freshApps>) {
+  const [header, week] = usageReport(store, new Date("2026-12-06T18:31:00Z"), 1).split("\n");
+  const kinds = header.trimEnd().split(/ {2,}/).slice(1);
+  const counts = week.split(/ +/).slice(1).map(Number);
+  return Object.fromEntries(
+    kinds.map((kind, index) => [kind, counts[index]]).filter(([, count]) => count !== 0),
+  );
+}
+
 test("the usage report counts the assistant's changes apart from the owner's taps, and not one that changes nothing", async () => {
   const apps = freshApps();
-  const weekCounts = () => {
-    const [header, week] = usageReport(apps.store, new Date("2026-12-06T18:31:00Z"), 1).split("\n");
-    const kinds = header.trimEnd().split(/ {2,}/).slice(1);
-    const counts = week.split(/ +/).slice(1).map(Number);
-    return Object.fromEntries(
-      kinds.map((kind, index) => [kind, counts[index]]).filter(([, count]) => count !== 0),
-    );
-  };
   const lists = {
     putOnHand: ["egg", "honey", "water"],
     takeOut: ["salt", "miso", "carrot", "eggz"],
@@ -453,14 +461,14 @@ test("the usage report counts the assistant's changes apart from the owner's tap
     "assistant took out": 1,
     "assistant flagged out": 2,
   };
-  assert.deepEqual(weekCounts(), countsOnce);
+  assert.deepEqual(weekCounts(apps), countsOnce);
   assert.deepEqual(await changeAnswer(apps, lists), {
     ...nothingChanged,
     alreadySo: ["egg", "honey", "salt", "miso", "carrot"],
     alwaysOnHand: ["water"],
     notApplied: { ...nothingChanged.notApplied, unknown: ["eggz"] },
   });
-  assert.deepEqual(weekCounts(), countsOnce);
+  assert.deepEqual(weekCounts(apps), countsOnce);
 });
 
 test("a tick made before the assistant's change, and sent after it, is ignored", async () => {
@@ -493,4 +501,302 @@ test("a change with anything but two lists of names is refused, and changes noth
     assert.match(result.content[0].text, /^change_what_is_on_hand takes /);
   }
   assert.deepEqual(await keysOnHand(apps), []);
+});
+
+const weekGroupTitles = {
+  canCookNow: "Can cook now",
+  oneItemAway: "One item away",
+  theRest: "The rest",
+};
+const groupsAnswered = Object.keys(weekGroupTitles) as (keyof typeof weekGroupTitles)[];
+
+async function namesInWeeksGroups({ backoffice }: ReturnType<typeof freshApps>, query = "") {
+  const text = await (await backoffice.request(`/week${query}`)).text();
+  const [, picker] = text.split('id="picker"');
+  return groupsAnswered.map((group) => {
+    const [, lines = ""] = picker.split(`<h2>${weekGroupTitles[group]}</h2>`);
+    const [section] = lines.split("</section>");
+    return [...section.matchAll(/<span class="name">(.*?)<\/span>/g)].map(([, name]) => name);
+  });
+}
+
+async function namesTheToolGives(apps: ReturnType<typeof freshApps>, given?: object) {
+  const answer = await toolAnswer(apps, "what_can_be_cooked", given);
+  assert.deepEqual(Object.keys(answer), groupsAnswered);
+  return groupsAnswered.map((group) => answer[group].map(({ name }: { name: string }) => name));
+}
+
+test("Week and the assistant give the same recipes in the same groups and order, with no limit and within 30 minutes", async () => {
+  const apps = freshApps();
+  apps.store.setOwned("grater", false, new Date("2026-12-06T18:30:00Z"));
+  const putOnHand = ["salt", "cucumber", "rice", "tofu"];
+  await changeAnswer(apps, { putOnHand });
+
+  const allGroups = [
+    ["Quick cucumber pickle"],
+    ["Tofu miso soup", "Plain rice"],
+    ["Chicken and cabbage pancake", "Ginger pork rice bowl", "Chicken and vegetable curry"],
+  ];
+  assert.deepEqual(await namesTheToolGives(apps), allGroups);
+  assert.deepEqual(await namesInWeeksGroups(apps), allGroups);
+
+  const groupsWithin30Minutes = [
+    ["Quick cucumber pickle"],
+    ["Tofu miso soup"],
+    ["Chicken and cabbage pancake", "Ginger pork rice bowl"],
+  ];
+  assert.deepEqual(await namesTheToolGives(apps, { withinMinutes: 30 }), groupsWithin30Minutes);
+  assert.deepEqual(await namesInWeeksGroups(apps, "?within=30"), groupsWithin30Minutes);
+});
+
+test("each recipe has its name, time to eating, missing ingredients and what it needs that is not owned, and any whole number of minutes limits them", async () => {
+  const apps = freshApps();
+  apps.store.setOwned("grater", false, new Date("2026-12-06T18:30:00Z"));
+  await changeAnswer(apps, { putOnHand: ["salt", "ginger", "soy sauce", "mirin", "neutral oil"] });
+  const pickle = {
+    name: "Quick cucumber pickle",
+    minutesToEating: 5,
+    missing: ["cucumber"],
+    notOwned: [],
+  };
+  const soup = {
+    name: "Tofu miso soup",
+    minutesToEating: 5,
+    missing: ["firm tofu", "miso"],
+    notOwned: [],
+  };
+  const porkBowl = {
+    name: "Ginger pork rice bowl",
+    minutesToEating: 15,
+    missing: ["pork shoulder"],
+    notOwned: ["grater"],
+  };
+  const within = (withinMinutes: number) =>
+    toolAnswer(apps, "what_can_be_cooked", { withinMinutes });
+  const upTo14Minutes = { canCookNow: [], oneItemAway: [pickle], theRest: [soup] };
+  assert.deepEqual(await within(14), upTo14Minutes);
+  assert.deepEqual(await within(15), { ...upTo14Minutes, theRest: [soup, porkBowl] });
+  assert.deepEqual(await within(1), { canCookNow: [], oneItemAway: [], theRest: [] });
+});
+
+test("fresh food a lapsed session used doesn't count for what can be cooked", async () => {
+  const apps = await appsWithLapsedSession();
+  const [canCookNow, oneItemAway] = await namesTheToolGives(apps);
+  assert.deepEqual([canCookNow, oneItemAway], [[], ["Quick cucumber pickle"]]);
+});
+
+test("a limit that is no whole number of minutes is refused", async () => {
+  const apps = freshApps();
+  for (const given of [
+    { withinMinutes: "30" },
+    { withinMinutes: 7.5 },
+    { withinMinutes: 0 },
+    { withinMinutes: null },
+    { within: 30 },
+    [30],
+  ]) {
+    const refusal = await refusalText(apps, "what_can_be_cooked", given);
+    assert.match(refusal, /^what_can_be_cooked takes /);
+  }
+});
+
+async function refusalText(apps: ReturnType<typeof freshApps>, name: string, given: unknown) {
+  const { result } = await (
+    await apps.post(request("tools/call", { name, arguments: given }))
+  ).json();
+  assert.equal(result.isError, true, JSON.stringify(given));
+  return result.content[0].text;
+}
+
+async function planOnWeek({ backoffice }: ReturnType<typeof freshApps>) {
+  const text = await (await backoffice.request("/week")).text();
+  const [, plan = ""] = text.match(/id="plan">(.*?)<\/ol>/s) ?? [];
+  return [...plan.matchAll(/<span class="name">(.*?)<\/span>.*?×(\d)/gs)].map(
+    ([, name, multiplier]) => `${name} ×${multiplier}`,
+  );
+}
+
+const plan = (apps: ReturnType<typeof freshApps>, given: object) =>
+  toolAnswer(apps, "plan_a_recipe", given);
+
+test("a recipe planned by name or by id, in any letter case, is on Week with the multiplier asked for", async () => {
+  const apps = freshApps();
+  assert.deepEqual(await plan(apps, { recipe: "ginger PORK  rice bowl", multiplier: 2 }), {
+    planned: { name: "Ginger pork rice bowl", multiplier: 2 },
+  });
+  assert.deepEqual(await plan(apps, { recipe: "Fixture-Plain-Rice", multiplier: 6 }), {
+    planned: { name: "Plain rice", multiplier: 6 },
+  });
+  assert.deepEqual(await plan(apps, { recipe: "tōfu no misoshiru" }), {
+    planned: { name: "Tofu miso soup", multiplier: 1 },
+  });
+  assert.deepEqual(await planOnWeek(apps), [
+    "Ginger pork rice bowl ×2",
+    "Plain rice ×6",
+    "Tofu miso soup ×1",
+  ]);
+});
+
+test("a dish already planned at ×3 stays at ×3 and leaves the plan on the day it would have, and the answer says it was planned", async () => {
+  const apps = freshApps();
+  apps.store.planRecipe("fixture-plain-rice", new Date("2026-12-06T18:30:00Z"), 3);
+  apps.passSeconds(6 * daySeconds);
+  assert.deepEqual(await plan(apps, { recipe: "plain rice", multiplier: 1 }), {
+    alreadyPlanned: { name: "Plain rice", multiplier: 3 },
+  });
+  assert.deepEqual(await planOnWeek(apps), ["Plain rice ×3"]);
+  apps.passSeconds(daySeconds);
+  assert.deepEqual(await plan(apps, { recipe: "plain rice", multiplier: 2 }), {
+    planned: { name: "Plain rice", multiplier: 2 },
+  });
+  assert.deepEqual(await planOnWeek(apps), ["Plain rice ×2"]);
+});
+
+test("a dish whose session has lapsed is planned again", async () => {
+  const apps = await appsWithLapsedSession();
+  assert.deepEqual(await plan(apps, { recipe: "quick cucumber pickle" }), {
+    planned: { name: "Quick cucumber pickle", multiplier: 1 },
+  });
+  assert.deepEqual(await planOnWeek(apps), ["Quick cucumber pickle ×1"]);
+});
+
+test("an unknown recipe and a name two recipes share plan nothing, and the answer says why, with the ids to choose from", async () => {
+  const apps = freshApps();
+  const rice = apps.store.recipe("fixture-plain-rice") ?? assert.fail("no plain rice");
+  apps.store.importRecipe({ ...rice, id: "fixture-plain-rice-again" });
+
+  assert.deepEqual(await plan(apps, { recipe: "dragon stew" }), {
+    notPlanned: "no recipe has this name or id",
+  });
+  assert.deepEqual(await plan(apps, { recipe: "Plain Rice" }), {
+    notPlanned: "several recipes have this name: plan one by its id",
+    ids: ["fixture-plain-rice", "fixture-plain-rice-again"],
+  });
+  assert.deepEqual(await planOnWeek(apps), []);
+  assert.deepEqual((await plan(apps, { recipe: "fixture-plain-rice" })).planned, {
+    name: "Plain rice",
+    multiplier: 1,
+  });
+});
+
+test("a multiplier outside 1 to 6, or no recipe, plans nothing, and the answer says what the tool takes", async () => {
+  const apps = freshApps();
+  for (const given of [
+    ...[0, 7, -1, 1.5, "2", null].map((multiplier) => ({ recipe: "plain rice", multiplier })),
+    {},
+    { multiplier: 2 },
+    { recipe: 7 },
+    { recipe: "plain rice", remove: true },
+  ]) {
+    const refusal = await refusalText(apps, "plan_a_recipe", given);
+    assert.match(refusal, /^plan_a_recipe takes .*multiplier from 1 to 6$/);
+  }
+  assert.deepEqual(await planOnWeek(apps), []);
+});
+
+test("the usage report counts dishes the assistant planned apart from the owner's, and not one already planned", async () => {
+  const apps = freshApps();
+  await apps.backoffice.request("/plan", {
+    method: "POST",
+    headers: { Origin: "http://localhost" },
+    body: new URLSearchParams({ recipe: "fixture-plain-rice", multiplier: "1" }),
+  });
+  for (const recipe of ["plain rice", "tofu miso soup", "quick cucumber pickle", "dragon stew"]) {
+    await plan(apps, { recipe });
+  }
+  assert.deepEqual(weekCounts(apps), { "recipe planned": 1, "assistant planned": 2 });
+});
+
+const allowedFields = [
+  ...["onHand", "notOnHand"],
+  ...["putOnHand", "takenOut", "flaggedOut", "alreadySo", "alwaysOnHand"],
+  ...["notApplied", "unknown", "fitsSeveral", "ingredients", "inBothLists"],
+  ...["canCookNow", "oneItemAway", "theRest", "minutesToEating", "missing", "notOwned"],
+  ...["planned", "alreadyPlanned", "multiplier", "notPlanned", "ids"],
+  "name",
+];
+
+function fieldsIn(answer: unknown): string[] {
+  if (typeof answer !== "object" || answer === null) return [];
+  const fields = Array.isArray(answer) ? [] : Object.keys(answer);
+  return [...fields, ...Object.values(answer).flatMap(fieldsIn)];
+}
+
+// Every tool, with each kind of answer it has.
+async function everyAnswer(apps: ReturnType<typeof freshApps>) {
+  const calls: [string, object][] = [
+    ["change_what_is_on_hand", { putOnHand: ["egg", "salt", "water", "tofu"], takeOut: ["miso"] }],
+    ["change_what_is_on_hand", { putOnHand: ["egg", "eggz", "rice"], takeOut: ["rice"] }],
+    ["what_is_on_hand", {}],
+    ["what_can_be_cooked", {}],
+    ["plan_a_recipe", { recipe: "tofu miso soup", multiplier: 2 }],
+    ["plan_a_recipe", { recipe: "tofu miso soup" }],
+    ["plan_a_recipe", { recipe: "plain rice" }],
+    ["plan_a_recipe", { recipe: "dragon stew" }],
+  ];
+  const { result } = await (await apps.post(request("tools/list"))).json();
+  assert.deepEqual(
+    [...new Set(calls.map(([name]) => name))].sort(),
+    result.tools.map(({ name }: { name: string }) => name).sort(),
+  );
+  const answers = [];
+  for (const [name, given] of calls) answers.push(await toolAnswer(apps, name, given));
+  return answers;
+}
+
+function appsWithMarkedRecipes() {
+  const apps = freshApps();
+  const quantity = 7919;
+  for (const { source, additions, ...recipe } of apps.store.recipes()) {
+    const marked = {
+      ...recipe,
+      source: {
+        ...source,
+        ingredients: source.ingredients.map((line) => ({ ...line, quantity, note: "secret" })),
+        steps: source.steps.map((step) => ({ ...step, text: "secret", doneCue: "secret" })),
+        notes: ["secret"],
+      },
+      additions: {
+        ...additions,
+        keepTime: { days: quantity, note: "secret" },
+        servings: quantity,
+        airFryerNote: "secret",
+        traditionalVersion: "secret",
+        tip: "secret",
+        sessionOrdering: "secret",
+        adaptation: "secret",
+      },
+    };
+    assert.deepEqual(apps.store.importRecipe(marked), []);
+    if (recipe.id === "fixture-plain-rice") {
+      apps.store.importRecipe({ ...marked, id: "fixture-plain-rice-again" });
+    }
+  }
+  return apps;
+}
+
+test("no tool answers with a field that is not allowed, a quantity, a step's text or a note", async () => {
+  const answers = await everyAnswer(appsWithMarkedRecipes());
+  const unexpected = answers.flatMap(fieldsIn).filter((field) => !allowedFields.includes(field));
+  assert.deepEqual(unexpected, []);
+  assert.doesNotMatch(JSON.stringify(answers), /secret|7919/);
+});
+
+test("no tool takes a dish off the plan, or changes a recipe, an ingredient, a shop or a setting", async () => {
+  const apps = appsWithMarkedRecipes();
+  const { store } = apps;
+  store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"), 4);
+  store.setOwned("grater", false, new Date("2026-12-06T18:30:00Z"));
+  const heldAsIs = () => ({
+    recipes: store.recipes(),
+    ingredients: store.ingredients(),
+    shops: store.shops(),
+    defaults: store.defaults(),
+    excludedFoods: store.excludedFoods(),
+    graterOwned: store.isOwned("grater"),
+  });
+  const heldBefore = heldAsIs();
+  await everyAnswer(apps);
+  assert.deepEqual(heldAsIs(), heldBefore);
+  assert.deepEqual(await planOnWeek(apps), ["Quick cucumber pickle ×4", "Tofu miso soup ×2"]);
 });

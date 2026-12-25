@@ -4,9 +4,15 @@ import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { areNamesToChange, changeWhatIsOnHand, nameableIngredients } from "./assistant-changes.ts";
+import {
+  isCookLimit,
+  isRecipeToPlan,
+  planByNameOrId,
+  whatCanBeCooked,
+} from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
-import type { Store } from "./store.ts";
+import { multipliers, type Store } from "./store.ts";
 
 export const requestLimits = {
   requestsPerMinuteWithKey: 60,
@@ -72,6 +78,52 @@ const tools: Tool[] = [
     takes: "two lists of names, putOnHand and takeOut",
     answer: (store, now, given) =>
       areNamesToChange(given) ? changeWhatIsOnHand(store, now, given) : undefined,
+  },
+  {
+    name: "what_can_be_cooked",
+    description:
+      "Lists the owner's recipes by what is on hand now, the best choice first in each group: the ones that can be cooked now, the ones that miss one ingredient, and the rest. Each has its time to eating in minutes, the ingredients it misses, and the equipment and utensils it needs that the owner doesn't have.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        withinMinutes: {
+          type: "integer",
+          minimum: 1,
+          description: "Leaves out the recipes that take longer than this until they can be eaten.",
+        },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+    takes: "an optional whole number of minutes, withinMinutes, from 1",
+    answer: (store, now, given) =>
+      isCookLimit(given) ? whatCanBeCooked(store, now, given) : undefined,
+  },
+  {
+    name: "plan_a_recipe",
+    description:
+      "Adds one of the owner's recipes to the plan, at once, which puts it on the kitchen's screen. A dish already planned is left as it is, multiplier included. The answer says what was planned, or why nothing was. This can't take a dish off the plan: only the owner can.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recipe: {
+          type: "string",
+          description: "The recipe's name, as what_can_be_cooked gives it, or its id.",
+        },
+        multiplier: {
+          type: "integer",
+          minimum: Math.min(...multipliers),
+          maximum: Math.max(...multipliers),
+          description: "How many times the recipe's amounts to cook. 1 if left out.",
+        },
+      },
+      required: ["recipe"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+    takes: "a recipe's name or id as recipe, and an optional whole multiplier from 1 to 6",
+    answer: (store, now, given) =>
+      isRecipeToPlan(given) ? planByNameOrId(store, now, given) : undefined,
   },
 ];
 
