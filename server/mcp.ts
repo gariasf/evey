@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { areNamesToChange, changeWhatIsOnHand } from "./assistant-changes.ts";
 import { usedIngredients } from "./backoffice/kitchen.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
@@ -19,14 +20,32 @@ const protocolVersions = ["2025-11-25", "2025-06-18"];
 
 const jsonRpcErrors = { methodNotFound: -32601, invalidParams: -32602 };
 
-const tools = [
+type Tool = {
+  name: string;
+  description: string;
+  inputSchema: object;
+  annotations: object;
+  takes: string;
+  // Undefined when the arguments given are not what the tool takes.
+  answer: (store: Store, now: Date, given: unknown) => object | undefined;
+};
+
+const nameList = (description: string) => ({
+  type: "array",
+  items: { type: "string" },
+  description,
+});
+
+const tools: Tool[] = [
   {
     name: "what_is_on_hand",
     description:
       "Lists every ingredient the owner's recipes use, by name: the ones on hand in the kitchen, and the ones not on hand.",
     inputSchema: { type: "object", additionalProperties: false },
     annotations: { readOnlyHint: true },
-    answer(store: Store, now: Date) {
+    takes: "no arguments",
+    answer(store, now, given) {
+      if (!isDeepStrictEqual(given, {})) return undefined;
       // A lapsed session takes out the food it used only once the store is asked for it.
       store.session(now);
       const today = dayOf(now);
@@ -36,6 +55,25 @@ const tools = [
           .map(({ name }) => name);
       return { onHand: namesWhere(true), notOnHand: namesWhere(false) };
     },
+  },
+  {
+    name: "change_what_is_on_hand",
+    description:
+      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that isn't one changes nothing, and the others still apply. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        putOnHand: nameList(
+          "Ingredients the owner has now, such as food just bought, bought again included.",
+        ),
+        takeOut: nameList("Ingredients the owner has run out of."),
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, idempotentHint: true },
+    takes: "two lists of names, putOnHand and takeOut",
+    answer: (store, now, given) =>
+      areNamesToChange(given) ? changeWhatIsOnHand(store, now, given) : undefined,
   },
 ];
 
@@ -100,17 +138,20 @@ function answerRequest(
     case "ping":
       return answer({});
     case "tools/list":
-      return answer({ tools: tools.map(({ answer: _answer, ...listed }) => listed) });
+      return answer({
+        tools: tools.map(({ takes: _takes, answer: _answer, ...listed }) => listed),
+      });
     case "tools/call": {
       const tool = tools.find(({ name }) => name === params?.name);
       context.set("tool", tool?.name ?? "unknown");
       if (tool === undefined) return refuse(jsonRpcErrors.invalidParams, "Unknown tool");
-      if (!isDeepStrictEqual(params?.arguments ?? {}, {})) {
+      const answered = tool.answer(store, now, params?.arguments ?? {});
+      if (answered === undefined) {
         context.set("refused", true);
-        const text = `${tool.name} takes no arguments`;
+        const text = `${tool.name} takes ${tool.takes}`;
         return answer({ content: [{ type: "text", text }], isError: true });
       }
-      const text = JSON.stringify(tool.answer(store, now));
+      const text = JSON.stringify(answered);
       return answer({ content: [{ type: "text", text }] });
     }
     default:

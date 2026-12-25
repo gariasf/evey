@@ -100,6 +100,9 @@ export const inputKinds = [
   "recipe imported",
   "recipe corrected",
   "recipe deleted",
+  "assistant put on hand",
+  "assistant took out",
+  "assistant flagged out",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -556,6 +559,35 @@ export function openStore(path: string) {
         }
       });
     },
+    // Applies what the assistant says, and answers with the keys of the ingredients it changed. Unlike
+    // a tap, it dates again the food that is on hand, and flags out a staple never put on hand.
+    applyAssistantChanges(putOnHandKeys: string[], takeOutKeys: string[], at: Date): string[] {
+      return inTransaction(() => {
+        const standingOf = (key: string) => {
+          const held = ingredient(key);
+          const putOn = selectPutOn.get(key)?.put_on as PutOn;
+          const isOn = onHand(key, dayOf(at));
+          return {
+            isOn,
+            lastDay: isOn && lastDayOnHand(held, putOn, defaultValue("fresh shelf life days")),
+            isFlaggedOut: isFlaggedOut(held, putOn),
+          };
+        };
+        const changes = (key: string, change: typeof putOnHand, kind: InputKind) => {
+          const standingBefore = standingOf(key);
+          change(key, at);
+          if (isDeepStrictEqual(standingOf(key), standingBefore)) return false;
+          insertInput.run(kind, at.toISOString());
+          return true;
+        };
+        const takeOutKind = (key: string) =>
+          ingredient(key)?.owner?.staple ? "assistant flagged out" : "assistant took out";
+        return [
+          ...putOnHandKeys.filter((key) => changes(key, putOnHand, "assistant put on hand")),
+          ...takeOutKeys.filter((key) => changes(key, takeOut, takeOutKind(key))),
+        ];
+      });
+    },
     flaggedOut(): string[] {
       return selectPantry
         .all()
@@ -833,7 +865,8 @@ export function openStore(path: string) {
   };
 }
 
-const plainText = (text: string) => text.trim().split(/\s+/).join(" ").toLowerCase();
+// Text as it is compared: in lower case, with single spaces.
+export const plainText = (text: string) => text.trim().split(/\s+/).join(" ").toLowerCase();
 
 function vocabularyKey(entry: VocabularyEntry) {
   return "word" in entry ? plainText(entry.word) : `no amount: ${entry.noAmountIngredientKey}`;
