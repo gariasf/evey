@@ -49,7 +49,7 @@ export type RecipeDocument = {
   id: string;
   source: {
     name: { romaji: string; english: string };
-    reference: { author: string; link: string; series?: string; day?: number };
+    reference: { author: string; link?: string; series?: string; day?: number };
     ingredients: IngredientLine[];
     steps: Step[];
     displayOrder: string[];

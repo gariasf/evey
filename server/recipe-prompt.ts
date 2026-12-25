@@ -35,7 +35,7 @@ If the recipe uses one, or something made from one, leave it out or swap it. The
 
 THE SOURCE'S PART ("source")
 - Transcribe, don't improve. Keep the source's words, amounts and order. Translate into English if needed.
-- reference holds the author or site, and the link I gave you. If I gave no link, ask me for it and stop. Give series and day only when the source is a numbered series.
+- reference holds the author or site, and the link I gave you. If I gave no link, ask me for it and stop. Leave link out only when I say there is none, and never make one up. Give series and day only when the source is a numbered series.
 - name.romaji is the dish's own name in Latin letters. When it has none, repeat the English name.
 - One ingredient line for each ingredient and use. When an ingredient is used in two steps, give it two lines and split the amount as the source does.
 - quantity is a number: 0.5, not "1/2". Leave quantity and unit out when the source gives no amount, and put its words in note ("to taste"). For a range, give the lower number and put the range in note.

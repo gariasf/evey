@@ -679,15 +679,30 @@ test("a recipe's page shows the dish's names, its source link, its adaptation an
   assert.ok(!pork.includes("Adapted:"));
 });
 
-test("a recipe from a source with no series is credited by its author alone, linked to the source", async () => {
+function creditShown(page: string) {
+  return page.match(/<br>(From [\s\S]*?)<\/p>/)?.[1];
+}
+
+test("a recipe is credited by its place in the series when it has one and by its author when it has none, as a link when it has one", async () => {
   const backofficeApp = freshBackoffice();
   const rice = backofficeApp.store.recipe("fixture-plain-rice") ?? assert.fail("no rice");
   const reference = { author: "Fixture Site", link: "https://example.com/plain-rice" };
-  const credited = { ...rice, source: { ...rice.source, reference } };
-  assert.deepEqual(backofficeApp.store.importRecipe(credited), []);
-  const page = await backofficeApp.page("/recipes/fixture-plain-rice");
-  assert.ok(linesShown(page).some((line) => line.endsWith("From Fixture Site")));
-  assert.ok(page.includes('href="https://example.com/plain-rice"'));
+  const creditOf = async (sourceReference: RecipeDocument["source"]["reference"]) => {
+    const recipe = { ...rice, source: { ...rice.source, reference: sourceReference } };
+    assert.deepEqual(backofficeApp.store.importRecipe(recipe), []);
+    return creditShown(await backofficeApp.page("/recipes/fixture-plain-rice"));
+  };
+  const opening =
+    'From <a class="text-link" href="https://example.com/plain-rice" target="_blank">';
+  assert.equal(await creditOf(reference), `${opening}Fixture Site</a>`);
+  assert.equal(
+    await creditOf({ ...reference, series: "Fixture Kitchen", day: 4 }),
+    `${opening}Fixture Kitchen, day 4</a> by Fixture Site`,
+  );
+  assert.equal(
+    await creditOf({ author: "Fixture Site", series: "Fixture Kitchen", day: 4 }),
+    "From Fixture Kitchen, day 4 by Fixture Site",
+  );
 });
 
 test("a recipe's page shows our additions under a heading that says they are ours", async () => {
@@ -780,6 +795,13 @@ test("Add a recipe shows a prompt that names every equipment kind, every ingredi
   assert.ok(!prompt.includes("export type OwnerHalf"));
 });
 
+test("the prompt has the assistant ask for a missing link, and leave it out only when told there is none", async () => {
+  const prompt = promptShown(await freshBackoffice().page("/recipes/add"));
+  assert.ok(prompt.includes("If I gave no link, ask me for it and stop."));
+  assert.ok(prompt.includes("Leave link out only when I say there is none"));
+  assert.ok(prompt.includes("link?: string"));
+});
+
 test("the prompt holds no shelf name, shop or on-hand state", async () => {
   const backofficeApp = freshBackoffice();
   const before = promptShown(await backofficeApp.page("/recipes/add"));
@@ -835,6 +857,23 @@ test("approving a pasted document whose id evey doesn't hold adds it under an id
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe imported"]);
   assert.ok((await backofficeApp.page("/recipes")).includes("Egg on toast"));
   assert.equal((await backofficeApp.post("/plan", { recipe: id, multiplier: "2" })).status, 303);
+});
+
+test("a pasted document with an author and no link reaches review, is approved, and credits the author as plain text", async () => {
+  const backofficeApp = freshBackoffice();
+  const document = toastDocument();
+  Reflect.deleteProperty(document.source.reference, "link");
+  const pasted = JSON.stringify(document);
+  const review = await backofficeApp.post("/recipes/review", { pasted });
+  const reviewed = await review.text();
+  assert.equal(review.status, 200, reviewed);
+  assert.equal(creditShown(reviewed), "From Fixture Site");
+  const approval = await backofficeApp.post("/recipes/approve", { pasted });
+  assert.equal(approval.status, 303);
+  const page = await backofficeApp.page(approval.headers.get("location") ?? "");
+  assert.equal(creditShown(page), "From Fixture Site");
+  const [main = assert.fail("no main")] = page.match(/<main>[\s\S]*<\/main>/) ?? [];
+  assert.ok(!main.includes("undefined"));
 });
 
 const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
@@ -910,6 +949,16 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
     "steps that aren't a list",
     "source.steps: should be a list",
     ({ source }) => Object.assign(source, { steps: "fry it" }),
+  ],
+  [
+    "no author",
+    "source.reference.author: missing",
+    ({ source }) => Reflect.deleteProperty(source.reference, "author"),
+  ],
+  [
+    "an empty link",
+    "source.reference.link: should be an http or https link",
+    ({ source }) => Object.assign(source.reference, { link: "" }),
   ],
   [
     "a link that runs a script",
@@ -1349,6 +1398,17 @@ test("a recipe's document, taken from its page and pasted unchanged, reaches rev
   assert.equal((await approve()).headers.get("location"), `/recipes/${porkId}`);
   assert.deepEqual(store.recipes(), recipesBefore);
   assert.deepEqual(inputKindsLogged(store), []);
+});
+
+test("review says when a correction takes away the recipe's link to its source, and only then", async () => {
+  const backofficeApp = freshBackoffice();
+  const warning = "It no longer links to its source.";
+  const kept = await correctionOf(backofficeApp, porkId, () => {});
+  assert.ok(!kept.review.includes(warning));
+  const dropped = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    delete source.reference.link;
+  });
+  assert.ok(dropped.review.includes(warning));
 });
 
 test("a corrected recipe replaces the held one under its id, logs it once, and stays planned at its multiplier", async () => {
