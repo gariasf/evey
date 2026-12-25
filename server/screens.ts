@@ -1,5 +1,6 @@
 import { html, raw } from "hono/html";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
+import { heatLevels } from "./recipe-shape.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
 import type { PlanEntry, Session, SessionTimer } from "./store.ts";
 import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
@@ -167,7 +168,7 @@ export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
 
 function heatText(heat: string) {
   if (heat === "off") return "heat off";
-  return /^\d/.test(heat) ? heat : `${heat} heat`;
+  return heatLevels.includes(heat) ? `${heat} heat` : heat;
 }
 
 // Empty for a step that names no equipment.
