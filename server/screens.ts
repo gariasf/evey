@@ -1,5 +1,6 @@
 import { html, raw } from "hono/html";
 import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
+import { heatLevels } from "./recipe-shape.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
 import type { PlanEntry, Session, SessionTimer } from "./store.ts";
 import { type Gloss, glosses, type HeldEntry } from "./vocabulary.ts";
@@ -164,6 +165,17 @@ function withLocalWords(text: string, stepGlosses: Gloss[], textIndex: number, s
 }
 
 export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
+
+function heatText(heat: string) {
+  if (heat === "off") return "heat off";
+  return heatLevels.includes(heat) ? `${heat} heat` : heat;
+}
+
+// Empty for a step that names no equipment.
+export function equipmentWithHeat({ equipment = [], heat }: Step) {
+  const names = equipment.map(equipmentName);
+  return (names.length > 0 && heat ? [...names, heatText(heat)] : names).join(", ");
+}
 
 export function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
   const stepById = new Map(steps.map((step) => [step.id, step]));
@@ -471,7 +483,7 @@ export async function stepScreen(
     const glossedName = glossed(name, textIndex, nameStart);
     return html`<li><b>${glossed(quantityText, textIndex)}</b> ${showsShelfName ? html`<i>${glossedName}</i>` : glossedName}${glossed(noteText, textIndex, nameStart + name.length)}</li>`;
   });
-  const equipment = (current.equipment ?? []).map(equipmentName);
+  const equipment = equipmentWithHeat(current);
   const banners = rungSteps.map(
     (step, textIndex) =>
       html`<div class="timer-done"><b>Timer done · step ${stepNumber(recipe.source, step.id)}:</b> ${glossed(step.doneCue ?? step.text, textIndex)}</div>`,
@@ -506,7 +518,7 @@ ${banners}
 <div class="now">
 <div class="text">${glossed(current.text, rungSteps.length)}</div>
 ${howTos}
-${equipment.length > 0 && html`<p class="equipment">In: <i>${equipment.join(", ")}</i></p>`}
+${equipment && html`<p class="equipment">In: <i>${equipment}</i></p>`}
 <ul>${listItems}</ul>
 ${next && html`<p class="next" data-spare="2"><b>Next:</b> ${next.text}</p>`}
 ${then && html`<p class="next" data-spare="1"><b>Then:</b> ${then.text}</p>`}

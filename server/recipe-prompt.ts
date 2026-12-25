@@ -2,6 +2,7 @@
 // It says the rules in words; recipe-import.ts checks them.
 import { readFileSync } from "node:fs";
 import { equipmentKinds, schemaVersion } from "./recipe.ts";
+import { heatLevels } from "./recipe-shape.ts";
 import type { Store } from "./store.ts";
 
 const recipeSource = readFileSync(new URL("recipe.ts", import.meta.url), "utf8");
@@ -19,6 +20,8 @@ const { id: _id, ...example } = JSON.parse(
   ),
   (name, value) => (name === "subRecipeId" ? undefined : value),
 );
+
+const heatedKinds = Object.keys(equipmentKinds).filter((kind) => equipmentKinds[kind].needsHeat);
 
 export function recipePrompt(store: Pick<Store, "excludedFoods" | "ingredients">): string {
   const ingredients = store.ingredients().map(({ key, name }) => `${key}: ${name}`);
@@ -51,6 +54,7 @@ THE STEPS
 - Aim for one main action and under 200 characters of text in each step. Split a long step where the source's sentences allow, without rewording or reordering. Never merge two of the source's steps.
 - A step that uses no food, such as heating the oven, has no inputs. It names its equipment and feeds the step that needs it. Preparation that uses neither food nor listed equipment, such as lining a tin, goes in notes.
 - equipment lists what the step occupies, only from: ${Object.keys(equipmentKinds).join(", ")}. Anything else, such as a grater, goes in additions.utensils.
+- heat is always needed on a step whose equipment is one of ${heatedKinds.join(", ")}: ${heatLevels.slice(0, -1).join(", ")} or ${heatLevels.at(-1)}, a temperature as "180 °C", or a microwave's power as "600 W". Copy the source's own level when it gives one, in this form, and leave its words in text too; for a range, give the lower one. Otherwise give your estimate, from what the step does and the heat the pan is already at. off is for food left in a pan off the heat.
 - Give a timer when the source gives a time. attention is always needed: "hands-on" when the cook stays at it, as in frying, and "walk-away" when they can leave, as in simmering, baking or soaking.
 - roundCapacity is for a step that fries in a frying-pan or fryer: how many times the whole recipe's food for that step fits at once, at about 500 g in a frying-pan and 300 g in a fryer. Give a whole number, rounded down, and 1 when even one doesn't fit.
 - doneCue holds the source's own words for when a step is done. Take them out of text. Never make one up.

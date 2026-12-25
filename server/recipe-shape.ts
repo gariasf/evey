@@ -29,6 +29,12 @@ const oneOf = (...values: string[]): Shape => ({
   expects: values.join(" or "),
   accepts: (value) => values.some((allowed) => allowed === value),
 });
+export const heatLevels = ["low", "medium-low", "medium", "medium-high", "high", "off"];
+const heat: Shape = {
+  expects: `${heatLevels.join(", ")}, a temperature such as 180 °C or a power such as 600 W`,
+  accepts: (value) =>
+    typeof value === "string" && (heatLevels.includes(value) || /^[1-9]\d* (°C|W)$/.test(value)),
+};
 const listOf = (each: Shape): Shape => ({ each });
 const optional = (shape: Shape): Shape => ({ ...shape, optional: true });
 
@@ -53,6 +59,7 @@ const step = {
   text,
   inputs: listOf(text),
   equipment: optional(listOf(text)),
+  heat: optional(heat),
   timer: optional({ fields: timer }),
   roundCapacity: optional(count),
   doneCue: optional(text),

@@ -640,8 +640,8 @@ test("a recipe's page lists the steps in display order, each with the timer, don
     linesUnder("Steps", await backofficeApp.page("/recipes/fixture-ginger-pork-bowl")),
     [
       "1 Grate the ginger into the soy sauce and mirin",
-      "2 Fry the pork in the oil over high heat 3–4 min hands-on · until no pink remains · frying pan",
-      "3 Pour in the ginger sauce and toss 1 min hands-on · until the sauce clings · frying pan",
+      "2 Fry the pork in the oil over high heat 3–4 min hands-on · until no pink remains · frying pan, high heat",
+      "3 Pour in the ginger sauce and toss 1 min hands-on · until the sauce clings · frying pan, medium heat",
       "4 Season with salt and spoon over the rice",
     ],
   );
@@ -754,6 +754,7 @@ function toastDocument() {
           text: "Fry the egg in the butter",
           inputs: ["egg", "butter"],
           equipment: ["frying-pan"],
+          heat: "medium",
           timer: { minutes: 3, attention: "hands-on" },
           doneCue: "until the white sets",
         },
@@ -802,6 +803,15 @@ test("the prompt has the assistant ask for a missing link, and leave it out only
   assert.ok(prompt.includes("link?: string"));
 });
 
+test("the prompt names the heat levels and the equipment that needs a heat", async () => {
+  const prompt = promptShown(await freshBackoffice().page("/recipes/add"));
+  const [heatRule = assert.fail("no heat rule")] = prompt.match(/^- heat .*$/m) ?? [];
+  assert.ok(heatRule.includes("low, medium-low, medium, medium-high, high or off"));
+  assert.ok(heatRule.includes("frying-pan, pot, small-pot, fryer, oven, microwave, air-fryer"));
+  assert.ok(!heatRule.includes("rice-cooker"));
+  assert.ok(prompt.includes("heat?: string"));
+});
+
 test("the prompt holds no shelf name, shop or on-hand state", async () => {
   const backofficeApp = freshBackoffice();
   const before = promptShown(await backofficeApp.page("/recipes/add"));
@@ -837,7 +847,7 @@ test("a document pasted with an assistant's words and a code fence around it rea
     "10 g Butter, salted soft",
   ]);
   assert.deepEqual(linesUnder("Steps", review), [
-    "1 Fry the egg in the butter 3 min hands-on · until the white sets · frying pan",
+    "1 Fry the egg in the butter 3 min hands-on · until the white sets · frying pan, medium heat",
     "2 Lift onto a plate",
   ]);
   assert.ok(linesShown(review).some((line) => line.endsWith("From Fixture Site")));
@@ -857,6 +867,31 @@ test("approving a pasted document whose id evey doesn't hold adds it under an id
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe imported"]);
   assert.ok((await backofficeApp.page("/recipes")).includes("Egg on toast"));
   assert.equal((await backofficeApp.post("/plan", { recipe: id, multiplier: "2" })).status, 303);
+});
+
+test("a pasted step needs a heat in a pan, pot, fryer, oven, air fryer or microwave, and none in a rice cooker or with no equipment", async () => {
+  const backofficeApp = freshBackoffice();
+  const statusOf = async (fields: { equipment?: string[]; heat?: string }) => {
+    const document = toastDocument();
+    const { equipment: _equipment, heat: _heat, ...fry } = document.source.steps[0];
+    Object.assign(document.source, { steps: [{ ...fry, ...fields }, document.source.steps[1]] });
+    const pasted = JSON.stringify(document);
+    return (await backofficeApp.post("/recipes/review", { pasted })).status;
+  };
+  for (const [kind, heat] of [
+    ["frying-pan", "medium-high"],
+    ["pot", "low"],
+    ["small-pot", "off"],
+    ["fryer", "170 °C"],
+    ["oven", "180 °C"],
+    ["air-fryer", "200 °C"],
+    ["microwave", "600 W"],
+  ]) {
+    assert.equal(await statusOf({ equipment: [kind] }), 400, `${kind} with no heat`);
+    assert.equal(await statusOf({ equipment: [kind], heat }), 200, `${kind} at ${heat}`);
+  }
+  assert.equal(await statusOf({ equipment: ["rice-cooker"] }), 200);
+  assert.equal(await statusOf({}), 200);
 });
 
 test("a pasted document with an author and no link reaches review, is approved, and credits the author as plain text", async () => {
@@ -931,6 +966,7 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
         text: "Garnish",
         inputs: [],
         equipment: ["oven"],
+        heat: "180 °C",
       } as never);
       source.displayOrder.push("garnish");
     },
@@ -975,6 +1011,18 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
     "source.steps[0].timer.attention: missing",
     ({ source }) => Object.assign(source.steps[0], { timer: { minutes: 3, attention: null } }),
   ],
+  [
+    "a frying-pan step with no heat",
+    "source.steps[0].heat: missing",
+    ({ source }) => Reflect.deleteProperty(source.steps[0], "heat"),
+  ],
+  ...["hot", "180", "180°F", "medium heat", "0 °C"].map(
+    (heat): [string, string, (document: ToastDocument) => void] => [
+      `the heat "${heat}"`,
+      "source.steps[0].heat: should be low, medium-low, medium, medium-high, high, off, a temperature such as 180 °C or a power such as 600 W",
+      ({ source }) => Object.assign(source.steps[0], { heat }),
+    ],
+  ),
   [
     "a sub-recipe evey doesn't hold",
     "source.ingredients[1].subRecipeId: evey holds no such other recipe",
@@ -1232,6 +1280,7 @@ test("a step that fits for one batch and not for six, where its amounts are long
       text: wordsOfText(118),
       inputs: ingredientKeys,
       equipment: ["frying-pan"],
+      heat: "medium",
     };
     const source = { ...document.source, ingredients, steps: [fry], displayOrder: ["fry"] };
     return JSON.stringify({ ...document, source });
@@ -1691,6 +1740,32 @@ test("a recipe's page sets in italics its time to eating, batch rating, shelf na
       "rice cooker",
     ],
   );
+});
+
+test("a recipe's page shows each step's heat beside its equipment, in italics", async () => {
+  const backofficeApp = freshBackoffice();
+  const curry = backofficeApp.store.recipe("fixture-chicken-vegetable-curry");
+  assert.ok(curry);
+  const italicsWith = async (fields: Partial<RecipeDocument["source"]["steps"][0]>) => {
+    const steps = curry.source.steps.map((step) =>
+      step.id === "simmer" ? { ...step, ...fields } : step,
+    );
+    const recipe = { ...curry, source: { ...curry.source, steps } };
+    assert.deepEqual(backofficeApp.store.importRecipe(recipe), []);
+    const page = await backofficeApp.page("/recipes/fixture-chicken-vegetable-curry");
+    return [...page.matchAll(/<i>(.*?)<\/i>/g)].map(([, text]) => text);
+  };
+  const asHeld = await italicsWith({});
+  for (const shown of ["pot, medium-high heat", "pot, low heat", "pot, heat off"]) {
+    assert.ok(asHeld.includes(shown), shown);
+  }
+  for (const [equipment, heat, shown] of [
+    ["oven", "180 °C", "oven, 180 °C"],
+    ["microwave", "600 W", "microwave, 600 W"],
+    ["pot", undefined, "pot"],
+  ] as const) {
+    assert.ok((await italicsWith({ equipment: [equipment], heat })).includes(shown), shown);
+  }
 });
 
 test("the Plan control on a recipe's page plans it, changes its multiplier and takes it off the plan", async () => {

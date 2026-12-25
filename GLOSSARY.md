@@ -79,7 +79,7 @@ What tells the cook a step is finished, such as "until translucent".
 _Avoid_: doneness, until-condition
 
 **Addition**:
-Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, session ordering, or the equipment a step occupies and its round capacity.
+Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, session ordering, or the equipment a step occupies, its heat and its round capacity.
 
 **Adaptation**:
 A labelled change to a recipe so that it keeps a diet rule.
@@ -150,6 +150,10 @@ _Avoid_: passive step, unattended step
 **Equipment**:
 A kitchen item that a step occupies while it runs, such as a frying pan, a pot, the oven or the air fryer.
 _Avoid_: tool, cookware
+
+**Heat**:
+How hot a step's equipment is while the step runs: a level from low to high, off for food resting in a pan off the heat, a temperature, or a microwave's power. A rice cooker sets its own.
+_Avoid_: setting (that is a position on the owner's dial), flame, power (alone)
 
 **Round**:
 One pass of a step when the scaled food is more than its equipment holds at once. Each round repeats the step with its full timer.

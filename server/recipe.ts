@@ -3,15 +3,15 @@ import { readShape } from "./recipe-shape.ts";
 
 export const schemaVersion = 2;
 
-export const equipmentKinds: Record<string, { onBurner: boolean }> = {
-  "frying-pan": { onBurner: true },
-  pot: { onBurner: true },
-  "small-pot": { onBurner: true },
-  fryer: { onBurner: true },
-  oven: { onBurner: false },
-  "rice-cooker": { onBurner: false },
-  microwave: { onBurner: false },
-  "air-fryer": { onBurner: false },
+export const equipmentKinds: Record<string, { onBurner: boolean; needsHeat: boolean }> = {
+  "frying-pan": { onBurner: true, needsHeat: true },
+  pot: { onBurner: true, needsHeat: true },
+  "small-pot": { onBurner: true, needsHeat: true },
+  fryer: { onBurner: true, needsHeat: true },
+  oven: { onBurner: false, needsHeat: true },
+  "rice-cooker": { onBurner: false, needsHeat: false },
+  microwave: { onBurner: false, needsHeat: true },
+  "air-fryer": { onBurner: false, needsHeat: true },
 };
 
 // Changes whenever anything in the document does.
@@ -39,6 +39,7 @@ export type Step = {
   text: string;
   inputs: string[];
   equipment?: string[];
+  heat?: string;
   timer?: Timer;
   roundCapacity?: number;
   doneCue?: string;

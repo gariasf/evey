@@ -25,6 +25,7 @@
         "text": "Fry the pork in the oil over high heat",
         "inputs": ["pork", "oil"],
         "equipment": ["frying-pan"],
+        "heat": "high",
         "timer": { "minutes": 3, "upToMinutes": 4, "attention": "hands-on" },
         "roundCapacity": 2,
         "doneCue": "until no pink remains"
@@ -34,6 +35,7 @@
         "text": "Pour in the ginger sauce and toss",
         "inputs": ["sear", "grate"],
         "equipment": ["frying-pan"],
+        "heat": "medium",
         "timer": { "minutes": 1, "attention": "hands-on" },
         "doneCue": "until the sauce clings"
       },
