@@ -98,7 +98,7 @@ test("a list opened at home opens again away from home, and says when it is from
   await leaveHome();
   const away = await open("/shopping");
   assert.equal(await stampShown(away), "as of Sat 10:12");
-  assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /Root ginger/);
+  assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /ginger/);
 });
 
 const tickedLine = 'main form:not([action="/kitchen/equipment"]) [aria-pressed="true"]';
@@ -125,14 +125,14 @@ test("ticks made away from home show as ticked, survive closing the page, and re
   const tappedAt = new Date(Date.now() - 2 * 60 * 60 * 1000);
   const away = await open("/shopping");
   await setPhoneClock(away, tappedAt);
-  await tapLine(away, "Root ginger");
-  await tapLine(away, "Soy sauce");
-  await tapLine(away, "Rice seasoning");
-  await tapLine(away, "Rice seasoning");
-  assert.deepEqual(await linesTicked(away), ["Root ginger", "Soy sauce"]);
+  await tapLine(away, "ginger");
+  await tapLine(away, "soy sauce");
+  await tapLine(away, "mirin");
+  await tapLine(away, "mirin");
+  assert.deepEqual(await linesTicked(away), ["ginger", "soy sauce"]);
   await away.close();
   const reopened = await open("/shopping");
-  assert.deepEqual(await linesTicked(reopened), ["Root ginger", "Soy sauce"]);
+  assert.deepEqual(await linesTicked(reopened), ["ginger", "soy sauce"]);
   await reopened.close();
 
   await comeHome();
@@ -151,12 +151,12 @@ test("ticks made away from home show as ticked, survive closing the page, and re
 
   await leaveHome();
   const awayAgain = await open("/shopping");
-  assert.deepEqual(await linesTicked(awayAgain), ["Root ginger", "Soy sauce"]);
+  assert.deepEqual(await linesTicked(awayAgain), ["ginger", "soy sauce"]);
   await awayAgain.close();
 
   await comeHome();
   store.applyTaps([{ kind: "flagged out", ingredientKey: "soy-sauce", at: new Date() }]);
-  assert.deepEqual(await linesTicked(await open("/shopping")), ["Root ginger"]);
+  assert.deepEqual(await linesTicked(await open("/shopping")), ["ginger"]);
 });
 
 test("a list left open says when it is from once the server is out of reach, and sends its ticks when the Wi-Fi comes back", async (testContext) => {
@@ -165,8 +165,8 @@ test("a list left open says when it is from once the server is out of reach, and
   await leaveHome();
   await list.evaluate(() => dispatchEvent(new Event("offline")));
   await list.waitForSelector(".as-of", { visible: true });
-  await tapLine(list, "Root ginger");
-  assert.deepEqual(await linesTicked(list), ["Root ginger"]);
+  await tapLine(list, "ginger");
+  assert.deepEqual(await linesTicked(list), ["ginger"]);
 
   await comeHome();
   await list.evaluate(() => dispatchEvent(new Event("online")));
@@ -183,15 +183,15 @@ test("a list left open is read again when the phone is picked up", async (testCo
   store.applyTaps([{ kind: "tick", ingredientKey: "ginger", at: new Date() }]);
   await list.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await list.waitForSelector('main [aria-pressed="true"]');
-  assert.deepEqual(await linesTicked(list), ["Root ginger"]);
+  assert.deepEqual(await linesTicked(list), ["ginger"]);
 });
 
 test("a tick made at home reaches the server at once and moves its line under On hand", async (testContext) => {
   const { store, openListAtHome } = await phoneAtHome(testContext);
   const list = await openListAtHome();
-  await tapLine(list, "Root ginger");
+  await tapLine(list, "ginger");
   await list.waitForSelector("#on-hand-market");
-  assert.deepEqual(await linesTicked(list), ["Root ginger"]);
+  assert.deepEqual(await linesTicked(list), ["ginger"]);
   assert.deepEqual(
     store.inputsSince(new Date(0)).map(({ kind }) => kind),
     ["recipe planned", "tick"],
@@ -206,16 +206,16 @@ test("a tick the server took stays shown when the list cannot be read after it",
   const { home, store, leaveHome, open, openListAtHome } = await phoneAtHome(testContext);
   const list = await openListAtHome();
   home.beforeList = failing;
-  await tapLine(list, "Root ginger");
+  await tapLine(list, "ginger");
   await list.waitForSelector(".as-of", { visible: true });
   assert.deepEqual(
     store.inputsSince(new Date(0)).map(({ kind }) => kind),
     ["recipe planned", "tick"],
   );
-  assert.deepEqual(await linesTicked(list), ["Root ginger"]);
+  assert.deepEqual(await linesTicked(list), ["ginger"]);
   await list.close();
   await leaveHome();
-  assert.deepEqual(await linesTicked(await open("/shopping")), ["Root ginger"]);
+  assert.deepEqual(await linesTicked(await open("/shopping")), ["ginger"]);
 });
 
 test("ticks sent from Kitchen leave what is being typed there", async (testContext) => {
@@ -223,7 +223,7 @@ test("ticks sent from Kitchen leave what is being typed there", async (testConte
   await (await openListAtHome()).close();
   await leaveHome();
   const away = await open("/shopping");
-  await tapLine(away, "Root ginger");
+  await tapLine(away, "ginger");
   await away.close();
   await comeHome();
 
@@ -293,7 +293,7 @@ test("a page that can't be reached away from home leads to the kept list", async
   await leaveHome();
   const away = await open("/week");
   assert.equal(new URL(away.url()).pathname, "/shopping");
-  assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /Root ginger/);
+  assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /ginger/);
 });
 
 test("two quick ticks in Kitchen both count, and both lines end on hand", async (testContext) => {

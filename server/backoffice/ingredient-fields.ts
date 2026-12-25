@@ -27,9 +27,6 @@ export function shopField(owner: OwnerHalf | undefined, shops: Shop[], prefix = 
   return html`<label>Shop <select name="${prefix}shop">${option("", "No shop: never bought, always on hand", !owner?.shop)}${shops.map(({ id, name }) => option(id, name, id === owner?.shop))}</select></label>`;
 }
 
-export const shelfNameField = (owner: OwnerHalf | undefined, prefix = "") =>
-  html`<label>Shelf name <input type="text" name="${prefix}shelfName" value="${owner?.shelfName}"></label>`;
-
 // Undefined when a field holds something its form doesn't offer.
 export function ownerHalfFrom(
   fields: Record<string, unknown>,
@@ -39,7 +36,6 @@ export function ownerHalfFrom(
   const kind = textIn(fields, `${prefix}kind`);
   const shelfLifeText = textIn(fields, `${prefix}shelfLifeDays`);
   const shop = textIn(fields, `${prefix}shop`);
-  const shelfName = textIn(fields, `${prefix}shelfName`);
   const shelfLifeDays = Number(shelfLifeText);
   if (!Object.hasOwn(kindLabels, kind)) return undefined;
   if (shelfLifeText !== "" && !isDayCount(shelfLifeDays)) return undefined;
@@ -48,6 +44,5 @@ export function ownerHalfFrom(
     staple: kind === "staple",
     ...(shelfLifeText !== "" && { shelfLifeDays }),
     ...(shop !== "" && { shop }),
-    ...(shelfName !== "" && { shelfName }),
   };
 }

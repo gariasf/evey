@@ -117,30 +117,21 @@ export function shownIngredient(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
   multiplier: number,
-  showShelfName: boolean,
 ) {
   const ingredient = ingredientByKey(line.ingredientKey);
-  const name = ingredient?.name ?? line.ingredientKey;
-  const shelfName = ingredient?.owner?.shelfName;
-  const quantityText = quantityLabel(line, ingredient, multiplier);
-  return showShelfName && shelfName && shelfName.toLowerCase() !== name.toLowerCase()
-    ? { quantityText, name: shelfName, showsShelfName: true }
-    : { quantityText, name, showsShelfName: false };
+  return {
+    quantityText: quantityLabel(line, ingredient, multiplier),
+    name: ingredient?.name ?? line.ingredientKey,
+  };
 }
 
 function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
-  multiplier = 1,
-  { showShelfName = false } = {},
+  multiplier: number,
 ) {
-  const { quantityText, name, showsShelfName } = shownIngredient(
-    line,
-    ingredientByKey,
-    multiplier,
-    showShelfName,
-  );
-  return html`<b>${quantityText}</b> ${showsShelfName ? html`<i>${name}</i>` : name}`;
+  const { quantityText, name } = shownIngredient(line, ingredientByKey, multiplier);
+  return html`<b>${quantityText}</b> ${name}`;
 }
 
 export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
@@ -197,7 +188,7 @@ function processGrid(
     if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
     const consumerId = consumerOf.get(row.id)?.id ?? "";
     const reach = columnOf.get(consumerId) ?? 1;
-    const label = ingredientLabel(row, ingredientByKey, multiplier, { showShelfName: true });
+    const label = ingredientLabel(row, ingredientByKey, multiplier);
     const classes = stepsDone.includes(consumerId) ? "ingredient done" : "ingredient";
     return [{ column: 0, cell: html`<td class="${classes}" colspan="${reach}">${label}</td>` }];
   });
@@ -430,7 +421,7 @@ export async function stepScreen(
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find(({ id }) => id === input);
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
-    const label = ingredientLabel(line, ingredientByKey, multiplier, { showShelfName: true });
+    const label = ingredientLabel(line, ingredientByKey, multiplier);
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const equipment = equipmentWithHeat(current);

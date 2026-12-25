@@ -349,39 +349,46 @@ test("one call puts on hand and takes out, on Kitchen too, and the answer names 
   assert.deepEqual(await keysOnHand(apps), ["carrot", "egg"]);
 });
 
-test("a name, a shelf name and a key each work in any letter case", async () => {
+test("a name and a key each work in any letter case, and part of a name does not", async () => {
   const apps = freshApps();
   const lists = {
-    putOnHand: ["PORK Shoulder", "eggs, FREE range", "Chicken-Thigh"],
-    takeOut: ["Short-Grain RICE", "SEA salt", "fine SEA  salt ", "Neutral-Oil"],
+    putOnHand: ["PORK Shoulder", "EGG", "Chicken-Thigh"],
+    takeOut: ["Short-Grain RICE", "short-grain", " SALT ", "neutral  OIL"],
   };
   assert.deepEqual(await changeAnswer(apps, lists), {
     ...nothingChanged,
     putOnHand: ["pork shoulder", "egg", "chicken thigh"],
     flaggedOut: ["short-grain rice", "salt", "neutral oil"],
-    notApplied: { ...nothingChanged.notApplied, unknown: ["SEA salt"] },
+    notApplied: { ...nothingChanged.notApplied, unknown: ["short-grain"] },
   });
   assert.deepEqual(await keysOnHand(apps), ["chicken-thigh", "egg", "pork-shoulder"]);
+});
+
+test("a shelf name an older store holds is a name evey doesn't have", async () => {
+  const apps = freshApps();
+  const egg = apps.store.ingredient("egg");
+  assert.ok(egg?.owner);
+  const owner = { ...egg.owner, shelfName: "Large ones" };
+  apps.store.putIngredient({ ...egg, owner });
+  assert.deepEqual(await changeAnswer(apps, { putOnHand: ["Large ones"], takeOut: [] }), {
+    ...nothingChanged,
+    notApplied: { ...nothingChanged.notApplied, unknown: ["Large ones"] },
+  });
+  assert.deepEqual(await keysOnHand(apps), []);
 });
 
 test("an unknown name, one that fits two ingredients and one in both lists change nothing and are named, and the rest apply", async () => {
   const apps = freshApps();
   const carrot = apps.store.ingredient("carrot");
   assert.ok(carrot);
-  apps.store.putIngredient({
-    ...carrot,
-    owner: { ...carrot.owner, staple: false, shelfName: "Roots" },
-  });
+  apps.store.putIngredient({ ...carrot, name: "root ginger" });
   const ginger = apps.store.ingredient("ginger");
   assert.ok(ginger);
-  apps.store.putIngredient({
-    ...ginger,
-    owner: { ...ginger.owner, staple: false, shelfName: "roots" },
-  });
+  apps.store.putIngredient({ ...ginger, name: "Root ginger" });
   await tapOnKitchen(apps, "put-on cucumber");
 
   const lists = {
-    putOnHand: ["dragon fruit", "roots", "egg", "Mini cucumbers", "dragon fruit"],
+    putOnHand: ["dragon fruit", "ROOT ginger", "egg", "Cucumber", "dragon fruit"],
     takeOut: ["cucumber", "salt", "eggz"],
   };
   assert.deepEqual(await changeAnswer(apps, lists), {
@@ -390,7 +397,7 @@ test("an unknown name, one that fits two ingredients and one in both lists chang
     flaggedOut: ["salt"],
     notApplied: {
       unknown: ["dragon fruit", "eggz"],
-      fitsSeveral: [{ name: "roots", ingredients: ["carrot", "ginger"] }],
+      fitsSeveral: [{ name: "ROOT ginger", ingredients: ["root ginger", "Root ginger"] }],
       inBothLists: ["cucumber"],
     },
   });

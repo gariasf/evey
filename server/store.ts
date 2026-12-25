@@ -124,6 +124,7 @@ export type DefaultName = (typeof defaultNames)[number];
 export type Defaults = Record<DefaultName, number>;
 export const largestDefault = 365;
 const lowBatteryMillivolts = 3490;
+const emptyOwnerHalf: OwnerHalf = { shop: undefined, staple: false, shelfLifeDays: undefined };
 
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
@@ -498,7 +499,10 @@ export function openStore(path: string) {
       inTransaction(() => {
         const held = ingredient(key);
         if (held === undefined) return;
-        if (isDeepStrictEqual({ staple: false, ...held.owner }, owner)) return;
+        // Fields only an older evey wrote stay as they are.
+        const heldOwner = { ...emptyOwnerHalf, ...held.owner };
+        const editedOwner = { ...heldOwner, ...emptyOwnerHalf, ...owner };
+        if (isDeepStrictEqual(heldOwner, editedOwner)) return;
         if (owner.staple && !held.owner?.staple) {
           // As a staple, the row of fresh food that has left would read as on hand or flagged out.
           const heldWithShop = { ...held, owner: { staple: false, ...held.owner, shop: "any" } };
@@ -506,7 +510,7 @@ export function openStore(path: string) {
           const shelfLifeDays = defaultValue("fresh shelf life days");
           if (!isOnHand(heldWithShop, putOn, dayOf(at), shelfLifeDays)) deletePantryRow.get(key);
         }
-        insertIngredient.run(key, JSON.stringify({ ...held, owner }));
+        insertIngredient.run(key, JSON.stringify({ ...held, owner: editedOwner }));
         insertInput.run("ingredient edited", at.toISOString());
       });
     },

@@ -158,17 +158,17 @@ test("every dictionary ingredient arrives with its owner half, and rice with its
     {
       key: "tofu",
       name: "Firm tofu",
-      owner: { shelfName: "Fixture shelf: tofu", shop: "S", staple: false },
+      owner: { shop: "S", staple: false },
     },
     {
       key: "salt",
       name: "Salt",
-      owner: { shelfName: "Fixture shelf: salt", shop: "S", staple: true },
+      owner: { shop: "S", staple: true },
     },
     {
       key: "soy-sauce",
       name: "Soy sauce",
-      owner: { shelfName: "Fixture shelf: soy sauce", shop: "J", staple: true },
+      owner: { shop: "J", staple: true },
     },
     {
       key: "rice",
@@ -177,17 +177,17 @@ test("every dictionary ingredient arrives with its owner half, and rice with its
         g: { label: "g cooked", boughtGrams: 1 / 2.2 },
         mlraw: { label: "ml raw", boughtGrams: 0.83 },
       },
-      owner: { shelfName: "Fixture shelf: rice", shop: "J", staple: true },
+      owner: { shop: "J", staple: true },
     },
     {
       key: "water",
       name: "Water",
-      owner: { shelfName: "Fixture shelf: water", staple: true },
+      owner: { staple: true },
     },
     {
       key: "spring-onion",
       name: "Spring onion",
-      owner: { shelfName: "Fixture shelf: spring onion", shop: "F", staple: false },
+      owner: { shop: "F", staple: false },
     },
   ];
   for (const ingredient of expected) assert.deepEqual(store.ingredient(ingredient.key), ingredient);
@@ -205,7 +205,7 @@ test("re-running the import replaces recipes by source reference and keeps their
 test("re-running the import keeps what the owner changed on an ingredient", () => {
   const liveStorePath = join(temporaryDirectory, "owner-half.sqlite");
   runImport(liveStorePath);
-  const owner = { shelfName: "Fixture block", staple: true, shelfLifeDays: 14 };
+  const owner = { staple: true, shelfLifeDays: 14 };
   const edited = openStore(liveStorePath);
   edited.editIngredient("tofu", owner, new Date("2026-12-06T12:00:00Z"));
   edited.close();
