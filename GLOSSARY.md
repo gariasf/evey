@@ -41,7 +41,7 @@ _Avoid_: input (alone; a step's inputs are ingredients and earlier results), eve
 ### Recipes
 
 **Recipe**:
-A dish's ingredients, quantities, steps and notes as its source published them, plus this project's labelled additions.
+A dish's ingredients, quantities, steps and notes as its source gives them, plus this project's labelled additions.
 
 **Source**:
 The original a recipe is transcribed from, credited on the recipe and linked when it has a link.

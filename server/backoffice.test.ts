@@ -683,12 +683,12 @@ function creditShown(page: string) {
   return page.match(/<br>(From [\s\S]*?)<\/p>/)?.[1];
 }
 
-test("a recipe with a link credits its source as that link, by its place in the series when it has one and by its author when it has none", async () => {
+test("a recipe is credited by its place in the series when it has one and by its author when it has none, as a link when it has one", async () => {
   const backofficeApp = freshBackoffice();
   const rice = backofficeApp.store.recipe("fixture-plain-rice") ?? assert.fail("no rice");
   const reference = { author: "Fixture Site", link: "https://example.com/plain-rice" };
-  const creditOf = async (credited: RecipeDocument["source"]["reference"]) => {
-    const recipe = { ...rice, source: { ...rice.source, reference: credited } };
+  const creditOf = async (sourceReference: RecipeDocument["source"]["reference"]) => {
+    const recipe = { ...rice, source: { ...rice.source, reference: sourceReference } };
     assert.deepEqual(backofficeApp.store.importRecipe(recipe), []);
     return creditShown(await backofficeApp.page("/recipes/fixture-plain-rice"));
   };
@@ -698,6 +698,10 @@ test("a recipe with a link credits its source as that link, by its place in the 
   assert.equal(
     await creditOf({ ...reference, series: "Fixture Kitchen", day: 4 }),
     `${opening}Fixture Kitchen, day 4</a> by Fixture Site`,
+  );
+  assert.equal(
+    await creditOf({ author: "Fixture Site", series: "Fixture Kitchen", day: 4 }),
+    "From Fixture Kitchen, day 4 by Fixture Site",
   );
 });
 
@@ -1394,6 +1398,17 @@ test("a recipe's document, taken from its page and pasted unchanged, reaches rev
   assert.equal((await approve()).headers.get("location"), `/recipes/${porkId}`);
   assert.deepEqual(store.recipes(), recipesBefore);
   assert.deepEqual(inputKindsLogged(store), []);
+});
+
+test("review says when a correction takes away the recipe's link to its source, and only then", async () => {
+  const backofficeApp = freshBackoffice();
+  const warning = "It no longer links to its source.";
+  const kept = await correctionOf(backofficeApp, porkId, () => {});
+  assert.ok(!kept.review.includes(warning));
+  const dropped = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    delete source.reference.link;
+  });
+  assert.ok(dropped.review.includes(warning));
 });
 
 test("a corrected recipe replaces the held one under its id, logs it once, and stays planned at its multiplier", async () => {
