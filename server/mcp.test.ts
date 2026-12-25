@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { createApp } from "./app.ts";
 import { createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
+import { usageReport } from "./usage.ts";
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-mcp-"));
 const renderer = createRenderer();
@@ -51,10 +52,11 @@ test("initialize, notifications/initialized, tools/list and tools/call each answ
   const { result: listed } = await list.json();
   assert.deepEqual(
     listed.tools.map((tool: { name: string }) => tool.name),
-    ["what_is_on_hand"],
+    ["what_is_on_hand", "change_what_is_on_hand"],
   );
   assert.equal(listed.tools[0].inputSchema.type, "object");
   assert.equal(listed.tools[0].annotations.readOnlyHint, true);
+  assert.equal(listed.tools[1].annotations.readOnlyHint, false);
 
   const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
   assert.equal(initialized.status, 202);
@@ -110,7 +112,7 @@ test("what is on hand names every ingredient Kitchen lists, follows a tap there,
   assert.ok(!answerAfter.notOnHand.includes("egg"));
 });
 
-test("fresh food a lapsed session used is not on hand, though nobody opened the backoffice since", async () => {
+async function appsWithLapsedSession() {
   const apps = freshApps();
   await tapOnKitchen(apps, "put-on cucumber");
   apps.store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"));
@@ -122,7 +124,20 @@ test("fresh food a lapsed session used is not on hand, though nobody opened the 
   });
   assert.ok((await onHandAnswer(apps)).onHand.includes("cucumber"));
   apps.passSeconds(13 * 60 * 60);
+  return apps;
+}
+
+test("fresh food a lapsed session used is not on hand, though nobody opened the backoffice since", async () => {
+  const apps = await appsWithLapsedSession();
   assert.ok((await onHandAnswer(apps)).notOnHand.includes("cucumber"));
+});
+
+test("fresh food a lapsed session used is already out when the assistant takes it out", async () => {
+  const apps = await appsWithLapsedSession();
+  assert.deepEqual(await changeAnswer(apps, { takeOut: ["cucumber"] }), {
+    ...nothingChanged,
+    alreadySo: ["cucumber"],
+  });
 });
 
 test("no key, a wrong key and a replaced key each get 401, as does any key while none has been made", async () => {
@@ -283,4 +298,199 @@ test("the log has one line per call, with the time, the tool and whether it was 
     `mcp ${time} tool=none refused status=405`,
     `mcp ${time} tool=none refused status=500`,
   ]);
+});
+
+const changeCall = (lists: object) =>
+  request("tools/call", { name: "change_what_is_on_hand", arguments: lists });
+
+const nothingChanged = {
+  putOnHand: [],
+  takenOut: [],
+  flaggedOut: [],
+  alreadySo: [],
+  alwaysOnHand: [],
+  notApplied: { unknown: [], fitsSeveral: [], inBothLists: [] },
+};
+
+async function changeAnswer(apps: ReturnType<typeof freshApps>, lists: object) {
+  const { result } = await (await apps.post(changeCall(lists))).json();
+  assert.equal(result.isError, undefined, result.content[0].text);
+  return JSON.parse(result.content[0].text);
+}
+
+async function keysListed(apps: ReturnType<typeof freshApps>, path: string, listId: string) {
+  const text = await (await apps.backoffice.request(path)).text();
+  const [, list = ""] = text.match(new RegExp(`id="${listId}">(.*?)</ul>`, "s")) ?? [];
+  return [...list.matchAll(/data-line="([^"]*)"/g)].map(([, key]) => key);
+}
+
+const keysOnHand = (apps: ReturnType<typeof freshApps>) => keysListed(apps, "/kitchen", "on-hand");
+
+test("one call puts on hand and takes out, on Kitchen too, and the answer names what changed", async () => {
+  const apps = freshApps();
+  await tapOnKitchen(apps, "put-on rice");
+  await tapOnKitchen(apps, "put-on cucumber");
+  assert.deepEqual(await keysOnHand(apps), ["cucumber", "rice"]);
+
+  const lists = { putOnHand: ["egg", "carrot"], takeOut: ["cucumber", "short-grain rice"] };
+  assert.deepEqual(await changeAnswer(apps, lists), {
+    ...nothingChanged,
+    putOnHand: ["egg", "carrot"],
+    takenOut: ["cucumber"],
+    flaggedOut: ["short-grain rice"],
+  });
+  assert.deepEqual(await keysOnHand(apps), ["carrot", "egg"]);
+});
+
+test("a name, a shelf name and a key each work in any letter case", async () => {
+  const apps = freshApps();
+  const lists = {
+    putOnHand: ["PORK Shoulder", "eggs, FREE range", "Chicken-Thigh"],
+    takeOut: ["Short-Grain RICE", "SEA salt", "fine SEA  salt ", "Neutral-Oil"],
+  };
+  assert.deepEqual(await changeAnswer(apps, lists), {
+    ...nothingChanged,
+    putOnHand: ["pork shoulder", "egg", "chicken thigh"],
+    flaggedOut: ["short-grain rice", "salt", "neutral oil"],
+    notApplied: { ...nothingChanged.notApplied, unknown: ["SEA salt"] },
+  });
+  assert.deepEqual(await keysOnHand(apps), ["chicken-thigh", "egg", "pork-shoulder"]);
+});
+
+test("an unknown name, one that fits two ingredients and one in both lists change nothing and are named, and the rest apply", async () => {
+  const apps = freshApps();
+  const carrot = apps.store.ingredient("carrot");
+  assert.ok(carrot);
+  apps.store.putIngredient({
+    ...carrot,
+    owner: { ...carrot.owner, staple: false, shelfName: "Roots" },
+  });
+  const ginger = apps.store.ingredient("ginger");
+  assert.ok(ginger);
+  apps.store.putIngredient({
+    ...ginger,
+    owner: { ...ginger.owner, staple: false, shelfName: "roots" },
+  });
+  await tapOnKitchen(apps, "put-on cucumber");
+
+  const lists = {
+    putOnHand: ["dragon fruit", "roots", "egg", "Mini cucumbers", "dragon fruit"],
+    takeOut: ["cucumber", "salt", "eggz"],
+  };
+  assert.deepEqual(await changeAnswer(apps, lists), {
+    ...nothingChanged,
+    putOnHand: ["egg"],
+    flaggedOut: ["salt"],
+    notApplied: {
+      unknown: ["dragon fruit", "eggz"],
+      fitsSeveral: [{ name: "roots", ingredients: ["carrot", "ginger"] }],
+      inBothLists: ["cucumber"],
+    },
+  });
+  assert.deepEqual(await keysOnHand(apps), ["cucumber", "egg"]);
+});
+
+test("an ingredient with no shop stays on hand, and the answer says it always is", async () => {
+  const apps = freshApps();
+  const lists = { putOnHand: ["cooked rice"], takeOut: ["water"] };
+  assert.deepEqual(await changeAnswer(apps, lists), {
+    ...nothingChanged,
+    alwaysOnHand: ["cooked rice", "water"],
+  });
+  assert.ok((await onHandAnswer(apps)).onHand.includes("water"));
+});
+
+const daySeconds = 24 * 60 * 60;
+
+test("fresh food put on hand on Saturday and again on Tuesday leaves on Tuesday's shelf life", async () => {
+  const apps = freshApps();
+  const buyCucumber = () => changeAnswer(apps, { putOnHand: ["cucumber"] });
+  apps.passSeconds(6 * daySeconds);
+  assert.deepEqual((await buyCucumber()).putOnHand, ["cucumber"]);
+  assert.deepEqual(await buyCucumber(), { ...nothingChanged, alreadySo: ["cucumber"] });
+  apps.passSeconds(3 * daySeconds);
+  assert.deepEqual(await buyCucumber(), { ...nothingChanged, putOnHand: ["cucumber"] });
+  apps.passSeconds(5 * daySeconds);
+  assert.deepEqual(await keysOnHand(apps), ["cucumber"]);
+  apps.passSeconds(daySeconds);
+  assert.deepEqual(await keysOnHand(apps), []);
+});
+
+test("a staple taken out is on the shopping list, one never put on hand included, and fresh food is not", async () => {
+  const apps = freshApps();
+  await tapOnKitchen(apps, "put-on salt");
+  await tapOnKitchen(apps, "put-on cucumber");
+  await changeAnswer(apps, { takeOut: ["salt", "rice", "cucumber"] });
+  assert.deepEqual(await keysListed(apps, "/shopping", "to-buy-supermarket"), ["salt"]);
+  assert.deepEqual(await keysListed(apps, "/shopping", "to-buy-asian-grocer"), ["rice"]);
+  assert.deepEqual(await keysListed(apps, "/shopping", "to-buy-market"), []);
+
+  assert.deepEqual((await changeAnswer(apps, { putOnHand: ["rice"] })).putOnHand, [
+    "short-grain rice",
+  ]);
+  assert.deepEqual(await keysListed(apps, "/shopping", "to-buy-asian-grocer"), []);
+});
+
+test("the usage report counts the assistant's changes apart from the owner's taps, and not one that changes nothing", async () => {
+  const apps = freshApps();
+  const weekCounts = () => {
+    const [header, week] = usageReport(apps.store, new Date("2026-12-06T18:31:00Z"), 1).split("\n");
+    const kinds = header.trimEnd().split(/ {2,}/).slice(1);
+    const counts = week.split(/ +/).slice(1).map(Number);
+    return Object.fromEntries(
+      kinds.map((kind, index) => [kind, counts[index]]).filter(([, count]) => count !== 0),
+    );
+  };
+  const lists = {
+    putOnHand: ["egg", "honey", "water"],
+    takeOut: ["salt", "miso", "carrot", "eggz"],
+  };
+  await tapOnKitchen(apps, "put-on carrot");
+  await changeAnswer(apps, lists);
+  const countsOnce = {
+    "marked on hand": 1,
+    "assistant put on hand": 2,
+    "assistant took out": 1,
+    "assistant flagged out": 2,
+  };
+  assert.deepEqual(weekCounts(), countsOnce);
+  assert.deepEqual(await changeAnswer(apps, lists), {
+    ...nothingChanged,
+    alreadySo: ["egg", "honey", "salt", "miso", "carrot"],
+    alwaysOnHand: ["water"],
+    notApplied: { ...nothingChanged.notApplied, unknown: ["eggz"] },
+  });
+  assert.deepEqual(weekCounts(), countsOnce);
+});
+
+test("a tick made before the assistant's change, and sent after it, is ignored", async () => {
+  const apps = freshApps();
+  const tickedMs = new Date("2026-12-06T18:30:00Z").getTime();
+  apps.passSeconds(60);
+  assert.deepEqual((await changeAnswer(apps, { takeOut: ["cucumber"] })).alreadySo, ["cucumber"]);
+  apps.passSeconds(60);
+  await apps.backoffice.request("/shopping/taps", {
+    method: "POST",
+    headers: { Origin: "http://localhost" },
+    body: new URLSearchParams({ tap: `tick cucumber ${tickedMs}` }),
+  });
+  assert.deepEqual(await keysOnHand(apps), []);
+});
+
+test("a change with anything but two lists of names is refused, and changes nothing", async () => {
+  const apps = freshApps();
+  const refused = [
+    "egg",
+    ["egg"],
+    { putOnHand: "egg" },
+    { putOnHand: ["egg", 7] },
+    { putOnHand: ["egg"], takeOut: null },
+    { putOnHand: ["egg"], quantity: 2 },
+  ];
+  for (const given of refused) {
+    const { result } = await (await apps.post(changeCall(given as object))).json();
+    assert.equal(result.isError, true, JSON.stringify(given));
+    assert.match(result.content[0].text, /^change_what_is_on_hand takes /);
+  }
+  assert.deepEqual(await keysOnHand(apps), []);
 });

@@ -100,6 +100,9 @@ export const inputKinds = [
   "recipe imported",
   "recipe corrected",
   "recipe deleted",
+  "assistant put on hand",
+  "assistant took out",
+  "assistant flagged out",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -458,6 +461,14 @@ export function openStore(path: string) {
     );
   }
 
+  function lastDay(ingredientKey: string): string | undefined {
+    return lastDayOnHand(
+      ingredient(ingredientKey),
+      selectPutOn.get(ingredientKey)?.put_on as PutOn,
+      defaultValue("fresh shelf life days"),
+    );
+  }
+
   function changePantry(ingredientKey: string, putOn: string | null, at: Date) {
     inTransaction(() => {
       replacePantryRow.run(ingredientKey, putOn);
@@ -529,13 +540,7 @@ export function openStore(path: string) {
       });
     },
     onHand,
-    lastDayOnHand(ingredientKey: string): string | undefined {
-      return lastDayOnHand(
-        ingredient(ingredientKey),
-        selectPutOn.get(ingredientKey)?.put_on as PutOn,
-        defaultValue("fresh shelf life days"),
-      );
-    },
+    lastDayOnHand: lastDay,
     putOnHand,
     takeOut,
     // Applies taps in the order made; one older than its ingredient's latest change or tap is ignored.
@@ -554,6 +559,35 @@ export function openStore(path: string) {
           else takeOut(ingredientKey, at);
           insertInput.run(kind, at.toISOString());
         }
+      });
+    },
+    // Applies what the assistant says, and answers with the keys of the ingredients it changed. Unlike
+    // a tap, it dates again the food that is on hand, and flags out a staple never put on hand.
+    applyAssistantChanges(putOnHandKeys: string[], takeOutKeys: string[], at: Date): string[] {
+      return inTransaction(() => {
+        const standingOf = (key: string) => {
+          const isOn = onHand(key, dayOf(at));
+          const putOn = selectPutOn.get(key)?.put_on as PutOn;
+          return {
+            isOn,
+            lastDay: isOn && lastDay(key),
+            isFlaggedOut: isFlaggedOut(ingredient(key), putOn),
+          };
+        };
+        const changedKeys: string[] = [];
+        const applyAndLog = (key: string, change: typeof putOnHand, kind: InputKind) => {
+          const standingBefore = standingOf(key);
+          change(key, at);
+          if (isDeepStrictEqual(standingOf(key), standingBefore)) return;
+          insertInput.run(kind, at.toISOString());
+          changedKeys.push(key);
+        };
+        for (const key of putOnHandKeys) applyAndLog(key, putOnHand, "assistant put on hand");
+        for (const key of takeOutKeys) {
+          const { staple } = ingredient(key)?.owner ?? {};
+          applyAndLog(key, takeOut, staple ? "assistant flagged out" : "assistant took out");
+        }
+        return changedKeys;
       });
     },
     flaggedOut(): string[] {
@@ -833,7 +867,8 @@ export function openStore(path: string) {
   };
 }
 
-const plainText = (text: string) => text.trim().split(/\s+/).join(" ").toLowerCase();
+// Text as it is compared: in lower case, with single spaces.
+export const plainText = (text: string) => text.trim().split(/\s+/).join(" ").toLowerCase();
 
 function vocabularyKey(entry: VocabularyEntry) {
   return "word" in entry ? plainText(entry.word) : `no amount: ${entry.noAmountIngredientKey}`;
