@@ -77,13 +77,16 @@ ${stepper(recipe.id, multiplier)}</li>`;
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`;
   };
   const options = cookOptions(store, now, withinMinutes);
+  const canCookAny = [...optionsById.values()].some(({ group }) => group === "can cook now");
+  const emptyFirstGroup = canCookAny
+    ? html`<p class="quiet">Nothing you can cook now fits ${withinMinutes} min.</p>`
+    : html`<p class="quiet">No recipe has everything it needs.</p>
+<p><a class="text-link" href="/kitchen">Say what you have in Kitchen</a></p>`;
   const pickerGroups = cookGroups.map((group) => {
     const lines = options.filter((cookOption) => cookOption.group === group).map(pickerLine);
-    return (
-      lines.length > 0 &&
-      html`<section><h2>${groupTitles[group]}</h2>
-<ul class="lines">${lines}</ul></section>`
-    );
+    if (lines.length === 0 && group !== "can cook now") return "";
+    return html`<section><h2>${groupTitles[group]}</h2>
+${lines.length > 0 ? html`<ul class="lines">${lines}</ul>` : emptyFirstGroup}</section>`;
   });
   const chips = [...chipMinutes, undefined].map(
     (minutes) =>

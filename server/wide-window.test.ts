@@ -136,7 +136,7 @@ test("a line that leaves its list hands the focus to the line in its place, not 
   const kitchen = await open("/kitchen");
   assert.deepEqual(await press(kitchen, "#not-on-hand li:nth-child(3) .tick"), {
     list: "not-on-hand",
-    line: "carrot",
+    line: "bay leaf",
     control: "li",
   });
   const week = await open("/week");
@@ -154,6 +154,20 @@ test("a list left with nothing to show hands the focus to its heading", async (t
   await kitchen.type("[data-filter]", "cabb");
   assert.equal(store.onHand("cabbage", new Date().toISOString().slice(0, 10)), false);
   assert.equal((await press(kitchen, "#not-on-hand li:not([hidden]) .tick")).control, "h2");
+});
+
+test("Week's way to Kitchen shows while no recipe can be cooked now, whatever the name filter hides", async (testContext) => {
+  const { open } = await backofficeWith(testContext, {});
+  const week = await open("/week", 390);
+  const linkShows = () =>
+    week.$eval('#picker a[href="/kitchen"]', (link) => link.checkVisibility());
+  assert.ok(await linkShows());
+  await week.type("[data-filter]", "no such recipe");
+  assert.ok(await linkShows());
+  const headingsShown = await week.$$eval("#picker h2", (headings) =>
+    headings.filter((heading) => heading.checkVisibility()).map((heading) => heading.textContent),
+  );
+  assert.deepEqual(headingsShown, ["Can cook now"]);
 });
 
 test("a set-up form keeps the focus on what was pressed as its lines change", async (testContext) => {
@@ -187,7 +201,7 @@ test("an answer that arrives after the focus moved on leaves it where it is", as
     }),
   );
   const { line, control } = await focused(kitchen);
-  assert.equal(line, "butter");
+  assert.equal(line, "salt");
   assert.match(control, /^button/);
   const recipe = await open(`/recipes/${soup}`);
   await recipe.focus('[aria-label="Plan"]');

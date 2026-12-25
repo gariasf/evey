@@ -1929,18 +1929,69 @@ test("a tap posted from another site is refused", async () => {
   assert.equal(store.onHand("cabbage", "2026-12-06"), false);
 });
 
-test("in a new store Kitchen lists every fixture ingredient that has a shop as not on hand, by name, with its shop and shelf name", async () => {
+test("in a new store Kitchen lists every fixture ingredient that has a shop as not on hand, with its shop and shelf name", async () => {
   const page = await freshBackoffice().page("/kitchen");
   const { onHand, notOnHand } = kitchenGroups(page);
   assert.deepEqual(onHand, []);
   assert.equal(notOnHand.length, 33);
   assert.deepEqual(notOnHand.slice(0, 4), [
+    "neutral oil supermarket · Sunflower oil",
+    "salt supermarket · Fine sea salt",
+    "soy sauce asian-grocer",
     "bay leaf supermarket · Dried bay leaves",
-    "butter supermarket · Butter, salted",
-    "cabbage market · Pointed cabbage",
-    "carrot market · Carrots, loose",
   ]);
   assert.ok(!notOnHand.some((line) => /^(water|cooked rice) /.test(line)), "no shop");
+});
+
+function importWithLineTwice(
+  { store: freshStore }: { store: Store },
+  recipeId: string,
+  ingredientKey: string,
+) {
+  const recipe = freshStore.recipe(recipeId) ?? assert.fail(recipeId);
+  const { ingredients, steps } = recipe.source;
+  const line =
+    ingredients.find((candidate) => candidate.ingredientKey === ingredientKey) ??
+    assert.fail(ingredientKey);
+  const secondLine = { ...line, id: `second-${line.id}` };
+  const problems = freshStore.importRecipe({
+    ...recipe,
+    source: {
+      ...recipe.source,
+      ingredients: [...ingredients, secondLine],
+      steps: steps.map((step) =>
+        step.inputs.includes(line.id) ? { ...step, inputs: [...step.inputs, secondLine.id] } : step,
+      ),
+    },
+  });
+  assert.deepEqual(problems, []);
+}
+
+test("Kitchen lists the staples not on hand first, by how many recipes use them and then by name, then the fresh ingredients by name", async () => {
+  const backofficeApp = freshBackoffice();
+  importWithLineTwice(backofficeApp, porkId, "soy-sauce");
+  const [, notOnHandList] = (await backofficeApp.page("/kitchen")).split('id="not-on-hand"');
+  const names = [...notOnHandList.split("</ul>")[0].matchAll(/<span class="name">(.*?)</g)].map(
+    ([, name]) => name,
+  );
+  const inSeveralRecipes = ["neutral oil", "salt", "soy sauce"];
+  const inOneRecipe =
+    "bay leaf|butter|chicken stock granules|curry roux|dark chocolate, 70% cocoa|frozen peas|fukujinzuke, pickled vegetable relish|garam masala|garlic|honey|ketchup|kombu|mayonnaise|mirin|miso|okonomi sauce|onion|plain flour|short-grain rice|Worcestershire sauce";
+  const fresh =
+    "cabbage|carrot|chestnut mushrooms|chicken thigh|cucumber|egg|firm tofu|ginger|pork shoulder|potato";
+  assert.deepEqual(names, [...inSeveralRecipes, ...inOneRecipe.split("|"), ...fresh.split("|")]);
+});
+
+test("Kitchen lists what is on hand by name, staple or fresh", async () => {
+  const backofficeApp = freshBackoffice();
+  for (const key of ["neutral-oil", "potato", "bay-leaf", "cabbage"]) {
+    await backofficeApp.tapOnKitchen(key);
+  }
+  const { onHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(
+    onHand.map((line) => line.match(/^✓ (bay leaf|cabbage|neutral oil|potato) /)?.[1]),
+    ["bay leaf", "cabbage", "neutral oil", "potato"],
+  );
 });
 
 function kitchenGroups(page: string) {
@@ -2162,6 +2213,7 @@ test("a recipe that needs something not owned is in neither of the first two gro
   await backofficeApp.tapOnEquipment("grater");
   await backofficeApp.tapOnEquipment("rice cooker");
   assert.deepEqual(pickerGroups(await backofficeApp.page("/week")), {
+    "Can cook now": [],
     "One item away": ["Quick cucumber pickle | needs cucumber"],
     "The rest": [
       "Tofu miso soup | 2 to buy",
@@ -2175,21 +2227,7 @@ test("a recipe that needs something not owned is in neither of the first two gro
 
 test("an ingredient on two lines counts once, and one with no shop is never missing", async () => {
   const backofficeApp = await weekWithOnHand("salt", ...misoSoup);
-  const pickle = backofficeApp.store.recipe(cucumberId) ?? assert.fail(cucumberId);
-  const [cucumberLine, ...otherLines] = pickle.source.ingredients;
-  const [firstStep, ...laterSteps] = pickle.source.steps;
-  const secondLine = { ...cucumberLine, id: "second-cucumber" };
-  assert.deepEqual(
-    backofficeApp.store.importRecipe({
-      ...pickle,
-      source: {
-        ...pickle.source,
-        ingredients: [cucumberLine, secondLine, ...otherLines],
-        steps: [{ ...firstStep, inputs: [...firstStep.inputs, secondLine.id] }, ...laterSteps],
-      },
-    }),
-    [],
-  );
+  importWithLineTwice(backofficeApp, cucumberId, "cucumber");
   const groups = pickerGroups(await backofficeApp.page("/week"));
   assert.deepEqual(groups["One item away"], ["Quick cucumber pickle | needs cucumber"]);
   assert.deepEqual(groups["Can cook now"], ["Tofu miso soup"], "its water has no shop");
@@ -2217,7 +2255,7 @@ test("food a planned recipe uses still counts for the others", async () => {
   assert.deepEqual(pickerGroups(pageWithPlan)["Can cook now"], bothRecipes);
 });
 
-test("each chip filters all three groups, a group with no recipe that fits is left out, and + plans from each group", async () => {
+test("each chip filters all three groups, a group after the first with no recipe that fits is left out, and + plans from each group", async () => {
   const backofficeApp = await weekWithOnHand(
     ...cucumberPickle,
     ...plainRice,
@@ -2268,6 +2306,34 @@ test("each chip filters all three groups, a group with no recipe that fits is le
 
   for (const key of ["egg", "mirin"]) await backofficeApp.tapOnKitchen(key);
   assert.deepEqual(Object.keys(await groupsWithin("20")), ["Can cook now", "The rest"]);
+});
+
+test("while no recipe can be cooked now Week's first group links to Kitchen; once one can the link is gone, and under a chip that hides it the group says nothing fits the time", async () => {
+  const backofficeApp = freshBackoffice();
+  const firstGroup = async (path: string) => {
+    const [, picker] = (await backofficeApp.page(path)).split('id="picker"');
+    const [group] = picker.split("</section>");
+    return { group, linksToKitchen: group.includes('href="/kitchen"') };
+  };
+  for (const path of ["/week", "/week?within=20"]) {
+    const { group, linksToKitchen } = await firstGroup(path);
+    assert.match(group, /<h2>Can cook now<\/h2>\s*<p[^>]*>No recipe has everything it needs/, path);
+    assert.ok(linksToKitchen, path);
+  }
+
+  for (const key of plainRice) await backofficeApp.tapOnKitchen(key);
+  const withRice = await firstGroup("/week");
+  assert.match(withRice.group, /Plain rice/);
+  assert.doesNotMatch(withRice.group, /No recipe has/);
+  assert.equal(withRice.linksToKitchen, false);
+
+  const underChip = await firstGroup("/week?within=20");
+  assert.match(
+    underChip.group,
+    /<h2>Can cook now<\/h2>\s*<p[^>]*>Nothing you can cook now fits 20 min\./,
+  );
+  assert.doesNotMatch(underChip.group, /No recipe has/);
+  assert.equal(underChip.linksToKitchen, false);
 });
 
 async function planNeeds(app: { page: (path: string) => Promise<string> }, within = "any") {
