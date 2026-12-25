@@ -1,5 +1,6 @@
-// The assistant's app: MCP (revision 2025-11-25) in plain JSON on POST /mcp, behind the key and the
-// limits. It keeps no session.
+// The assistant's app: MCP in plain JSON on POST /mcp, behind the key and the limits. It keeps no
+// session.
+import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { usedIngredients } from "./backoffice/kitchen.ts";
@@ -38,12 +39,12 @@ const tools = [
   },
 ];
 
-type McpEnv = { Variables: { tool: string; refused: boolean } };
+type McpEnv = { Variables: { tool?: string; refused?: boolean } };
 
 type Message = {
   id?: string | number;
   method?: string;
-  params?: { protocolVersion?: unknown; name?: unknown };
+  params?: { protocolVersion?: unknown; name?: unknown; arguments?: unknown };
 };
 
 // The body's one JSON-RPC message, or undefined for a body that is anything else.
@@ -61,7 +62,7 @@ function messageFrom(body: string): Message | undefined {
   return isMessage ? message : undefined;
 }
 
-// Says whether one more request fits in the clock's current minute.
+// Counts a request, and says whether it fits in the clock's current minute.
 function minuteAllowance(requestsPerMinute: number, clock: Clock) {
   let countedMinute = 0;
   let requests = 0;
@@ -104,6 +105,11 @@ function answerRequest(
       const tool = tools.find(({ name }) => name === params?.name);
       context.set("tool", tool?.name ?? "unknown");
       if (tool === undefined) return refuse(jsonRpcErrors.invalidParams, "Unknown tool");
+      if (!isDeepStrictEqual(params?.arguments ?? {}, {})) {
+        context.set("refused", true);
+        const text = `${tool.name} takes no arguments`;
+        return answer({ content: [{ type: "text", text }], isError: true });
+      }
       const text = JSON.stringify(tool.answer(store, now));
       return answer({ content: [{ type: "text", text }] });
     }
@@ -115,42 +121,46 @@ function answerRequest(
 export function createMcp(store: Store, clock: Clock) {
   const allowedWithKey = minuteAllowance(limits.requestsPerMinuteWithKey, clock);
   const allowedWithoutKey = minuteAllowance(limits.requestsPerMinuteWithoutKey, clock);
-  return new Hono<McpEnv>()
-    .use("/mcp", async (context, next) => {
-      await next();
-      const { status } = context.res;
-      const outcome = status >= 400 || context.get("refused") ? "refused" : "answered";
-      const tool = context.get("tool") ?? "none";
-      console.log(`mcp ${clock().toISOString()} tool=${tool} ${outcome} status=${status}`);
-    })
-    .use("/mcp", async (context, next) => {
-      const [, key] = context.req.header("Authorization")?.match(/^Bearer +(\S+)$/i) ?? [];
-      const hasKey = key !== undefined && store.acceptsAssistantKey(key);
-      const allowed = hasKey ? allowedWithKey() : allowedWithoutKey();
-      if (!allowed) return context.body(null, 429);
-      // The assistant is not a browser, so no origin is valid.
-      if (context.req.header("Origin") !== undefined) return context.body(null, 403);
-      if (!hasKey) return context.body(null, 401, { "WWW-Authenticate": "Bearer" });
-      const version = context.req.header("MCP-Protocol-Version");
-      if (version !== undefined && !protocolVersions.includes(version)) {
-        // With no body, a client of a later MCP revision falls back to initialize.
-        return context.body(null, 400);
-      }
-      await next();
-    })
-    .post(
-      "/mcp",
-      bodyLimit({
-        maxSize: limits.requestBytes,
-        onError: (context) => context.body(null, 413),
-      }),
-      async (context) => {
-        const message = messageFrom(await context.req.text());
-        if (message === undefined) return context.body(null, 400);
-        const isRequest = message.id !== undefined && message.method !== undefined;
-        if (!isRequest) return context.body(null, 202);
-        return answerRequest(context, message, store, clock());
-      },
-    )
-    .all("/mcp", (context) => context.body(null, 405, { Allow: "POST" }));
+  return (
+    new Hono<McpEnv>()
+      // Hono's own handler would print the error, which may hold what the caller sent.
+      .onError((_error, context) => context.body(null, 500))
+      .use("/mcp", async (context, next) => {
+        await next();
+        const { status } = context.res;
+        const outcome = status >= 400 || context.get("refused") ? "refused" : "answered";
+        const tool = context.get("tool") ?? "none";
+        console.log(`mcp ${clock().toISOString()} tool=${tool} ${outcome} status=${status}`);
+      })
+      .use("/mcp", async (context, next) => {
+        const [, key] = context.req.header("Authorization")?.match(/^Bearer +(\S+)$/i) ?? [];
+        const hasKey = key !== undefined && store.acceptsAssistantKey(key);
+        const allowed = hasKey ? allowedWithKey() : allowedWithoutKey();
+        if (!allowed) return context.body(null, 429);
+        // MCP refuses an Origin that is not valid, and none is.
+        if (context.req.header("Origin") !== undefined) return context.body(null, 403);
+        if (!hasKey) return context.body(null, 401, { "WWW-Authenticate": "Bearer" });
+        const version = context.req.header("MCP-Protocol-Version");
+        if (version !== undefined && !protocolVersions.includes(version)) {
+          // With no body, a client that also speaks an earlier MCP revision falls back to initialize.
+          return context.body(null, 400);
+        }
+        await next();
+      })
+      .post(
+        "/mcp",
+        bodyLimit({
+          maxSize: limits.requestBytes,
+          onError: (context) => context.body(null, 413),
+        }),
+        async (context) => {
+          const message = messageFrom(await context.req.text());
+          if (message === undefined) return context.body(null, 400);
+          const isRequest = message.id !== undefined && message.method !== undefined;
+          if (!isRequest) return context.body(null, 202);
+          return answerRequest(context, message, store, clock());
+        },
+      )
+      .all("/mcp", (context) => context.body(null, 405, { Allow: "POST" }))
+  );
 }

@@ -92,22 +92,22 @@ function tapOnKitchen({ backoffice }: ReturnType<typeof freshApps>, tap: string)
 
 test("what is on hand names every ingredient Kitchen lists, follows a tap there, and says nothing else", async () => {
   const apps = freshApps();
-  const before = await onHandAnswer(apps);
-  assert.deepEqual(Object.keys(before), ["onHand", "notOnHand"]);
-  assert.deepEqual(before.onHand, ["cooked rice", "water"]);
-  assert.ok(before.notOnHand.includes("egg"));
+  const answerBefore = await onHandAnswer(apps);
+  assert.deepEqual(Object.keys(answerBefore), ["onHand", "notOnHand"]);
+  assert.deepEqual(answerBefore.onHand, ["cooked rice", "water"]);
+  assert.ok(answerBefore.notOnHand.includes("egg"));
   const kitchen = await (await apps.backoffice.request("/kitchen")).text();
   const kitchenNames = [
     ...kitchen.matchAll(/data-line="[^"]*">.*?<span class="name">(.*?)<\/span>/g),
   ]
     .map(([, name]) => name)
     .sort();
-  assert.deepEqual([...before.onHand, ...before.notOnHand].sort(), kitchenNames);
+  assert.deepEqual([...answerBefore.onHand, ...answerBefore.notOnHand].sort(), kitchenNames);
 
   await tapOnKitchen(apps, "put-on egg");
-  const after = await onHandAnswer(apps);
-  assert.deepEqual(after.onHand, ["cooked rice", "egg", "water"]);
-  assert.ok(!after.notOnHand.includes("egg"));
+  const answerAfter = await onHandAnswer(apps);
+  assert.deepEqual(answerAfter.onHand, ["cooked rice", "egg", "water"]);
+  assert.ok(!answerAfter.notOnHand.includes("egg"));
 });
 
 test("fresh food a lapsed session used is not on hand, though nobody opened the backoffice since", async () => {
@@ -183,18 +183,32 @@ test("initialize for a version evey doesn't have is answered with one it has, an
   assert.deepEqual((await (await post(request("ping"))).json()).result, {});
 });
 
+test("a tool called with arguments it doesn't take says so, and gives no answer", async () => {
+  const { post } = freshApps();
+  for (const given of [{ shop: "market" }, "market", ["market"]]) {
+    const call = request("tools/call", { name: "what_is_on_hand", arguments: given });
+    const { result } = await (await post(call)).json();
+    assert.equal(result.isError, true, JSON.stringify(given));
+    assert.equal(result.content[0].text, "what_is_on_hand takes no arguments");
+  }
+  const { result } = await (await post(request("tools/call", { name: "what_is_on_hand" }))).json();
+  assert.equal(result.isError, undefined);
+});
+
 test("each count of requests has its own allowance, and a minute later both answer again", async () => {
   const { mcp, post, passSeconds } = freshApps();
   const withoutKey = async () => (await mcp.request("/mcp", { method: "POST" })).status;
+  const withWrongKey = async () =>
+    (await post(onHandCall, { Authorization: "Bearer wrong" })).status;
   const withKey = async () => (await post(onHandCall)).status;
   const statuses = async (send: () => Promise<number>, count: number) => {
     const answered = [];
     for (let sent = 0; sent < count; sent++) answered.push(await send());
     return answered;
   };
-  assert.deepEqual(await statuses(withoutKey, 31), [...Array(30).fill(401), 429]);
+  assert.deepEqual(await statuses(withoutKey, 15), Array(15).fill(401));
+  assert.deepEqual(await statuses(withWrongKey, 16), [...Array(15).fill(401), 429]);
   assert.deepEqual(await statuses(withKey, 61), [...Array(60).fill(200), 429]);
-  assert.equal((await post(onHandCall, { Authorization: "Bearer wrong" })).status, 429);
   passSeconds(60);
   assert.equal(await withoutKey(), 401);
   assert.equal(await withKey(), 200);
@@ -250,6 +264,14 @@ test("the log has one line per call, with the time, the tool and whether it was 
   await post(`{"egg": ${key}`);
   await mcp.request("/mcp", { method: "POST", body: JSON.stringify(onHandCall) });
   await mcp.request("/mcp", { headers: { Authorization: `Bearer ${key}` } });
+  const cutOff = new ReadableStream({ pull: (upload) => upload.error(new Error("egg")) });
+  const cutOffUpload = {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}` },
+    body: cutOff,
+    duplex: "half",
+  };
+  assert.equal((await mcp.request("/mcp", cutOffUpload)).status, 500);
   const time = "2026-12-06T18:30:00.000Z";
   assert.deepEqual(lines, [
     `mcp ${time} tool=what_is_on_hand answered status=200`,
@@ -259,5 +281,6 @@ test("the log has one line per call, with the time, the tool and whether it was 
     `mcp ${time} tool=none refused status=400`,
     `mcp ${time} tool=none refused status=401`,
     `mcp ${time} tool=none refused status=405`,
+    `mcp ${time} tool=none refused status=500`,
   ]);
 });
