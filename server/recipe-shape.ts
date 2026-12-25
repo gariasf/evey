@@ -60,7 +60,7 @@ const step = {
 
 const reference = {
   author: text,
-  link: webLink,
+  link: optional(webLink),
   series: optional(text),
   day: optional(count),
 } satisfies Record<keyof RecipeDocument["source"]["reference"], Shape>;

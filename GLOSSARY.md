@@ -44,7 +44,7 @@ _Avoid_: input (alone; a step's inputs are ingredients and earlier results), eve
 A dish's ingredients, quantities, steps and notes as its source published them, plus this project's labelled additions.
 
 **Source**:
-The published original a recipe is transcribed from, credited and linked from the recipe.
+The original a recipe is transcribed from, credited on the recipe and linked when it has a link.
 
 **Corpus**:
 Every recipe evey knows. It lives in the private store, never in the public repo.

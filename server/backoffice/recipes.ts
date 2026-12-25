@@ -145,6 +145,7 @@ function recipeText(
   const { source, additions } = recipe;
   const { name, reference, notes = [] } = source;
   const series = placeInSeries(reference);
+  const credited = series || reference.author;
   const today = dayOf(now);
   const needs = needsLabel(notOwned(store, recipe));
   const newKeys = new Set(newIngredients.map(({ key }) => key));
@@ -155,7 +156,7 @@ function recipeText(
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.showsShelfName ? html`<i>${shown.name}</i>` : shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
-<p class="quiet under-title">${hasOwnName(name) && html`${name.romaji}<br>`}<i>${recipeDetail(recipe)}</i><br>From <a class="text-link" href="${reference.link}" target="_blank">${series || reference.author}</a>${series && ` by ${reference.author}`}</p>
+<p class="quiet under-title">${hasOwnName(name) && html`${name.romaji}<br>`}<i>${recipeDetail(recipe)}</i><br>From ${reference.link ? html`<a class="text-link" href="${reference.link}" target="_blank">${credited}</a>` : credited}${series && ` by ${reference.author}`}</p>
 ${additions.adaptation && html`<p>Adapted: ${additions.adaptation}</p>`}
 ${needs && html`<p>${needs}</p>`}
 ${plan?.control}

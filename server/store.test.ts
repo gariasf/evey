@@ -186,11 +186,6 @@ const invalidDocuments: [string, Rule, (document: RecipeDocument) => void][] = [
     ({ source }) => Reflect.deleteProperty(source.reference, "author"),
   ],
   [
-    "no link to its source",
-    "document shape",
-    ({ source }) => Reflect.deleteProperty(source.reference, "link"),
-  ],
-  [
     "an empty author",
     "document shape",
     ({ source }) => Object.assign(source.reference, { author: " " }),
