@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { createApp } from "./app.ts";
+import { createRenderer } from "./renderer.ts";
+import { openLiveOrFixtureStore, type Store } from "./store.ts";
+
+const temporaryDirectory = mkdtempSync(join(tmpdir(), "evey-mcp-"));
+const renderer = createRenderer();
+const stores: Store[] = [];
+after(async () => {
+  await renderer.close();
+  for (const store of stores) store.close();
+  rmSync(temporaryDirectory, { recursive: true });
+});
+
+function freshApps() {
+  let now = new Date("2026-12-06T18:30:00Z");
+  const storePath = join(temporaryDirectory, `fresh-${stores.length}.sqlite`);
+  const store = openLiveOrFixtureStore(undefined, storePath);
+  stores.push(store);
+  const apps = createApp(renderer, store, () => now);
+  const key = store.makeAssistantKey();
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    apps.mcp.request("/mcp", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, ...headers },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const passSeconds = (seconds: number) => {
+    now = new Date(now.getTime() + seconds * 1000);
+  };
+  return { ...apps, store, key, post, passSeconds };
+}
+
+const request = (method: string, params?: object) => ({ jsonrpc: "2.0", id: 7, method, params });
+const onHandCall = request("tools/call", { name: "what_is_on_hand", arguments: {} });
+
+test("initialize, notifications/initialized, tools/list and tools/call each answer on their own, with no session", async () => {
+  const { post } = freshApps();
+
+  const call = await post(onHandCall);
+  assert.equal(call.status, 200);
+  const { result: called } = await call.json();
+  assert.equal(called.content[0].type, "text");
+
+  const list = await post(request("tools/list"));
+  assert.equal(list.status, 200);
+  const { result: listed } = await list.json();
+  assert.deepEqual(
+    listed.tools.map((tool: { name: string }) => tool.name),
+    ["what_is_on_hand"],
+  );
+  assert.equal(listed.tools[0].inputSchema.type, "object");
+  assert.equal(listed.tools[0].annotations.readOnlyHint, true);
+
+  const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
+  assert.equal(initialized.status, 202);
+  assert.equal(await initialized.text(), "");
+
+  const initialize = await post(
+    request("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "assistant", version: "1" },
+    }),
+  );
+  assert.equal(initialize.status, 200);
+  assert.match(initialize.headers.get("content-type") ?? "", /^application\/json/);
+  assert.equal(initialize.headers.get("mcp-session-id"), null);
+  const { jsonrpc, id, result } = await initialize.json();
+  assert.deepEqual([jsonrpc, id], ["2.0", 7]);
+  assert.equal(result.protocolVersion, "2025-11-25");
+  assert.deepEqual(result.capabilities, { tools: {} });
+  assert.equal(result.serverInfo.name, "evey");
+});
+
+async function onHandAnswer(apps: ReturnType<typeof freshApps>) {
+  const { result } = await (await apps.post(onHandCall)).json();
+  return JSON.parse(result.content[0].text);
+}
+
+function tapOnKitchen({ backoffice }: ReturnType<typeof freshApps>, tap: string) {
+  return backoffice.request("/kitchen/taps", {
+    method: "POST",
+    headers: { Origin: "http://localhost" },
+    body: new URLSearchParams({ tap }),
+  });
+}
+
+test("what is on hand names every ingredient Kitchen lists, follows a tap there, and says nothing else", async () => {
+  const apps = freshApps();
+  const before = await onHandAnswer(apps);
+  assert.deepEqual(Object.keys(before), ["onHand", "notOnHand"]);
+  assert.deepEqual(before.onHand, ["cooked rice", "water"]);
+  assert.ok(before.notOnHand.includes("egg"));
+  const kitchen = await (await apps.backoffice.request("/kitchen")).text();
+  const kitchenNames = [
+    ...kitchen.matchAll(/data-line="[^"]*">.*?<span class="name">(.*?)<\/span>/g),
+  ]
+    .map(([, name]) => name)
+    .sort();
+  assert.deepEqual([...before.onHand, ...before.notOnHand].sort(), kitchenNames);
+
+  await tapOnKitchen(apps, "put-on egg");
+  const after = await onHandAnswer(apps);
+  assert.deepEqual(after.onHand, ["cooked rice", "egg", "water"]);
+  assert.ok(!after.notOnHand.includes("egg"));
+});
+
+test("fresh food a lapsed session used is not on hand, though nobody opened the backoffice since", async () => {
+  const apps = freshApps();
+  await tapOnKitchen(apps, "put-on cucumber");
+  apps.store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"));
+  apps.store.saveSession({
+    recipeId: "fixture-cucumber-pickle",
+    stepsDone: [],
+    roundsDone: 0,
+    idleFrom: new Date("2026-12-06T18:30:00Z"),
+  });
+  assert.ok((await onHandAnswer(apps)).onHand.includes("cucumber"));
+  apps.passSeconds(13 * 60 * 60);
+  assert.ok((await onHandAnswer(apps)).notOnHand.includes("cucumber"));
+});
+
+test("no key, a wrong key and a replaced key each get 401, as does any key while none has been made", async () => {
+  const { mcp, store, key, post } = freshApps();
+  assert.equal((await post(onHandCall)).status, 200);
+  const statusWith = async (headers: Record<string, string>, app = mcp) =>
+    (await app.request("/mcp", { method: "POST", headers, body: JSON.stringify(onHandCall) }))
+      .status;
+  assert.equal(await statusWith({}), 401);
+  assert.equal(await statusWith({ Authorization: "Basic abc" }), 401);
+  assert.equal(await statusWith({ Authorization: `Bearer ${key}x` }), 401);
+  assert.equal(await statusWith({ Authorization: `Bearer ${store.mintToken()}` }), 401);
+  const newKey = store.makeAssistantKey();
+  assert.equal(await statusWith({ Authorization: `Bearer ${key}` }), 401);
+  assert.equal(await statusWith({ Authorization: `Bearer ${newKey}` }), 200);
+
+  const keylessStore = openLiveOrFixtureStore(
+    undefined,
+    join(temporaryDirectory, "keyless.sqlite"),
+  );
+  stores.push(keylessStore);
+  const keyless = createApp(renderer, keylessStore, () => new Date()).mcp;
+  assert.equal(await statusWith({ Authorization: `Bearer ${newKey}` }, keyless), 401);
+});
+
+test("what the MCP transport refuses gets its status", async () => {
+  const { mcp, key, post } = freshApps();
+  const authorized = { Authorization: `Bearer ${key}` };
+  for (const method of ["GET", "DELETE"]) {
+    const response = await mcp.request("/mcp", { method, headers: authorized });
+    assert.equal(response.status, 405, method);
+    assert.equal(response.headers.get("allow"), "POST", method);
+  }
+  for (const origin of ["https://example.com", "http://localhost", "null"]) {
+    assert.equal((await post(onHandCall, { Origin: origin })).status, 403, origin);
+  }
+  const statusAtVersion = async (version: string) =>
+    (await post(onHandCall, { "MCP-Protocol-Version": version })).status;
+  assert.equal(await statusAtVersion("2025-11-25"), 200);
+  assert.equal(await statusAtVersion("2025-06-18"), 200);
+  assert.equal(await statusAtVersion("2026-07-28"), 400);
+  for (const body of ["", "eggs", "null", "7", [onHandCall], {}, { ...onHandCall, id: null }]) {
+    assert.equal((await post(body)).status, 400, JSON.stringify(body));
+  }
+});
+
+test("initialize for a version evey doesn't have is answered with one it has, and unknown methods and tools with an error", async () => {
+  const { post } = freshApps();
+  const versionFor = async (protocolVersion: string) =>
+    (await (await post(request("initialize", { protocolVersion }))).json()).result.protocolVersion;
+  assert.equal(await versionFor("2025-06-18"), "2025-06-18");
+  assert.equal(await versionFor("2024-11-05"), "2025-11-25");
+
+  const errorFor = async (body: object) => (await (await post(body)).json()).error.code;
+  assert.equal(await errorFor(request("resources/list")), -32601);
+  assert.equal(await errorFor(request("tools/call", { name: "remove_a_recipe" })), -32602);
+  assert.equal(await errorFor(request("tools/call")), -32602);
+  assert.deepEqual((await (await post(request("ping"))).json()).result, {});
+});
+
+test("each count of requests has its own allowance, and a minute later both answer again", async () => {
+  const { mcp, post, passSeconds } = freshApps();
+  const withoutKey = async () => (await mcp.request("/mcp", { method: "POST" })).status;
+  const withKey = async () => (await post(onHandCall)).status;
+  const statuses = async (send: () => Promise<number>, count: number) => {
+    const answered = [];
+    for (let sent = 0; sent < count; sent++) answered.push(await send());
+    return answered;
+  };
+  assert.deepEqual(await statuses(withoutKey, 31), [...Array(30).fill(401), 429]);
+  assert.deepEqual(await statuses(withKey, 61), [...Array(60).fill(200), 429]);
+  assert.equal((await post(onHandCall, { Authorization: "Bearer wrong" })).status, 429);
+  passSeconds(60);
+  assert.equal(await withoutKey(), 401);
+  assert.equal(await withKey(), 200);
+});
+
+test("a request over 16 KiB gets 413, and one of 16 KiB is answered", async () => {
+  const { post } = freshApps();
+  const call = JSON.stringify(onHandCall);
+  const largest = call.padEnd(16 * 1024);
+  assert.equal((await post(largest)).status, 200);
+  assert.equal((await post(`${largest} `)).status, 413);
+  assert.equal((await post(call, { "Content-Length": "16385" })).status, 413);
+});
+
+test("the backoffice's and the terminal's paths get 404 on /mcp's app, and /mcp gets 404 on theirs", async () => {
+  const { mcp, terminal, backoffice, key, store } = freshApps();
+  const pathsOf = (app: { routes: { method: string; path: string }[] }) =>
+    app.routes
+      .filter(({ path }) => !path.endsWith("*"))
+      .map(({ method, path }) => ({ method, path: path.replace(/:\w+/g, "egg") }));
+  const paths = [...pathsOf(terminal), ...pathsOf(backoffice)];
+  for (const known of ["/terminal", "/week", "/shopping", "/kitchen", "/recipes"]) {
+    assert.ok(
+      paths.some(({ path }) => path === known),
+      known,
+    );
+  }
+  for (const authorization of [`Bearer ${key}`, `Bearer ${store.mintToken()}`]) {
+    const headers = { Authorization: authorization, Origin: "http://localhost" };
+    for (const { method, path } of paths) {
+      assert.equal((await mcp.request(path, { method, headers })).status, 404, `${method} ${path}`);
+    }
+    for (const app of [terminal, backoffice]) {
+      for (const method of ["GET", "POST"]) {
+        assert.equal((await app.request("/mcp", { method, headers })).status, 404);
+      }
+    }
+  }
+});
+
+test("the log has one line per call, with the time, the tool and whether it was refused, and nothing the caller sent", async (context) => {
+  const { mcp, post, key } = freshApps();
+  const lines: string[] = [];
+  for (const stream of ["log", "error", "warn"] as const) {
+    context.mock.method(console, stream, (...logged: unknown[]) => {
+      lines.push(logged.join(" "));
+    });
+  }
+  await post(onHandCall);
+  await post(request("tools/list"));
+  await post(request("tools/call", { name: "egg\nforged line" }));
+  await post(request("egg"));
+  await post(`{"egg": ${key}`);
+  await mcp.request("/mcp", { method: "POST", body: JSON.stringify(onHandCall) });
+  await mcp.request("/mcp", { headers: { Authorization: `Bearer ${key}` } });
+  const time = "2026-12-06T18:30:00.000Z";
+  assert.deepEqual(lines, [
+    `mcp ${time} tool=what_is_on_hand answered status=200`,
+    `mcp ${time} tool=none answered status=200`,
+    `mcp ${time} tool=unknown refused status=200`,
+    `mcp ${time} tool=none refused status=200`,
+    `mcp ${time} tool=none refused status=400`,
+    `mcp ${time} tool=none refused status=401`,
+    `mcp ${time} tool=none refused status=405`,
+  ]);
+});

@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createBackoffice } from "./backoffice.ts";
 import { type Clock, plausibleTime } from "./clock.ts";
+import { createMcp } from "./mcp.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
@@ -200,5 +201,9 @@ export function createApp(
         [terminalHeaders.glyphs]: glyphs,
       });
     });
-  return { terminal, backoffice: createBackoffice(store, clock, lastBackup, renderer) };
+  return {
+    terminal,
+    backoffice: createBackoffice(store, clock, lastBackup, renderer),
+    mcp: createMcp(store, clock),
+  };
 }
