@@ -1,6 +1,6 @@
 # Moving the server to the Umbrel
 
-`host/wizard.sh` moves the evey server and its live store from the Mac to the owner's Umbrel, where evey runs as the app `guillem-evey` from the owner's community app store, [`gariasf/umbrel-community-app-store`](https://github.com/gariasf/umbrel-community-app-store). Run it once from the evey checkout on the Mac, and again whenever a stage fails, since finished stages pass on their own. How this way in was chosen is in [`research/umbrelos-host.md`](research/umbrelos-host.md).
+`host/wizard.sh` moves the evey server and its live store from the Mac to the owner's Umbrel, where evey runs as the app `guillem-evey` from the owner's community app store, [`gariasf/umbrel-community-app-store`](https://github.com/gariasf/umbrel-community-app-store). Run it once from the evey checkout on the Mac, and again whenever a stage fails, since finished stages pass on their own. How this way in was chosen is in [`research/umbrelos-host.md`](research/umbrelos-host.md). How the owner's assistant reaches evey there from the internet is in [The assistant's way in](#the-assistants-way-in).
 
 ## Run it
 

@@ -8,7 +8,7 @@ import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
 import type { Store } from "./store.ts";
 
-export const limits = {
+export const requestLimits = {
   requestsPerMinuteWithKey: 60,
   requestsPerMinuteWithoutKey: 30,
   requestBytes: 16 * 1024,
@@ -119,8 +119,8 @@ function answerRequest(
 }
 
 export function createMcp(store: Store, clock: Clock) {
-  const allowedWithKey = minuteAllowance(limits.requestsPerMinuteWithKey, clock);
-  const allowedWithoutKey = minuteAllowance(limits.requestsPerMinuteWithoutKey, clock);
+  const allowedWithKey = minuteAllowance(requestLimits.requestsPerMinuteWithKey, clock);
+  const allowedWithoutKey = minuteAllowance(requestLimits.requestsPerMinuteWithoutKey, clock);
   return (
     new Hono<McpEnv>()
       // Hono's own handler would print the error, which may hold what the caller sent.
@@ -150,7 +150,7 @@ export function createMcp(store: Store, clock: Clock) {
       .post(
         "/mcp",
         bodyLimit({
-          maxSize: limits.requestBytes,
+          maxSize: requestLimits.requestBytes,
           onError: (context) => context.body(null, 413),
         }),
         async (context) => {

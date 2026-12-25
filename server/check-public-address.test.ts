@@ -81,11 +81,22 @@ test("the assistant's app passes every check, one line each", async () => {
   assert.equal(exitCode, 0);
 
   const { terminal, backoffice } = freshApps();
-  const sectionOf = (path: string) => path.split("/")[1];
-  const checkedSections = new Set(requests.map(({ url }) => sectionOf(new URL(url).pathname)));
+  const checkedPaths = new Set(requests.map(({ url }) => new URL(url).pathname));
+  assert.ok(checkedPaths.has("/terminal"));
   for (const { method, path } of [...terminal.routes, ...backoffice.routes]) {
-    if (method === "GET") assert.ok(checkedSections.has(sectionOf(path)), path);
+    if (method === "GET") assert.ok(checkedPaths.has(path.replace(/:\w+/g, "any")), path);
   }
+});
+
+test("a proxy that refuses the assistant's client everywhere but on /mcp fails nothing", async () => {
+  const { mcp } = freshApps();
+  const { exitCode, lines } = await checkServer((request) => {
+    const isAssistantClient = request.headers.get("User-Agent")?.startsWith("Python-urllib");
+    const onMcp = new URL(request.url).pathname === "/mcp";
+    if (onMcp) assert.ok(isAssistantClient);
+    return isAssistantClient && !onMcp ? new Response(null, { status: 403 }) : mcp.fetch(request);
+  });
+  assert.equal(exitCode, 0, lines.join("\n"));
 });
 
 test("an address that serves the backoffice or the terminal fails every check, and nothing is changed there", async () => {
@@ -122,16 +133,28 @@ test("a tool evey doesn't serve today fails the tool list", async () => {
   assert.deepEqual(failed, ["the tool list"]);
 });
 
-test("an address that doesn't answer fails every check, and one that is missing or malformed is asked for", async () => {
+test("an address that doesn't answer fails every check, and one that is missing, malformed or not https is asked for", async () => {
   const keys = { EVEY_ASSISTANT_KEY: key, EVEY_REPLACED_KEY: replacedKey };
-  const silent = await runCheck({ EVEY_PUBLIC_ADDRESS: "http://nowhere.invalid", ...keys });
+  const silent = await runCheck({ EVEY_PUBLIC_ADDRESS: "https://nowhere.invalid", ...keys });
   assert.equal(silent.exitCode, 1);
   assert.equal(silent.output.match(/^FAIL/gm)?.length, everyCheck.length);
   assert.ok(!silent.output.includes("nowhere.invalid"), silent.output);
-  for (const environment of [keys, { ...keys, EVEY_PUBLIC_ADDRESS: "nowhere.invalid" }]) {
-    const { exitCode, output } = await runCheck(environment);
+  const refused = ["", "nowhere.invalid", "nowhere.invalid:443", "http://nowhere.invalid"];
+  for (const address of refused) {
+    const { exitCode, output } = await runCheck({ EVEY_PUBLIC_ADDRESS: address, ...keys });
     assert.equal(exitCode, 1);
     assert.match(output, /^Set EVEY_PUBLIC_ADDRESS/);
     assert.ok(!output.includes("nowhere.invalid"), output);
   }
+});
+
+test("a key that was not pasted whole is asked for again", async () => {
+  const { exitCode, output } = await runCheck({
+    EVEY_PUBLIC_ADDRESS: "https://nowhere.invalid",
+    EVEY_ASSISTANT_KEY: key,
+    EVEY_REPLACED_KEY: replacedKey.slice(1),
+  });
+  assert.equal(exitCode, 1);
+  assert.match(output, /^The two keys differ in length/);
+  assert.ok(!output.includes(replacedKey.slice(1)));
 });

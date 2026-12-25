@@ -1,7 +1,7 @@
 // Checks from outside that the public address serves the assistant's tools and nothing else.
-import { limits } from "./mcp.ts";
+import { requestLimits } from "./mcp.ts";
 
-// ADR 0011 lists what the key may read and change.
+// Kept apart from the list in mcp.ts, so that a new tool fails the check until it is named here.
 const servedTools = ["what_is_on_hand"];
 
 // Each is read with GET, which changes nothing should the address turn out to serve them.
@@ -12,24 +12,30 @@ const homePaths = [
   "/week",
   "/shopping",
   "/kitchen",
+  "/kitchen/ingredients/any",
   "/recipes",
   "/recipes/add",
+  "/recipes/delete",
+  "/recipes/any",
   "/terminal",
   "/terminal/glyph-strip/any",
 ];
 
-// What the assistant's client calls itself: Cloudflare may refuse it by name.
-const userAgent = "Python-urllib/3.12";
+// What the assistant's client calls itself. Cloudflare may refuse it by name on any path but /mcp.
+const assistantUserAgent = "Python-urllib/3.12";
 
 const requestTimeoutMs = 20_000;
 
-type Check = { name: string; expected: string; seen: () => Promise<string> };
+type Check = { name: string; expected: string; ask: () => Promise<string> };
 
 function checksOf(address: string, assistantKey: string, replacedKey: string): Check[] {
   const send = (path: string, { key, ...init }: RequestInit & { key?: string }) =>
     fetch(new URL(path, address), {
       ...init,
-      headers: { "User-Agent": userAgent, ...(key && { Authorization: `Bearer ${key}` }) },
+      headers: {
+        ...(path === "/mcp" && { "User-Agent": assistantUserAgent }),
+        ...(key && { Authorization: `Bearer ${key}` }),
+      },
       redirect: "manual",
       signal: AbortSignal.timeout(requestTimeoutMs),
     });
@@ -39,13 +45,13 @@ function checksOf(address: string, assistantKey: string, replacedKey: string): C
   const statusOf = async (response: Promise<Response>) => String((await response).status);
 
   return [
-    { name: "no key", expected: "401", seen: () => statusOf(askForTools()) },
-    { name: "a wrong key", expected: "401", seen: () => statusOf(askForTools("wrong")) },
-    { name: "a replaced key", expected: "401", seen: () => statusOf(askForTools(replacedKey)) },
+    { name: "no key", expected: "401", ask: () => statusOf(askForTools()) },
+    { name: "a wrong key", expected: "401", ask: () => statusOf(askForTools("wrong")) },
+    { name: "a replaced key", expected: "401", ask: () => statusOf(askForTools(replacedKey)) },
     {
       name: "the tool list",
       expected: servedTools.join(" "),
-      seen: async () => {
+      ask: async () => {
         const response = await askForTools(assistantKey);
         if (response.status !== 200) return String(response.status);
         const { result } = await response.json();
@@ -55,12 +61,13 @@ function checksOf(address: string, assistantKey: string, replacedKey: string): C
     {
       name: "an oversized request",
       expected: "413",
-      seen: () => statusOf(askForTools(assistantKey, toolList.padEnd(limits.requestBytes + 1))),
+      ask: () =>
+        statusOf(askForTools(assistantKey, toolList.padEnd(requestLimits.requestBytes + 1))),
     },
     {
       name: "the backoffice's and the terminal's paths",
       expected: "404",
-      seen: async () => {
+      ask: async () => {
         const answers = await Promise.all(
           homePaths.map(async (path) => ({
             path,
@@ -75,9 +82,9 @@ function checksOf(address: string, assistantKey: string, replacedKey: string): C
       // Last, since it uses up the minute's allowance without a key.
       name: "too many requests",
       expected: "429",
-      seen: async () => {
+      ask: async () => {
         // Enough to pass the allowance in one of two minutes when they fall across a minute's edge.
-        const count = 2 * limits.requestsPerMinuteWithoutKey + 1;
+        const count = 2 * requestLimits.requestsPerMinuteWithoutKey + 1;
         const statuses = await Promise.all(
           Array.from({ length: count }, () => statusOf(askForTools())),
         );
@@ -93,19 +100,28 @@ function failureOf(error: unknown) {
   return `no answer (${cause?.code ?? name})`;
 }
 
+// Anything but https would send the keys in the clear.
+function isSafeAddress(address: string) {
+  const { protocol, hostname } = URL.parse(address) ?? {};
+  return protocol === "https:" || (protocol === "http:" && hostname === "127.0.0.1");
+}
+
 const {
   EVEY_PUBLIC_ADDRESS: address,
   EVEY_ASSISTANT_KEY: assistantKey,
   EVEY_REPLACED_KEY: replacedKey,
 } = process.env;
-if (!address || !URL.canParse(address) || !assistantKey || !replacedKey) {
+if (!address || !isSafeAddress(address) || !assistantKey || !replacedKey) {
   console.error(
     "Set EVEY_PUBLIC_ADDRESS to the address with its https://, EVEY_ASSISTANT_KEY and EVEY_REPLACED_KEY",
   );
   process.exitCode = 1;
+} else if (assistantKey.length !== replacedKey.length) {
+  console.error("The two keys differ in length: one of them was not pasted whole");
+  process.exitCode = 1;
 } else {
-  for (const { name, expected, seen } of checksOf(address, assistantKey, replacedKey)) {
-    const answer = await seen().catch(failureOf);
+  for (const { name, expected, ask } of checksOf(address, assistantKey, replacedKey)) {
+    const answer = await ask().catch(failureOf);
     if (answer === expected) {
       console.log(`pass  ${name}: ${answer}`);
     } else {
