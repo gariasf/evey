@@ -939,23 +939,30 @@ test("a store that kept words to explain shows a step in its source's words, a h
   const storePath = join(temporaryDirectory, "kept-words.sqlite");
   const before = freshTerminal(fixedClock, storePath);
   const firstStep = await openFirstStep(before, "fixture-ginger-pork-bowl");
-  await before.post(nextPress(firstStep.headers.get(terminalHeaders.frameId)));
-  const keptWords = `grate|{"word":"grate","localWord":"local grate"}|0\n`;
+  const drawnBefore = await before.post(nextPress(firstStep.headers.get(terminalHeaders.frameId)));
+  const frameId = drawnBefore.headers.get(terminalHeaders.frameId);
+  const keptWords = [
+    'grate|{"word":"grate","localWord":"local grate"}|1',
+    'ginger|{"word":"ginger","howTo":"peel it first"}|0',
+    'mirin|{"word":"mirin","localWord":"local mirin"}|0',
+    "",
+  ].join("\n");
   execFileSync("sqlite3", [
     storePath,
-    `CREATE TABLE IF NOT EXISTS vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
-    DELETE FROM vocabulary;
-    INSERT INTO vocabulary VALUES ('grate', '{"word":"grate","localWord":"local grate"}', 0);
+    `CREATE TABLE vocabulary (key TEXT PRIMARY KEY, entry TEXT NOT NULL, known INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO vocabulary VALUES
+      ('grate', '{"word":"grate","localWord":"local grate"}', 1),
+      ('ginger', '{"word":"ginger","howTo":"peel it first"}', 0),
+      ('mirin', '{"word":"mirin","localWord":"local mirin"}', 0);
+    UPDATE frames SET shown = json_set(shown, '$.glossedEntries', json('[{"word":"mirin","localWord":"local mirin","known":false}]')) WHERE id = '${frameId}';
     INSERT INTO trail (entry) VALUES ('{"undoes":"word marked known","word":{"word":"grate"}}');`,
   ]);
   const terminal = freshTerminal(fixedClock, storePath);
-  const secondStep = await terminal.post();
+  const secondStep = await pressStop(terminal, drawnBefore, 0);
   assertMatchesGolden("step-fixture-ginger-pork-bowl-2", await frameOf(secondStep.clone()));
   const undone = await undo(terminal, secondStep);
   assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(undone.clone()));
   assert.equal(undone.headers.get(terminalHeaders.moveStops), null);
-  const pressed = await pressStop(terminal, undone, 0);
-  assertMatchesGolden("step-fixture-ginger-pork-bowl-1", await frameOf(pressed));
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned", "undo"],

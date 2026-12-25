@@ -323,10 +323,14 @@ for (const screen of ["put away", "leftover detail"]) {
       INSERT INTO trail (entry) VALUES
         ('{"undoes":"step done","recipeId":"fixture-toast","stepsDone":[],"roundsDone":0,"timers":[]}'),
         ('{"undoes":"session end","recipeId":"fixture-toast","stepsDone":["toast"],"roundsDone":0,"timers":[],"multiplier":1,"leftoverId":1}'),
-        ('{"undoes":"froze all","leftoverId":1}');`,
+        ('{"undoes":"froze all","leftoverId":1}'),
+        ('{"undoes":"step done","recipeId":"fixture-toast","stepsDone":["toast"],"roundsDone":0,"timers":[]}');`,
     ]);
     const store = openStore(storePath);
     assert.equal(store.opened(), undefined);
+    const laterEntry = store.popTrail();
+    assert.ok(laterEntry?.undoes === "step done");
+    assert.deepEqual(laterEntry.stepsDone, ["toast"]);
     assert.equal(store.popTrail(), undefined);
     store.close();
     const leftoverRows = execFileSync("sqlite3", [storePath, "SELECT * FROM leftovers"], {

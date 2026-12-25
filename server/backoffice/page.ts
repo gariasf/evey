@@ -146,8 +146,6 @@ form.stacked > h2 { margin-bottom: 0; }
 form.stacked label { display: grid; gap: 0.25rem; text-indent: 4px; }
 form.stacked :is(label > *, fieldset label) { text-indent: 0; }
 fieldset { min-width: 0; margin: 0; padding: 0.2rem 12px 0.7rem; }
-fieldset + fieldset { margin-top: 0.9rem; }
-form.stacked > fieldset + fieldset { margin-top: 0; }
 /* Floated, a legend sits inside its box and not across the edge. */
 legend { float: left; width: 100%; padding: 0.5rem 0 0.3rem; font-weight: 600; }
 legend + * { clear: both; }
@@ -166,7 +164,7 @@ h2 + .folds { margin-top: 0; }
 .folds > details + details { border-top: 1px solid var(--rule); }
 .folds > details > summary { padding: 0 12px; }
 .folds > details[open] > summary { font-weight: 700; }
-.folds > details > :is(p, fieldset, .stacked) { margin-left: 12px; margin-right: 12px; }
+.folds > details > :is(p, .stacked) { margin-left: 12px; margin-right: 12px; }
 .folds > details > :last-child:not(.lines, form:not(.stacked)) { margin-bottom: 12px; }
 .folds > details > textarea { width: calc(100% - 24px); margin: 0 12px; }
 .folds .stacked p { margin: 0; }
