@@ -103,6 +103,7 @@ export const inputKinds = [
   "assistant put on hand",
   "assistant took out",
   "assistant flagged out",
+  "assistant planned",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -685,6 +686,18 @@ export function openStore(path: string) {
         insertInput.run("recipe planned", at.toISOString());
       });
       return true;
+    },
+    // Unlike planRecipe, leaves a dish already planned as it is, and then answers with its multiplier.
+    planForAssistant(recipeId: string, at: Date, multiplier: number): number | undefined {
+      return inTransaction(() => {
+        ageOutPlan(at);
+        // Ends a lapsed session, which takes its dish off the plan.
+        session(at);
+        const planned = selectPlanEntry.get(recipeId);
+        if (planned !== undefined) return Number(planned.multiplier);
+        upsertPlanEntry.run(recipeId, multiplier, at.toISOString());
+        insertInput.run("assistant planned", at.toISOString());
+      });
     },
     removeFromPlan(recipeId: string, at: Date) {
       inTransaction(() => {
