@@ -461,6 +461,14 @@ export function openStore(path: string) {
     );
   }
 
+  function lastDay(ingredientKey: string): string | undefined {
+    return lastDayOnHand(
+      ingredient(ingredientKey),
+      selectPutOn.get(ingredientKey)?.put_on as PutOn,
+      defaultValue("fresh shelf life days"),
+    );
+  }
+
   function changePantry(ingredientKey: string, putOn: string | null, at: Date) {
     inTransaction(() => {
       replacePantryRow.run(ingredientKey, putOn);
@@ -532,13 +540,7 @@ export function openStore(path: string) {
       });
     },
     onHand,
-    lastDayOnHand(ingredientKey: string): string | undefined {
-      return lastDayOnHand(
-        ingredient(ingredientKey),
-        selectPutOn.get(ingredientKey)?.put_on as PutOn,
-        defaultValue("fresh shelf life days"),
-      );
-    },
+    lastDayOnHand: lastDay,
     putOnHand,
     takeOut,
     // Applies taps in the order made; one older than its ingredient's latest change or tap is ignored.
@@ -564,28 +566,28 @@ export function openStore(path: string) {
     applyAssistantChanges(putOnHandKeys: string[], takeOutKeys: string[], at: Date): string[] {
       return inTransaction(() => {
         const standingOf = (key: string) => {
-          const held = ingredient(key);
-          const putOn = selectPutOn.get(key)?.put_on as PutOn;
           const isOn = onHand(key, dayOf(at));
+          const putOn = selectPutOn.get(key)?.put_on as PutOn;
           return {
             isOn,
-            lastDay: isOn && lastDayOnHand(held, putOn, defaultValue("fresh shelf life days")),
-            isFlaggedOut: isFlaggedOut(held, putOn),
+            lastDay: isOn && lastDay(key),
+            isFlaggedOut: isFlaggedOut(ingredient(key), putOn),
           };
         };
-        const changes = (key: string, change: typeof putOnHand, kind: InputKind) => {
+        const changedKeys: string[] = [];
+        const applyAndLog = (key: string, change: typeof putOnHand, kind: InputKind) => {
           const standingBefore = standingOf(key);
           change(key, at);
-          if (isDeepStrictEqual(standingOf(key), standingBefore)) return false;
+          if (isDeepStrictEqual(standingOf(key), standingBefore)) return;
           insertInput.run(kind, at.toISOString());
-          return true;
+          changedKeys.push(key);
         };
-        const takeOutKind = (key: string) =>
-          ingredient(key)?.owner?.staple ? "assistant flagged out" : "assistant took out";
-        return [
-          ...putOnHandKeys.filter((key) => changes(key, putOnHand, "assistant put on hand")),
-          ...takeOutKeys.filter((key) => changes(key, takeOut, takeOutKind(key))),
-        ];
+        for (const key of putOnHandKeys) applyAndLog(key, putOnHand, "assistant put on hand");
+        for (const key of takeOutKeys) {
+          const { staple } = ingredient(key)?.owner ?? {};
+          applyAndLog(key, takeOut, staple ? "assistant flagged out" : "assistant took out");
+        }
+        return changedKeys;
       });
     },
     flaggedOut(): string[] {

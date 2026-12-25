@@ -3,8 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { areNamesToChange, changeWhatIsOnHand } from "./assistant-changes.ts";
-import { usedIngredients } from "./backoffice/kitchen.ts";
+import { areNamesToChange, changeWhatIsOnHand, nameableIngredients } from "./assistant-changes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
 import type { Store } from "./store.ts";
@@ -46,11 +45,10 @@ const tools: Tool[] = [
     takes: "no arguments",
     answer(store, now, given) {
       if (!isDeepStrictEqual(given, {})) return undefined;
-      // A lapsed session takes out the food it used only once the store is asked for it.
-      store.session(now);
+      const ingredients = nameableIngredients(store, now);
       const today = dayOf(now);
       const namesWhere = (onHand: boolean) =>
-        usedIngredients(store)
+        ingredients
           .filter(({ key }) => store.onHand(key, today) === onHand)
           .map(({ name }) => name);
       return { onHand: namesWhere(true), notOnHand: namesWhere(false) };
@@ -70,7 +68,7 @@ const tools: Tool[] = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: false, idempotentHint: true },
+    annotations: { readOnlyHint: false },
     takes: "two lists of names, putOnHand and takeOut",
     answer: (store, now, given) =>
       areNamesToChange(given) ? changeWhatIsOnHand(store, now, given) : undefined,

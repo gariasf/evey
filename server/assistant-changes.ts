@@ -16,6 +16,12 @@ export function areNamesToChange(given: unknown): given is NamesToChange {
   );
 }
 
+// The ingredients the assistant can name, once a lapsed session has taken out the food it used.
+export function nameableIngredients(store: Store, now: Date) {
+  store.session(now);
+  return usedIngredients(store);
+}
+
 const namesOf = (ingredients: Ingredient[]) => ingredients.map(({ name }) => name);
 const keysOf = (ingredients: Ingredient[]) => ingredients.map(({ key }) => key);
 
@@ -26,24 +32,21 @@ function fits({ key, name, owner }: Ingredient, givenName: string) {
 export function changeWhatIsOnHand(
   store: Store,
   now: Date,
-  { putOnHand = [], takeOut = [] }: NamesToChange,
+  { putOnHand: namesToPutOnHand = [], takeOut: namesToTakeOut = [] }: NamesToChange,
 ) {
-  // A lapsed session takes out the food it used only once the store is asked for it.
-  store.session(now);
-  const known = usedIngredients(store);
+  const known = nameableIngredients(store, now);
   const fitting = new Map(
-    [...putOnHand, ...takeOut].map((givenName) => [
+    [...namesToPutOnHand, ...namesToTakeOut].map((givenName) => [
       givenName,
       known.filter((ingredient) => fits(ingredient, givenName)),
     ]),
   );
-  // The ingredients that one of the names fits, and no other ingredient does.
-  const meantBy = (givenNames: string[]) => {
+  const ingredientsFittedAlone = (givenNames: string[]) => {
     const meant = givenNames.map((givenName) => fitting.get(givenName) ?? []);
     return new Set(meant.filter(({ length }) => length === 1).flat());
   };
-  const meantOnHand = meantBy(putOnHand);
-  const meantOut = meantBy(takeOut);
+  const meantOnHand = ingredientsFittedAlone(namesToPutOnHand);
+  const meantOut = ingredientsFittedAlone(namesToTakeOut);
   const inBothLists = meantOnHand.intersection(meantOut);
   const applied = [...meantOnHand.symmetricDifference(meantOut)];
   const bought = applied.filter(({ owner }) => owner?.shop);
