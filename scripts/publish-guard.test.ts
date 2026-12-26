@@ -65,6 +65,25 @@ test("a session's gh reads, writes this repository's issues and PRs, and nothing
   }
 });
 
+test("a ticket that waits for the owner is closed to other sessions", () => {
+  const kind = (...args: string[]) =>
+    classify(args, "gariasf/evey", ["296", "310", "297-equipment-counts"]).kind;
+  assert.equal(kind("issue", "view", "296"), "read");
+  assert.equal(kind("issue", "comment", "298", "--body", "See /issues/296/ first"), "write");
+  assert.equal(kind("pr", "create", "--title", "x", "--body", "Not #296"), "write");
+  for (const args of [
+    ["issue", "comment", "296", "--body", "agree"],
+    ["issue", "comment", "#0296", "--body", "agree"],
+    ["issue", "comment", "--body", "agree", "https://github.com/gariasf/evey/issues/296#top"],
+    ["pr", "comment", "310", "--body", "agree"],
+    ["pr", "comment", "297-equipment-counts", "--body", "agree"],
+    ["api", "repos/gariasf/evey/issues/296/comments", "-f", "body=agree"],
+    ["api", "-X", "PATCH", "repos/gariasf/evey/issues/comments/1", "-f", "body=agree"],
+  ]) {
+    assert.equal(kind(...args), "refused", args.join(" "));
+  }
+});
+
 test("a repository is read from both kinds of address", () => {
   assert.equal(repositoryOf("https://github.com/gariasf/evey"), "gariasf/evey");
   assert.equal(repositoryOf("git@github.com:gariasf/evey.git"), "gariasf/evey");
