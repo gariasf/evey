@@ -38,6 +38,7 @@ constexpr size_t frameBytes = rowBytes * panelHeight;
 constexpr size_t bodyCapacityBytes = 64 * 1024;
 constexpr uint16_t glyphStripHeight = 24;
 constexpr size_t glyphStripBytes = rowBytes * glyphStripHeight;
+// Must match the server's strip, whose last glyph, " min", is never drawn.
 constexpr uint8_t glyphCount = 20;
 constexpr uint8_t colonGlyph = 10;
 constexpr uint8_t asOfGlyph = 11;

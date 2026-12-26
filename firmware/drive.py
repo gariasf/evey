@@ -322,7 +322,9 @@ def undo():
         if not stepped or fields(stepped)["frame_id"] == frame_before:
             sys.exit("undo stopped: the server did not answer Next with another frame")
         undone = last_line_if(press_key("long-move", ("press ", "press_failed")), "press ")
-        if undone and fields(undone)["frame_id"] == frame_before:
+        if not undone:
+            sys.exit("undo stopped: the server did not answer the long Move")
+        if fields(undone)["frame_id"] == frame_before:
             break
     else:
         sys.exit(f"undo stopped: the frame did not go back to {frame_before}")
@@ -331,15 +333,16 @@ def undo():
     ask(f"server {settings['server']} {closed_port}", "server ", "server name=")
     try:
         press_key("next", ("press_failed",))
-        if not last_line_if(press_key("long-move", ("press_dropped", "press_ignored")), "press_dropped"):
+        dropped = last_line_if(press_key("long-move", ("press_dropped", "press_ignored")), "press_dropped")
+        if not dropped:
             sys.exit("undo stopped: the press in the outbox was not dropped")
-        if board_status()["frame_id"] != frame_before:
-            sys.exit("undo stopped: the dropped press changed the frame")
     finally:
         ask(f"server {settings['server']} {settings['port']}", "server ", "server name=")
     retaken = last_line_if(press_key("next", ("press ", "press_failed")), "press ")
     if not retaken or fields(retaken)["frame_id"] != fields(stepped)["frame_id"]:
         sys.exit("undo stopped: the server did not take Next on the same step after the drop")
+    if int(fields(retaken)["sequence"]) <= int(fields(dropped)["sequence"]):
+        sys.exit("undo stopped: the dropped press was sent after all")
     print(f"undo frame_id={frame_before} server=undone outbox=dropped", flush=True)
 
 
