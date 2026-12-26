@@ -58,7 +58,7 @@ Any other choice the agent makes itself and states, with its reason, in the PR b
 - **One review, one fix commit.** The review is the agent's own, before the PR opens (see Review). Findings still open after the fix commit become tickets or fog notes.
 - **Verify first.** The verify command (created in M0) exits 0 before the PR opens. Its output, 30 lines at most, is the Verification block.
 - **Screens.** A PR that changes what the terminal shows carries before and after images of each affected screen, rendered at the panel's native resolution in 1-bit. The images use fixture recipes, never the private corpus (ADR 0001).
-- **Description** follows `.github/pull_request_template.md`.
+- **Description** follows `.github/pull_request_template.md`. Its Choices section holds what the agent decided that the owner might have decided otherwise, for the owner to amend later; Decide holds only what the PR waits on.
 - **Commits.**
   - Commit subject 72 characters at most; the body says why, not what.
   - No commit names an AI co-author or carries a "Generated with Claude" line.

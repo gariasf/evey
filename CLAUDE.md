@@ -29,6 +29,7 @@ The owner coordinates what is worked on. Agents implement, commit, open PRs and 
 
 - `docs/agents/workflow.md`: how work moves (ladder, tickets, PRs, session start). Read before starting, closing or reordering work.
 - `docs/agents/sessions.md`: which skill starts which kind of session.
+- `docs/agents/tickets-loop.md`: `npm run tickets`, which starts sessions unattended, and the Now note.
 - `GLOSSARY.md`: the vocabulary of code, tickets and reviews. `/domain-modeling` adds to it as terms are resolved.
 - `docs/adr/`: decisions that are hard to reverse. A change that contradicts one says so.
 - `docs/research/`: cited research notes, linked from tickets so each is read once.
@@ -56,7 +57,7 @@ Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/a
 
 The server is TypeScript run directly by Node 24 (erasable syntax only), with Hono and server-rendered pages for the backoffice. Frames come from a long-lived headless Chromium with fontconfig anti-aliasing off, so they are only right in the Linux image. One Dockerfile builds the host's `runtime` image and a `verify` image that adds the firmware toolchain; development and `npm run verify` use `verify`. The dependencies are the ones ADR 0009 lists; adding one is a roadmap decision (ADR 0009).
 
-Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++), `fixtures/` (fixture recipes and golden PNGs), `host/` (the wizard that moves the server to the Umbrel, from M1), with `package.json` and `Dockerfile` at the root. The backoffice is `server/backoffice.ts` plus one file per section in `server/backoffice/`, each holding that section's page and routes.
+Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++), `fixtures/` (fixture recipes and golden PNGs), `host/` (the wizard that moves the server to the Umbrel, from M1), `scripts/` (the ticket loop), with `package.json` and `Dockerfile` at the root. The backoffice is `server/backoffice.ts` plus one file per section in `server/backoffice/`, each holding that section's page and routes.
 
 The terminal is a Seeed reTerminal E1001 running our own MIT firmware on Seeed_GFX2 (ADR 0005).
 
