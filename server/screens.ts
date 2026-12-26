@@ -433,7 +433,11 @@ export async function stepScreen(
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const equipment = equipmentWithHeat(current);
-  const minutes = current.timer && minutesText(current.timer);
+  const details = [
+    equipment && html`In: <i>${equipment}</i>`,
+    current.timer && minutesText(current.timer),
+    current.doneCue,
+  ].filter(Boolean);
   return String(
     await html`<!doctype html>
 <html>
@@ -445,7 +449,7 @@ body { display: flex; flex-direction: column; }
 ${raw(sessionHeadStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
 .text { font-size: ${largestStepPx}px; font-weight: bold; line-height: 1.15; }
-.equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
+.details { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
@@ -457,7 +461,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 ${sessionHead(recipe, session, current, multiplier, canGoBack, "Grid")}
 <div class="now">
 <div class="text">${current.text}</div>
-${(equipment || minutes) && html`<p class="equipment">${equipment && html`In: <i>${equipment}</i>`}${equipment && minutes && " · "}${minutes}</p>`}
+${details.length > 0 && html`<p class="details">${details.map((detail, position) => html`${position > 0 && " · "}${detail}`)}</p>`}
 <ul>${listItems}</ul>
 ${next && html`<p class="next" data-spare="2"><b>Next:</b> ${next.text}</p>`}
 ${then && html`<p class="next" data-spare="1"><b>Then:</b> ${then.text}</p>`}
