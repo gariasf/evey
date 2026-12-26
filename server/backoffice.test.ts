@@ -66,10 +66,11 @@ test("every section shows the four sections in order, with its own marked as cur
   }
 });
 
-test("every section names the home-screen icon, which is a PNG of the size an iPhone asks for", async () => {
+test("every section names the tab icon and the home-screen icon, which is a PNG of the size an iPhone asks for", async () => {
   for (const path of sectionPaths) {
     const page = await (await backoffice.request(path)).text();
     assert.ok(page.includes('<link rel="apple-touch-icon" href="/icon.png">'), path);
+    assert.ok(page.includes(`<link rel="icon" href="data:image/svg+xml,`), path);
     assert.ok(page.includes('<meta name="apple-mobile-web-app-capable" content="yes">'), path);
   }
   const response = await backoffice.request("/icon.png");
