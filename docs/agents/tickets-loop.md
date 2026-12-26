@@ -8,11 +8,32 @@ Starts one Claude Code session per startable ticket, one after another, each in 
 
 - `npm run tickets -- --max 2` starts two tickets at most.
 - **Each session** works in its own worktree beside the checkout, `../evey-<n>`, on `origin/main` as it is then. Nobody answers questions, so it takes the option it would recommend and records it under Choices in its PR.
-- **Permissions.** Sessions run in Claude Code's auto mode, which refuses to merge a PR that no person approved. The loop allows `gh pr merge`, because Review in `workflow.md` has agents merge their own PRs. Anything else auto mode refuses stays refused.
+- **Permissions.** Sessions run in Claude Code's auto mode and can't merge. What they publish is checked first, and the loop merges, both as below.
 - **A ticket that closes** has its worktree removed, and the next one starts.
-- **A ticket that stays open** changes from `ready-for-agent` to `ready-for-human`. A comment on it gives the command that resumes the session and says how to hand the ticket back to agents. Two in a row end the loop, and so does a Claude Code that fails, as at a usage limit.
+- **A ticket that stays open** changes from `ready-for-agent` to `ready-for-human`. A comment on it gives the command that resumes the session and says how to hand the ticket back to agents. Two in a row end the loop, and so does a Claude Code that fails, as at a usage limit. A resumed session is an ordinary one: the checks below are not in front of it.
 - **Stopping it** with Ctrl-C stops the session too. Its ticket stays assigned and its worktree stays, so the note lists it under "Started, not finished". To start it again, remove both.
 - **What a session printed last** is in `.git/tickets/<n>.json`.
+
+## What merges without the owner
+
+A session judges for itself whether the owner should see its PR first, and says so under Decide. The loop doesn't take its word alone. It squash-merges a PR only when all of these hold (`scripts/merge-gate.ts`), and otherwise leaves it to the owner with the reasons on the ticket:
+
+- It comes from a branch of this repository, is marked ready and goes into `main`.
+- CI passed on the very commit that is merged.
+- Decide says "None".
+- It touches nothing the owner always sees first: ADRs, `CLAUDE.md`, `docs/agents/`, `scripts/`, CI, the Dockerfile, `package.json` and its lock file, the licence, `host/`, and the code that makes keys or checks the public address.
+- A second Claude, which sees only the ticket, the PR and its diff, finds nothing important for the owner. If it can't answer, the PR waits.
+
+## What a session may publish
+
+The repo is public, so a push publishes at once, before any PR. In a session, `git push` and `gh` go through `scripts/publish-guard.ts`, which lets nothing out that it hasn't checked:
+
+- **Fixed rules** refuse private keys, tokens, API keys, evey's own keys, tailnet names, this machine's name and home folder, and the owner's private terms: one per line in `.git/tickets/private-terms`, which git never publishes. Shop names, a domain and an address belong there.
+- **A second Claude** reads the text of every new commit, message, issue, PR and comment, and opens every image, looking for secrets, personal details, the owner's kitchen data and recipes that aren't fixtures.
+- **If a check can't run, nothing is published.** Binary files other than PNGs are refused, as nothing can read them.
+- **Pushes** go to this repository's branches only, never to `main` or a tag. `gh` reads, and writes this repository's issues and PRs, and nothing else.
+
+A refusal names the kind of thing found, never the thing. This stops mistakes. It isn't a sandbox: a program set on getting round it on the owner's own machine could.
 
 ## `npm run now`
 

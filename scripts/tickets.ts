@@ -5,6 +5,15 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import {
+  asksTheOwner,
+  type Check,
+  checksRunning,
+  fixedReasons,
+  judgedReasons,
+  section,
+} from "./merge-gate.ts";
+import { guardEnvironment, guardSettings, privateIn, repositoryOf } from "./publish-guard.ts";
 
 export type Issue = {
   number: number;
@@ -16,6 +25,7 @@ export type Issue = {
   milestone: { title: string } | null;
   issue_dependencies_summary?: { blocked_by: number };
   pull_request?: unknown;
+  body?: string | null;
 };
 
 export type PullRequest = {
@@ -24,6 +34,9 @@ export type PullRequest = {
   html_url: string;
   body: string | null;
   merged_at: string | null;
+  draft?: boolean;
+  head?: { sha: string; repo: { full_name: string } | null };
+  base?: { ref: string };
 };
 
 const nowLabel = "now";
@@ -63,23 +76,9 @@ export const promptFor = (ticket: Issue) =>
     ? `Resolve #${ticket.number}`
     : `/mattpocock-skills:implement #${ticket.number}`;
 
-const section = (body: string | null, heading: RegExp) => {
-  const lines = (body ?? "").replaceAll("\r", "").split("\n");
-  const start = lines.findIndex((line) => heading.test(line));
-  if (start < 0) return [];
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => line.startsWith("## "));
-  return (end < 0 ? rest : rest.slice(0, end)).filter((line) => line.trim() !== "");
-};
-
 /** The bullets of a PR's Choices, also as PRs wrote them before the template had the section. */
 export const choicesOf = (body: string | null) =>
   section(body, /^(## Choices|Choices made on the way)/).filter((line) => line.startsWith("- "));
-
-export function asksTheOwner(body: string | null) {
-  const decide = section(body, /^## Decide/).filter((line) => !line.startsWith("<!--"));
-  return decide.length > 0 && !/^none\b/i.test(decide[0]);
-}
 
 const closes = (pullRequest: PullRequest, ticket: Issue) =>
   new RegExp(`\\bcloses #${ticket.number}\\b`, "i").test(pullRequest.body ?? "");
@@ -148,9 +147,17 @@ session for #${ticket.number}, which is already assigned for you. Work on that t
 Don't ask questions. Where you would ask, take the option you would recommend, and record it under \
 Choices in the PR with what changing it later would take.
 
-Stop only for what docs/agents/workflow.md says waits for the owner. Then leave the PR open with the \
-question and your recommendation under Decide. If the ticket has no PR, say on the ticket what the \
-owner has to judge, with your recommendation, and leave it open.
+Don't merge. When CI is green and your review is done, mark the PR ready and end the session: the loop \
+merges it. Before that, judge for yourself whether the owner should see it first. They should for \
+what docs/agents/workflow.md says waits for them, and for anything important they would not want to \
+learn about afterwards: what evey does for them, stored data, keys and what is reachable from outside, \
+the diet rules, how long food keeps. Then put the question and your recommendation under Decide. If \
+they needn't, Decide says "None" and why in a sentence. If the ticket has no PR, say on the ticket \
+what the owner has to judge, with your recommendation, and leave it open.
+
+Everything you push or post is public at once. Publish no secret, no personal detail, nothing of the \
+owner's kitchen or home and no recipe but the invented fixtures. Every push and every post is checked \
+first and may be refused: then take the cause out, and never look for another way round.
 
 You are in a worktree of your own. Leave it in place when you finish.`;
 
@@ -167,7 +174,7 @@ const say = (text: string) => console.log(`${new Date().toTimeString().slice(0, 
 
 function connect() {
   const origin = run("git", ["remote", "get-url", "origin"]);
-  const repository = /([^/:]+\/[^/]+?)(?:\.git)?$/.exec(origin)?.[1];
+  const repository = repositoryOf(origin);
   if (!repository) throw new Error(`origin is not a GitHub repository: ${origin}`);
   const path = (rest: string) => `repos/${repository}/${rest}`;
   const list = <Item>(rest: string): Item[] =>
@@ -181,12 +188,17 @@ function connect() {
     );
 
   return {
+    repository,
     issue: (number: number): Issue => JSON.parse(run("gh", ["api", path(`issues/${number}`)])),
     openIssues: () =>
       list<Issue>("issues?state=open&per_page=100").filter((issue) => !issue.pull_request),
     openMilestones: () =>
       list<{ title: string }>("milestones?state=open&per_page=100").map(({ title }) => title),
-    openPullRequests: () => list<PullRequest>("pulls?state=open&per_page=100"),
+    // From this repository's own branches: anyone can open a PR from a fork that names a ticket.
+    openPullRequests: () =>
+      list<PullRequest>("pulls?state=open&per_page=100").filter(
+        (pullRequest) => pullRequest.head?.repo?.full_name === repository,
+      ),
     lastMerged: (): PullRequest[] =>
       (
         JSON.parse(
@@ -196,6 +208,19 @@ function connect() {
         .filter((pullRequest) => pullRequest.merged_at)
         .sort((a, b) => (b.merged_at ?? "").localeCompare(a.merged_at ?? ""))
         .slice(0, 10),
+    pullRequest: (number: number): PullRequest =>
+      JSON.parse(run("gh", ["api", path(`pulls/${number}`)])),
+    files: (number: number) =>
+      list<{ filename: string; previous_filename?: string }>(
+        `pulls/${number}/files?per_page=100`,
+      ).flatMap(({ filename, previous_filename }) => [filename, previous_filename ?? filename]),
+    diff: (number: number) =>
+      run("gh", [
+        ...["api", "--header", "Accept: application/vnd.github.diff"],
+        path(`pulls/${number}`),
+      ]),
+    checks: (commit: string): Check[] =>
+      JSON.parse(run("gh", ["api", path(`commits/${commit}/check-runs?per_page=100`)])).check_runs,
     login: (): string => JSON.parse(run("gh", ["api", "user"])).login,
     send,
   };
@@ -220,7 +245,14 @@ function writeNow(github: GitHub, printOnly: boolean) {
 }
 
 /** Runs one session to its end. False when Claude Code itself failed, as at a usage limit. */
-function session(ticket: Issue, sessionId: string, worktree: string, log: string) {
+function session(
+  ticket: Issue,
+  sessionId: string,
+  worktree: string,
+  log: string,
+  environment: NodeJS.ProcessEnv,
+  settings: object,
+) {
   return new Promise<boolean>((resolve) => {
     const claude = spawn(
       "claude",
@@ -230,12 +262,10 @@ function session(ticket: Issue, sessionId: string, worktree: string, log: string
         ...["--session-id", sessionId],
         ...["--output-format", "json"],
         ...["--permission-mode", "auto", "--permission-prompts", "none"],
-        // Auto mode refuses to merge a PR no person approved. docs/agents/workflow.md, Review,
-        // has agents merge their own.
-        ...["--allowedTools", "Bash(gh pr merge *)"],
+        ...["--settings", JSON.stringify(settings)],
         ...["--append-system-prompt", unattended(ticket)],
       ],
-      { cwd: worktree, stdio: ["ignore", "pipe", "inherit"] },
+      { cwd: worktree, env: environment, stdio: ["ignore", "pipe", "inherit"] },
     );
     const chunks: Buffer[] = [];
     claude.stdout.on("data", (chunk) => chunks.push(chunk));
@@ -255,12 +285,56 @@ function session(ticket: Issue, sessionId: string, worktree: string, log: string
   });
 }
 
+const pause = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+/** Merges the PR, or says why it is the owner's. */
+async function mergeOrReasons(github: GitHub, ticket: Issue, number: number): Promise<string[]> {
+  const pullRequest = github.pullRequest(number);
+  const commit = pullRequest.head?.sha ?? "";
+  let checks = github.checks(commit);
+  for (let waited = 0; checksRunning(checks) && waited < 40 * 60; waited += 20) {
+    await pause(20);
+    checks = github.checks(commit);
+  }
+  const fixed = fixedReasons({
+    draft: pullRequest.draft !== false,
+    base: pullRequest.base?.ref ?? "",
+    body: pullRequest.body,
+    files: github.files(number),
+    checks,
+  });
+  if (fixed.length > 0) return fixed;
+  try {
+    const judged = judgedReasons(ticket.body ?? "", pullRequest.body, github.diff(number));
+    if (judged.length > 0) return judged;
+    // With its commit named, GitHub refuses the merge if anything was pushed since the checks.
+    github.send("PUT", `pulls/${number}/merge`, {
+      sha: commit,
+      merge_method: "squash",
+      commit_title: `${pullRequest.title} (#${number})`,
+      commit_message: pullRequest.body ?? "",
+    });
+    return [];
+  } catch {
+    return ["GitHub didn't give its diff, or refused the merge."];
+  }
+}
+
 async function work(github: GitHub, max: number) {
   const gitDirectory = run("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   const checkout = dirname(gitDirectory);
   const logs = join(gitDirectory, "tickets");
   mkdirSync(logs, { recursive: true });
   const login = github.login();
+  const which = (command: string) => run("sh", ["-c", `command -v ${command}`]);
+  const guard = join(logs, "guard");
+  const environment = guardEnvironment(guard, {
+    repository: github.repository,
+    checkout,
+    gh: which("gh"),
+    git: which("git"),
+    claude: which("claude"),
+  });
 
   let stops = 0;
   for (let started = 0; started < max; started++) {
@@ -280,8 +354,26 @@ async function work(github: GitHub, max: number) {
 
     const sessionId = randomUUID();
     say(`Started: ${ticket.title} (#${ticket.number})`);
-    const ran = await session(ticket, sessionId, worktree, join(logs, `${ticket.number}.json`));
+    const ran = await session(
+      ticket,
+      sessionId,
+      worktree,
+      join(logs, `${ticket.number}.json`),
+      environment,
+      guardSettings(guard),
+    );
 
+    let reasons: string[] = [];
+    const pullRequest = github.openPullRequests().find((candidate) => closes(candidate, ticket));
+    if (ran && pullRequest) {
+      say(`Checking its PR: ${pullRequest.html_url}`);
+      reasons = await mergeOrReasons(github, ticket, pullRequest.number);
+      // The merge closes the ticket a moment later.
+      for (let tries = 0; reasons.length === 0 && tries < 15; tries++) {
+        if (github.issue(ticket.number).state === "closed") break;
+        await pause(2);
+      }
+    }
     if (github.issue(ticket.number).state === "closed") {
       stops = 0;
       say(`Done: ${ticket.title}`);
@@ -305,7 +397,7 @@ async function work(github: GitHub, max: number) {
       return;
     }
 
-    const pullRequest = github.openPullRequests().find((candidate) => closes(candidate, ticket));
+    const publishable = reasons.filter((reason) => privateIn(reason, []).length === 0);
     github.send("POST", `issues/${ticket.number}/comments`, {
       body: [
         ran
@@ -313,6 +405,9 @@ async function work(github: GitHub, max: number) {
           : "The session was cut off before it finished.",
         pullRequest ? `Its PR: #${pullRequest.number}.` : "It has no open PR.",
         "",
+        ...(publishable.length > 0
+          ? ["Why the loop didn't merge it:", "", ...publishable.map((reason) => `- ${reason}`), ""]
+          : []),
         `- To go on where it stopped, on the machine that ran it: \`claude --resume ${sessionId}\`. Its worktree is \`../${basename(worktree)}\`.`,
         "- To hand it to a new session: remove that worktree and the assignee, and change `ready-for-human` back to `ready-for-agent`.",
       ].join("\n"),
@@ -321,6 +416,7 @@ async function work(github: GitHub, max: number) {
     github.send("DELETE", `issues/${ticket.number}/labels/ready-for-agent`, {});
     writeNow(github, false);
     say(`Waits on you: ${ticket.title}. claude --resume ${sessionId}`);
+    for (const reason of reasons) say(`  ${reason}`);
     stops += 1;
     if (!ran || stops === stopsInARow) {
       say(

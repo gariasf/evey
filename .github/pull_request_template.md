@@ -22,4 +22,4 @@ Closes #
 
 ## Decide
 
-<!-- Owner items only, each with a recommendation: physical or visual checks, roadmap decisions (docs/agents/workflow.md). `None` if none. -->
+<!-- Owner items only, each with a recommendation: physical or visual checks, roadmap decisions (docs/agents/workflow.md). `None` if none, and why in a sentence: the ticket loop merges on it. -->
