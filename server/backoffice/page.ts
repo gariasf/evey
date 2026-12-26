@@ -312,7 +312,7 @@ const linesIn = (region) => [...region.querySelectorAll("li:not([hidden])")];
 // What a control does, in words that stay the same when its press changes its value.
 function controlKey(control) {
   const { localName, name, value, form } = control;
-  if (form?.matches(".stepper")) return (control === form.lastElementChild ? "more " : "fewer ") + form.elements.recipe.value;
+  if (form?.matches(".stepper")) return (control === form.lastElementChild ? "more " : "fewer ") + form.elements[0].value;
   const acted = name === "tap" ? value.slice(value.indexOf(" ")) : localName === "button" ? value : "";
   return [localName, name, acted, form?.getAttribute("action"), control.getAttribute("href")].join("|");
 }

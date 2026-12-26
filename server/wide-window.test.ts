@@ -131,6 +131,24 @@ test("a stepper keeps the focus on the button pressed, until it can go no furthe
   });
 });
 
+test("a count keeps the focus on the button pressed, until there is none left to take away", async (testContext) => {
+  const { store, open } = await backofficeWith(testContext, {});
+  const kitchen = await open("/kitchen", 390);
+  await kitchen.click("#equipment summary");
+  const button = (label: string) => `#equipment li:nth-child(7) [aria-label="${label}"]`;
+  const place = { list: "equipment", line: "pot" };
+  assert.deepEqual(await press(kitchen, button("One more")), {
+    ...place,
+    control: "button One more",
+  });
+  for (const count of [1, 0]) {
+    const { control, ...pressedAt } = await press(kitchen, button("One fewer"));
+    assert.deepEqual(pressedAt, place);
+    assert.equal(control, count > 0 ? "button One fewer" : "form");
+    assert.equal(store.counts().pot, count);
+  }
+});
+
 test("a line that leaves its list hands the focus to the line in its place, not to a control", async (testContext) => {
   const { open } = await backofficeWith(testContext, { [curry]: 1, [soup]: 1 });
   const kitchen = await open("/kitchen");
@@ -221,7 +239,7 @@ test("a press leaves a column scrolled as it was", async (testContext) => {
     for (const fold of document.querySelectorAll("details")) fold.open = true;
   });
   const setUpScrollPx = () => kitchen.$eval(".keeps-in-view", (column) => column.scrollTop);
-  await kitchen.focus("#equipment li:nth-child(8) .tick");
+  await kitchen.focus("#equipment li:nth-child(8) button:last-child");
   await kitchen.$eval(".keeps-in-view", (column) => column.scrollTo(0, 150));
   assert.equal(await setUpScrollPx(), 150);
   await redrawAfter(kitchen, () => kitchen.keyboard.press("Space"));

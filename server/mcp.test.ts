@@ -556,6 +556,20 @@ test("Week and the assistant give the same recipes in the same groups and order,
   assert.deepEqual(await namesInWeeksGroups(apps, "?within=30"), groupsWithin30Minutes);
 });
 
+test("a recipe needs an equipment kind whose count is 0, and no longer does once it is 1 or more", async () => {
+  const { store, ...apps } = freshApps();
+  const curryNeeds = async () => {
+    const { theRest } = await toolAnswer({ store, ...apps }, "what_can_be_cooked");
+    return theRest.find(({ name }: { name: string }) => name === "Chicken and vegetable curry")
+      .notOwned;
+  };
+  const evening = new Date("2026-12-06T18:30:00Z");
+  store.setCount("pot", 0, evening);
+  assert.deepEqual(await curryNeeds(), ["pot"]);
+  store.setCount("pot", 2, evening);
+  assert.deepEqual(await curryNeeds(), []);
+});
+
 test("each recipe has its name, time to eating, missing ingredients and what it needs that is not owned, and any whole number of minutes limits them", async () => {
   const apps = freshApps();
   apps.store.setOwned("grater", false, new Date("2026-12-06T18:30:00Z"));

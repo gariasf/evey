@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -394,12 +395,13 @@ test("Week warns once the last backup is 3 days old", async () => {
 });
 
 let freshStoreCount = 0;
-function freshBackoffice(clock: () => Date = () => fixedNow) {
+function freshStorePath() {
   freshStoreCount++;
-  const freshStore = openLiveOrFixtureStore(
-    undefined,
-    join(temporaryDirectory, `fresh-${freshStoreCount}.sqlite`),
-  );
+  return join(temporaryDirectory, `fresh-${freshStoreCount}.sqlite`);
+}
+
+function freshBackoffice(clock: () => Date = () => fixedNow, storePath = freshStorePath()) {
+  const freshStore = openLiveOrFixtureStore(undefined, storePath);
   const app = createApp(renderer, freshStore, clock).backoffice;
   const post = (path: string, fields: Record<string, string> | URLSearchParams) =>
     app.request(path, {
@@ -424,7 +426,13 @@ function freshBackoffice(clock: () => Date = () => fixedNow) {
     const [, tap] = (await page("/kitchen")).match(buttonPattern) ?? assert.fail(name);
     return post("/kitchen/equipment", { tap });
   };
-  return { store: freshStore, post, postTaps, page, tapOnKitchen, tapOnEquipment };
+  const pressOnCount = async (counted: string, label: "One more" | "One fewer") => {
+    const [, stepper] = (await page("/kitchen")).split(`name="counted" value="${counted}"`);
+    const buttonPattern = new RegExp(`<button name="count" value="(\\d+)" aria-label="${label}">`);
+    const [, count] = stepper.split("</form>")[0].match(buttonPattern) ?? assert.fail(counted);
+    return post("/kitchen/counts", { counted, count });
+  };
+  return { store: freshStore, post, postTaps, page, tapOnKitchen, tapOnEquipment, pressOnCount };
 }
 
 test("three recipes planned from the backoffice are listed in the order planned, each with its multiplier; planning one again changes only its multiplier, and removing one takes it out", async () => {
@@ -2238,7 +2246,8 @@ test("a tap on Kitchen posted from another site is refused", async () => {
 
 function equipmentGroup(page: string) {
   const { count, lines } = foldShown("equipment", page);
-  assert.equal(count, 10);
+  assert.equal(count, 11);
+  assert.equal(lines.length, 11);
   return lines;
 }
 
@@ -2252,35 +2261,109 @@ function foldShown(id: string, page: string) {
   return { count: Number(count), lines: linesShown(`<main>${content}</main>`) };
 }
 
-test("in a new store Kitchen lists every equipment kind and every utensil a recipe names, each once, by name and owned", async () => {
+const untouchedCounts = [
+  "air fryer − 1 +",
+  "burners − 4 +",
+  "fryer − 1 +",
+  "frying pan − 1 +",
+  "microwave − 1 +",
+  "oven − 1 +",
+  "pot − 1 +",
+  "rice cooker − 1 +",
+  "small pot − 1 +",
+];
+const withCounts = (changed: Record<string, number>) =>
+  untouchedCounts.map((line) => {
+    const [name] = line.split(" − ");
+    return name in changed ? `${name} − ${changed[name]} +` : line;
+  });
+
+test("in a new store Kitchen has 1 of each equipment kind and 4 burners, and every utensil a recipe names as owned, each once and by name", async () => {
   assert.deepEqual(equipmentGroup(await freshBackoffice().page("/kitchen")), [
-    "✓ air fryer",
-    "✓ fryer",
-    "✓ frying pan",
+    ...untouchedCounts,
     "✓ grater",
-    "✓ microwave",
-    "✓ oven",
-    "✓ pot",
-    "✓ rice cooker",
-    "✓ small pot",
     "✓ wooden spatula",
   ]);
 });
 
-test("a tap marks an item not owned and a second tap marks it owned again, each logged once", async () => {
+test("a store from before the counts opens with each kind it had as not owned at 0 and the rest at 1, its utensils as they were, and opens again as it was left", async () => {
+  const storePath = freshStorePath();
+  openLiveOrFixtureStore(undefined, storePath).close();
+  execFileSync("sqlite3", [
+    storePath,
+    `DROP TABLE kitchen_counts;
+    INSERT INTO not_owned (name) VALUES ('small pot'), ('oven'), ('grater');`,
+  ]);
+  const withSmallPots = (count: number) => [
+    ...withCounts({ oven: 0, "small pot": count }),
+    "grater",
+    "✓ wooden spatula",
+  ];
+  const firstOpening = freshBackoffice(() => fixedNow, storePath);
+  assert.deepEqual(equipmentGroup(await firstOpening.page("/kitchen")), withSmallPots(0));
+  assert.deepEqual(inputKindsLogged(firstOpening.store), []);
+  await firstOpening.pressOnCount("small-pot", "One more");
+  firstOpening.store.close();
+  const secondOpening = freshBackoffice(() => fixedNow, storePath);
+  assert.deepEqual(equipmentGroup(await secondOpening.page("/kitchen")), withSmallPots(1));
+});
+
+test("a press on a count changes that one by 1, each logged once, and none goes below 0", async () => {
   const backofficeApp = freshBackoffice();
-  const response = await backofficeApp.tapOnEquipment("small pot");
+  const countsShown = async () =>
+    equipmentGroup(await backofficeApp.page("/kitchen")).slice(0, untouchedCounts.length);
+  const response = await backofficeApp.pressOnCount("small-pot", "One more");
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("location"), "/kitchen");
-  const marked = equipmentGroup(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(await countsShown(), withCounts({ "small pot": 2 }));
+  await backofficeApp.pressOnCount("burners", "One fewer");
+  await backofficeApp.pressOnCount("oven", "One fewer");
+  assert.deepEqual(await countsShown(), withCounts({ "small pot": 2, burners: 3, oven: 0 }));
+  await assert.rejects(backofficeApp.pressOnCount("oven", "One fewer"), /oven/);
   assert.deepEqual(
-    marked.filter((line) => !line.startsWith("✓")),
-    ["small pot"],
+    backofficeApp.store.inputsSince(new Date(0)),
+    Array(3).fill({ kind: "count changed", at: fixedNow }),
   );
-  await backofficeApp.tapOnEquipment("small pot");
-  assert.ok(
-    equipmentGroup(await backofficeApp.page("/kitchen")).every((line) => line.startsWith("✓")),
-  );
+});
+
+test("a count evey can't use is refused, one saved unchanged is not, and neither changes nor logs anything", async () => {
+  const backofficeApp = freshBackoffice();
+  const refusedFields: Record<string, string>[] = [
+    ...["-1", "1.5", "two", "", " ", "1e1", "0x2", "9".repeat(20)].map((count) => ({
+      counted: "pot",
+      count,
+    })),
+    { counted: "pot" },
+    { counted: "small pot", count: "2" },
+    { counted: "grater", count: "2" },
+    { counted: "constructor", count: "2" },
+    { count: "2" },
+  ];
+  for (const fields of refusedFields) {
+    const response = await backofficeApp.post("/kitchen/counts", fields);
+    assert.equal(response.status, 400, JSON.stringify(fields));
+  }
+  for (const [counted, count] of [
+    ["pot", "1"],
+    ["burners", "4"],
+  ]) {
+    assert.equal((await backofficeApp.post("/kitchen/counts", { counted, count })).status, 303);
+  }
+  const shown = equipmentGroup(await backofficeApp.page("/kitchen"));
+  assert.deepEqual(shown.slice(0, untouchedCounts.length), untouchedCounts);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+});
+
+test("a tap marks a utensil not owned and a second tap marks it owned again, each logged once", async () => {
+  const backofficeApp = freshBackoffice();
+  const utensilsShown = async () =>
+    equipmentGroup(await backofficeApp.page("/kitchen")).slice(untouchedCounts.length);
+  const response = await backofficeApp.tapOnEquipment("grater");
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/kitchen");
+  assert.deepEqual(await utensilsShown(), ["grater", "✓ wooden spatula"]);
+  await backofficeApp.tapOnEquipment("grater");
+  assert.deepEqual(await utensilsShown(), ["✓ grater", "✓ wooden spatula"]);
   assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
     { kind: "marked not owned", at: fixedNow },
     { kind: "marked owned", at: fixedNow },
@@ -2310,7 +2393,7 @@ async function weekWithOnHand(...ingredientKeys: string[]) {
 test("a recipe that needs something not owned is in neither of the first two groups with everything on hand, and comes after the recipes that need nothing", async () => {
   const backofficeApp = await weekWithOnHand(...porkBowl, ...plainRice);
   await backofficeApp.tapOnEquipment("grater");
-  await backofficeApp.tapOnEquipment("rice cooker");
+  await backofficeApp.pressOnCount("rice-cooker", "One fewer");
   assert.deepEqual(pickerGroups(await backofficeApp.page("/week")), {
     "Can cook now": [],
     "One item away": ["Quick cucumber pickle | needs cucumber"],
@@ -2569,8 +2652,8 @@ test("every recipe that names an item not owned, and no other, says it needs it 
     onPages: needGrater,
   });
 
-  await backofficeApp.tapOnEquipment("pot");
-  await backofficeApp.tapOnEquipment("small pot");
+  await backofficeApp.pressOnCount("pot", "One fewer");
+  await backofficeApp.pressOnCount("small-pot", "One fewer");
   const needMore = [
     "Chicken and vegetable curry: pot · grater",
     "Ginger pork rice bowl: grater",
@@ -2579,6 +2662,13 @@ test("every recipe that names an item not owned, and no other, says it needs it 
   assert.deepEqual(await needsShown(backofficeApp, freshStore), {
     onPicker: needMore,
     onPages: needMore,
+  });
+
+  await backofficeApp.pressOnCount("pot", "One more");
+  await backofficeApp.post("/kitchen/counts", { counted: "small-pot", count: "2" });
+  assert.deepEqual(await needsShown(backofficeApp, freshStore), {
+    onPicker: needGrater,
+    onPages: needGrater,
   });
 });
 
@@ -2599,23 +2689,24 @@ test("a recipe that fries needs the fryer, unless it carries an air-fryer note a
   const withoutNote = "Ginger pork rice bowl: fryer";
   const shownOnBoth = (...needs: string[]) => ({ onPicker: needs, onPages: needs });
 
-  await backofficeApp.tapOnEquipment("air fryer");
+  await backofficeApp.pressOnCount("air-fryer", "One fewer");
   assert.deepEqual(await needsShown(backofficeApp, freshStore), shownOnBoth());
-  await backofficeApp.tapOnEquipment("fryer");
+  await backofficeApp.pressOnCount("fryer", "One fewer");
   assert.deepEqual(await needsShown(backofficeApp, freshStore), shownOnBoth(withNote, withoutNote));
-  await backofficeApp.tapOnEquipment("air fryer");
+  await backofficeApp.pressOnCount("air-fryer", "One more");
   assert.deepEqual(await needsShown(backofficeApp, freshStore), shownOnBoth(withoutNote));
 });
 
-test("a tap on equipment that changes nothing, or that evey can't use, logs nothing", async () => {
+test("a tap on a utensil that changes nothing, or that evey can't use, logs nothing", async () => {
   const backofficeApp = freshBackoffice();
   await backofficeApp.post("/kitchen/equipment", { tap: "not-owned grater" });
   for (const tap of [
     "not-owned grater",
-    "owned oven",
+    "owned wooden spatula",
+    "not-owned oven",
     "not-owned no such item",
     "not-owned",
-    "toggle oven",
+    "toggle grater",
     "",
   ]) {
     assert.equal((await backofficeApp.post("/kitchen/equipment", { tap })).status, 303, tap);
@@ -2624,14 +2715,23 @@ test("a tap on equipment that changes nothing, or that evey can't use, logs noth
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["marked not owned"]);
 });
 
-test("a tap on equipment posted from another site is refused", async () => {
-  const response = await backoffice.request("/kitchen/equipment", {
-    method: "POST",
-    headers: { Origin: "https://elsewhere.example" },
-    body: new URLSearchParams({ tap: "not-owned grater" }),
-  });
-  assert.equal(response.status, 403);
-  assert.equal(store.isOwned("grater"), true);
+test("a tap on a utensil or a count posted from another site is refused", async () => {
+  const equipmentBefore = equipmentGroup(await (await backoffice.request("/kitchen")).text());
+  for (const [path, fields] of [
+    ["/kitchen/equipment", "tap=not-owned+grater"],
+    ["/kitchen/counts", "counted=pot&count=2"],
+  ]) {
+    const response = await backoffice.request(path, {
+      method: "POST",
+      headers: { Origin: "https://elsewhere.example" },
+      body: new URLSearchParams(fields),
+    });
+    assert.equal(response.status, 403, path);
+  }
+  assert.deepEqual(
+    equipmentGroup(await (await backoffice.request("/kitchen")).text()),
+    equipmentBefore,
+  );
 });
 
 // An ingredient's form as a browser would post it, with the given fields changed.
