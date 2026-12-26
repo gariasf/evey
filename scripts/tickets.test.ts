@@ -311,3 +311,55 @@ test("a Claude Code cut off in the middle keeps its work and ends the loop", () 
   assert.deepEqual(labels(issues[0]), ["ready-for-human"]);
   assert.equal(loop.hasWorktree(1), true);
 });
+
+const working = `console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Building it." }] } }));`;
+const endless = `${working} note("sessions", process.pid); setInterval(() => {}, 1000);`;
+const isAlive = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
+
+test("one Ctrl-C lets the ticket under way finish and starts no other", async () => {
+  const loop = stage(
+    [issue(1), issue(2)],
+    `${working}
+     setTimeout(() => {
+       const now = read();
+       now.issues[0].state = "closed";
+       save(now);
+       ${succeed}
+     }, 2000);`,
+  );
+  const output = await loop.interrupt("SIGINT");
+  const { issues, comments, prompts } = loop.read();
+  assert.match(output, /Done: Ticket 1[\s\S]*Stopped, as you asked/);
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(comments, []);
+  assert.deepEqual(numbers(startable(issues, ["M1 Live"])), [2]);
+});
+
+test("a second Ctrl-C, or a closed pane, ends the session and keeps its work", async () => {
+  for (const signals of [["SIGINT", "SIGINT"], ["SIGHUP"], ["SIGKILL"]] as NodeJS.Signals[][]) {
+    const name = signals.join(" ");
+    const loop = stage([issue(1), issue(2)], `fs.writeFileSync("half-done.txt", ""); ${endless}`);
+    await loop.interrupt(...signals);
+    const { issues, comments, prompts, sessions } = loop.read();
+    assert.equal(prompts.length, 1, name);
+    assert.equal(isAlive(sessions[0]), false, name);
+    assert.match(comments[0], /The owner stopped the session[\s\S]*claude --resume/, name);
+    assert.deepEqual(labels(issues[0]), ["ready-for-human"], name);
+    assert.equal(loop.hasWorktree(1), true, name);
+  }
+});
+
+test("a session stopped before any work leaves its ticket startable", async () => {
+  const loop = stage([issue(1), issue(2)], endless);
+  await loop.interrupt("SIGTERM");
+  const { issues, comments } = loop.read();
+  assert.deepEqual(numbers(startable(issues, ["M1 Live"])), [1, 2]);
+  assert.deepEqual(comments, []);
+  assert.equal(loop.hasWorktree(1), false);
+});
