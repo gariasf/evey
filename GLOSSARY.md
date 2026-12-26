@@ -132,12 +132,20 @@ Every running walk-away step and its time left, visible throughout a session. Wh
 _Avoid_: timer bar, timer list
 
 **Timer done**:
-A walk-away step's timer has rung: its done-cue shows above the current step until the next press.
+A walk-away step's timer has rung: its done-cue shows above the current step until the next press other than Back.
 _Avoid_: alarm, timer screen
 
+**Back**:
+A tap on Move where there is nothing to pick: during a session the step before becomes the current one and timers keep running; on session start it shows home.
+_Avoid_: previous, undo
+
 **Undo**:
-A long Move, walking back one of the last few presses: a step done, with any timer it started.
+A long Move, walking back one of the last few presses: a step done, with any timer it started. Back leaves the timer.
 _Avoid_: back, cancel
+
+**Key label**:
+The word at the top of a screen, under a key, for what that key does there. A key that does nothing has none.
+_Avoid_: hint, button
 
 **Hands-on step**:
 A step that needs the cook throughout.

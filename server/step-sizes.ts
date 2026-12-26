@@ -51,6 +51,7 @@ async function settledSizePx(
     steps.slice(stepIndex),
     ingredientByKey,
     timersCarried === "done" ? timers : [],
+    stepIndex > 0,
   );
   const settledPx = await renderer.render(screen).then(
     ({ dataset }) => (dataset.droppedLines === undefined ? dataset.settledPx : "0"),

@@ -7,7 +7,7 @@ import { createMcp } from "./mcp.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
 import { glyphStrip } from "./screens.ts";
-import { currentScreen, pressGrid, pressNext, pressUndo } from "./session.ts";
+import { currentScreen, pressBack, pressGrid, pressNext, pressUndo } from "./session.ts";
 import type { Store } from "./store.ts";
 
 export const terminalHeaders = {
@@ -135,7 +135,8 @@ export function createApp(
             const pressTime = pressedAt(press, clock());
             const key = press[pressFields.key];
             if (key === "undo") return pressUndo(store, frameId, pressTime);
-            if (key === "grid") pressGrid(store, frameId, pressTime);
+            if (key === "grid") return pressGrid(store, frameId, pressTime);
+            if (key === "back") pressBack(store, frameId, pressTime);
             const opened =
               key === "next" ? pressNext(store, frameId, stopOf(press), pressTime) : undefined;
             const staysReopenable =

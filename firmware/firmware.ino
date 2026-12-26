@@ -117,7 +117,7 @@ struct Rectangle {
   uint16_t height = 0;
 };
 
-enum class Key : uint8_t { move, grid, next, undo };
+enum class Key : uint8_t { move, grid, next, undo, back };
 
 struct KeyInput {
   uint8_t pin = 0;
@@ -997,10 +997,6 @@ void showCurrentFrame(const Reply& reply) {
 }
 
 void moveHighlight(uint32_t keyEdgeUs) {
-  if (moveStopCount == 0) {
-    Serial.println("press_ignored key=move reason=stops");
-    return;
-  }
   if (highlightedStop >= 0) invertRectangle(moveStops[highlightedStop]);
   highlightedStop = highlightedStop + 1 < moveStopCount ? highlightedStop + 1 : -1;
   if (highlightedStop >= 0) invertRectangle(moveStops[highlightedStop]);
@@ -1010,7 +1006,9 @@ void moveHighlight(uint32_t keyEdgeUs) {
 }
 
 const char* keyName(Key key) {
-  return key == Key::undo ? "undo" : keyInputs[static_cast<uint8_t>(key)].name;
+  if (key == Key::undo) return "undo";
+  if (key == Key::back) return "back";
+  return keyInputs[static_cast<uint8_t>(key)].name;
 }
 
 void sendPress(Key key, uint32_t keyEdgeUs) {
@@ -1132,14 +1130,15 @@ void noteActivity() {
   wokeOnSchedule = false;
 }
 
-void handleKeyEdge(Key key) {
+void handleKeyEdge(Key pressedKey) {
+  const Key key = pressedKey == Key::move && moveStopCount == 0 ? Key::back : pressedKey;
   noteActivity();
   const bool wasRinging = ringing;
   stopRing();
   const bool worksWhileUnanswered = key == Key::move || key == Key::undo;
   const char* ignoredReason = nullptr;
   if (!frame) ignoredReason = "panel";
-  else if (worksWhileUnanswered && wasRinging) ignoredReason = "ring";
+  else if (wasRinging && key != Key::next && key != Key::grid) ignoredReason = "ring";
   else if (key == Key::undo && (undoQueued || !shownFrameId[0])) ignoredReason = "unanswered";
   else if (!worksWhileUnanswered && (frameUnanswered || pressQueued || undoQueued)) {
     ignoredReason = "unanswered";
