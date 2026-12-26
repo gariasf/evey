@@ -9,7 +9,7 @@ update it in the same change. Don't let this file go stale.
 
 evey has two parts:
 
-- **The terminal**: a dedicated kitchen screen that lives on the fridge door, not a laptop or a phone. It shows the plan and its recipes, and runs cooking sessions step by step with timers.
+- **The terminal**: a dedicated kitchen screen that lives on the fridge door, not a laptop or a phone. It shows the plan and its recipes, and runs cooking sessions step by step, saying how long each step takes.
 - **The backoffice**: where recipes, pantry and weekend plans are edited, and where the owner sees what can be cooked now.
 
 evey grows out of japanese-batch-kitchen: Shota Horii's *Aisle to Tokyo* recipes laid out as process grids, with a weekend batch-cooking planner.

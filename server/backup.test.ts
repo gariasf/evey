@@ -79,11 +79,11 @@ test("a dump restored into a fresh store has the same rows in every dumped table
   store.mintToken();
   store.makeAssistantKey();
   const progress = { recipeId: "fixture-plain-rice", stepsDone: ["rinse"], roundsDone: 0 };
-  store.saveSession({ ...progress, idleFrom: evening, timers: [] });
+  store.saveSession({ ...progress, idleFrom: evening });
   store.endSession(evening, { cooked: true });
   store.planRecipe("fixture-plain-rice", evening);
-  store.saveSession({ ...progress, idleFrom: evening, timers: [] });
-  store.pushTrail({ undoes: "step done", ...progress, timers: [] });
+  store.saveSession({ ...progress, idleFrom: evening });
+  store.pushTrail({ undoes: "step done", ...progress });
   store.saveOpened({ screen: "session start", recipeId: "fixture-plain-rice" });
   store.putOnHand("cabbage", evening);
   store.putOnHand("soy-sauce", evening);
