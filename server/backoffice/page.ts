@@ -312,7 +312,7 @@ const linesIn = (region) => [...region.querySelectorAll("li:not([hidden])")];
 // What a control does, in words that stay the same when its press changes its value.
 function controlKey(control) {
   const { localName, name, value, form } = control;
-  if (form?.matches(".stepper")) return (control === form.lastElementChild ? "more " : "fewer ") + form.elements.recipe.value;
+  if (form?.matches(".stepper")) return (control === form.lastElementChild ? "more " : "fewer ") + form.querySelector("[type=hidden]").value;
   const acted = name === "tap" ? value.slice(value.indexOf(" ")) : localName === "button" ? value : "";
   return [localName, name, acted, form?.getAttribute("action"), control.getAttribute("href")].join("|");
 }
@@ -412,6 +412,13 @@ function flipTapButton(button) {
   button.setAttribute("aria-pressed", pressed);
   button.querySelector(".mark").textContent = pressed ? "✓" : "";
 }
+// A press made before the redraw then counts on from this one.
+function showCount(form, count) {
+  const [fewer, more] = form.querySelectorAll("button");
+  form.querySelector("output").textContent = count;
+  fewer.value = Math.max(count - 1, 0);
+  more.value = count + 1;
+}
 function showTap(tap) {
   const [kind, ingredientKey] = tap.split(" ");
   const button = [...document.querySelectorAll('[name="tap"]')].find(
@@ -492,6 +499,7 @@ document.addEventListener("submit", async (event) => {
   const path = event.submitter?.getAttribute("formaction") ?? form.action;
   const body = new URLSearchParams(new FormData(form, event.submitter));
   if (event.submitter?.matches(".tick")) flipTapButton(event.submitter);
+  if (event.submitter?.name === "count") showCount(form, Number(event.submitter.value));
   unansweredPosts++;
   try {
     // keepalive refuses a body over 64 KB, which a pasted recipe can be.

@@ -1,14 +1,15 @@
-// The equipment and utensils the owner is asked about, and what a recipe needs that is not owned.
-// The store keeps which are owned.
-import { equipmentKinds, type RecipeDocument } from "./recipe.ts";
-import { equipmentName, itemsToGetOut } from "./screens.ts";
+// The utensils the owner is asked about, and what a recipe needs that is not owned. The store keeps
+// what is owned, and how many of each equipment kind.
+import { equipmentKindNamed, type RecipeDocument } from "./recipe.ts";
+import { itemsToGetOut } from "./screens.ts";
 import type { Store } from "./store.ts";
 
-// Every equipment kind and every utensil a recipe names, by name.
-export function ownableNames(store: Store): string[] {
-  const kinds = Object.keys(equipmentKinds).map(equipmentName);
+// Every utensil a recipe names, by name, except one that is an equipment kind too.
+export function utensilNames(store: Store): string[] {
   const utensils = store.recipes().flatMap(({ additions }) => additions.utensils ?? []);
-  return [...new Set([...kinds, ...utensils])].sort((first, second) => first.localeCompare(second));
+  return [...new Set(utensils)]
+    .filter((name) => equipmentKindNamed(name) === undefined)
+    .sort((first, second) => first.localeCompare(second));
 }
 
 // The equipment and utensils the recipe needs that are not owned, by name.
