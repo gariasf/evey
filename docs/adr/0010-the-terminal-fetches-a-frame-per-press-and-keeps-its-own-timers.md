@@ -21,7 +21,7 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
 
 ### Who holds what
 
-- **The server holds the session:** the steps done, the conductor, and the trail that Back and undo walk (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676): it also held when each timer started). It renders every pixel the terminal shows.
+- **The server holds the session:** its recipes, the steps done, when each wait of a batch session began, the conductor, and the trail that Back and undo walk (amended 2026-12-26, [M5 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8092753373): a session held one recipe and no wait's start; amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676): it also held when each timer started). It renders every pixel the terminal shows.
 - **The terminal holds** the Move highlight, an outbox of presses not yet answered, and its last frame with that frame's metadata, all kept across deep sleep. It has no font of its own (amended 2026-12-26, [#284](https://github.com/gariasf/evey/issues/284): it also held running timers and the buzzer).
 
 ### Requests and replies

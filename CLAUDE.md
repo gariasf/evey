@@ -23,7 +23,7 @@ The owner coordinates what is worked on. Agents implement, commit, open PRs and 
 - **The terminal is real hardware.** A change to what the terminal shows isn't done until it has been checked at the panel's native resolution, in 1-bit.
 - **Three keys, nothing to type.** The terminal runs on Move (Back where there is nothing to pick), Grid and Next, each key labelled on screen where it does something, from a 7.5″ panel up; choosing, shopping and editing happen on the phone (ADR 0002).
 - **No throwaway code.** The one exception is a prototype ticket's branch, which is never merged (`docs/agents/workflow.md`, Tickets).
-- **Goals are explicit.** Work traces to a ticket in the live milestone.
+- **Goals are explicit.** Work traces to a ticket in the live milestone, or in the next charted one while the live one waits only on the owner.
 
 ## Documents
 
@@ -93,7 +93,7 @@ The repo is public under MIT. Recipe content and the owner's data stay out of it
 - **Implement tickets end to end:** code, tests, verification, PR, merge.
   - Make routine calls yourself and state them in the PR.
   - Bring the owner only roadmap decisions and physical or visual checks, each with a recommendation. Roadmap decisions are milestones, ADRs, dependencies, and money spent on hardware.
-- **Work the live milestone's frontier.** Work that is not a ticket becomes a proposed ticket first.
+- **Work the frontier** (`docs/agents/workflow.md`, Session start). Work that is not a ticket becomes a proposed ticket first.
 - **Review before the PR opens.** `/implement` closes with a local `/code-review`; run it and fix what it finds.
 - **Do what the ticket says.** A bug fix is not a refactor, and a feature is not a cleanup. The acceptance criteria are the ceiling.
 - **Leave code you didn't change alone.** Don't add comments, docstrings or type annotations to it.

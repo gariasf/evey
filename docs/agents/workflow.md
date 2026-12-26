@@ -14,8 +14,9 @@ Any other choice the agent makes itself and states, with its reason, in the PR b
 ## The ladder
 
 - **Milestones.** Work is ordered as GitHub milestones (`M0`, `M1`, …). Exactly one is **live**: the lowest-numbered open milestone.
-- **Fog.** Only the live milestone has tickets. Later milestones are **fog**: one line each under *Not yet specified* on the ladder's map (label `wayfinder:map`).
+- **Fog.** Only the live milestone has tickets, and the next one once it is charted. Later milestones are **fog**: one line each under *Not yet specified* on the ladder's map (label `wayfinder:map`).
   - Fog is charted into tickets when the milestone before it nears exit.
+  - While the live milestone waits only on the owner, agents work the next one if it is charted. Milestones still close in order.
   - A ticket placed at a later milestone's charting carries the `fog` label and stays off the frontier.
 - **Exit criteria.** A milestone's exit criteria are commands plus observable results, written on the milestone before its first ticket opens.
   - It closes when every criterion has been run and its output pasted on the milestone.
@@ -87,7 +88,7 @@ CI owns mechanical checks. One semantic review follows, the agent's own, before 
 ## Session start
 
 1. **Orient.** Read this file and `CLAUDE.md`. Once the ticket is taken, read its body and comments, and the map its Parent names (`gh issue view <n> --comments`).
-2. **Take the frontier.** List it with `gh issue list --milestone <live> --label ready-for-agent --state open --search no:assignee --json number,title --jq 'sort_by(.number)'`. Take the lowest number with no open blocker: `gh api repos/gariasf/evey/issues/<n> --jq .issue_dependencies_summary.blocked_by` returns 0.
+2. **Take the frontier.** It is the live milestone's, or the next charted one's while the live one waits only on the owner. List it with `gh issue list --milestone <milestone> --label ready-for-agent --state open --search no:assignee --json number,title --jq 'sort_by(.number)'`. Take the lowest number with no open blocker: `gh api repos/gariasf/evey/issues/<n> --jq .issue_dependencies_summary.blocked_by` returns 0.
 3. **Claim it** (assign it to yourself) before any work.
 4. **Run the verify command.** A red start is reported on the ticket before work begins.
 

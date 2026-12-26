@@ -112,15 +112,23 @@ Cooking one or more recipes on the terminal, from the first step until the last 
 _Avoid_: cook mode, cooking run
 
 **Batch session**:
-A session that cooks several recipes together.
+A session that cooks two or more planned recipes together, for the fridge. Every planned recipe joins except those rated cook fresh and those with a long wait; each of these is cooked as a session of its own.
 _Avoid_: weekend session, prep session
 
+**Batch start**:
+The terminal's screen before a batch session's first step: its dishes with their batch multipliers, how long it takes, everything to get out, and the planned recipes that stay out. Next starts the session.
+_Avoid_: session start (that is one recipe's), overview
+
+**Long wait**:
+A walk-away step of 2 hours or more that is not a recipe's last, such as an overnight marinade. It keeps the recipe out of batch sessions.
+_Avoid_: day-before step
+
 **Conductor**:
-What picks the next step across a session's recipes, as the session runs, within the limits of the equipment.
+What picks the next step across a batch session's recipes, as the session runs, within the limits of the equipment. A session of one recipe keeps the recipe's own order.
 _Avoid_: scheduler
 
 **Cooked before**:
-A recipe that a session has taken to its last step. A session ended early or aged out does not count.
+A recipe that a session has taken to its last step. A recipe still unfinished when its session is ended early or ages out does not count.
 _Avoid_: history, made
 
 **Session start**:
@@ -128,11 +136,11 @@ The terminal's screen before a session's first step: the dish, its source credit
 _Avoid_: recipe screen, overview
 
 **Step screen**:
-The terminal's screen during a session: the current step in large type with its quantities, its minutes when it takes time, its done-cue when it has one, and the conductor's next steps.
+The terminal's screen during a session: the current step in large type with its quantities, its minutes when it takes time, its done-cue when it has one, and the next steps. In a batch session it also names the dishes that are waiting, and a step that follows a wait says which one.
 _Avoid_: cook screen, card
 
 **Back**:
-A tap on Move where there is nothing to pick: during a session the step before becomes the current one; on session start it shows home.
+A tap on Move where there is nothing to pick: during a session the step done last becomes the current one again, whichever dish it was for; on session start and batch start it shows home.
 _Avoid_: previous, undo
 
 **Undo**:
@@ -151,9 +159,17 @@ _Avoid_: active step, attended step, stay-with-it
 A step that carries on by itself between its start and its end, such as a simmer or a marinade.
 _Avoid_: passive step, unattended step
 
+**Waiting**:
+Said of a dish in a batch session whose walk-away step is under way. The step screen names each one with its minutes, never the time left.
+_Avoid_: running, on the go, timer
+
 **Equipment**:
 A kitchen item that a step occupies while it runs, such as a frying pan, a pot, the oven or the air fryer.
 _Avoid_: tool, cookware
+
+**Burner**:
+A place on the hob. A pan, pot or fryer on the heat takes one, and the owner says on Kitchen how many there are.
+_Avoid_: ring, hob (that is all of them), plate
 
 **Heat**:
 How hot a step's equipment is while the step runs: a level from low to high, off for food resting in a pan off the heat, a temperature, or a microwave's power. A rice cooker sets its own.
@@ -168,7 +184,7 @@ An item a recipe needs that no step occupies, such as a grater or a mortar.
 _Avoid_: tool, gadget
 
 **Owned**:
-Whether the owner has an equipment kind or a utensil. Everything is owned until the owner says otherwise on Kitchen, and a recipe says what it needs that is not. A recipe whose steps use the fryer and that carries an air-fryer note needs the fryer or the air fryer.
+Whether the owner has an equipment kind or a utensil, and for equipment how many. One of each is owned until the owner says otherwise on Kitchen, where none means not owned, and a recipe says what it needs that is not. A recipe whose steps use the fryer and that carries an air-fryer note needs the fryer or the air fryer.
 _Avoid_: available, on hand (that is the pantry's)
 
 ### Stock
@@ -199,7 +215,7 @@ A recipe that would be can cook now with one more ingredient in the pantry.
 ### Planning and shopping
 
 **Plan**:
-The recipes the owner chose to cook, in the order planned, each with its batch multiplier. A recipe leaves when its session ends, when the owner removes it, or 7 days after it was planned.
+The recipes the owner chose to cook, in the order planned, each with its batch multiplier. A recipe leaves when its last step is done, when a session that has started it ends, when the owner removes it, or 7 days after it was planned.
 _Avoid_: menu, meal plan
 
 **Planner**:
