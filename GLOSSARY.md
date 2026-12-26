@@ -124,23 +124,15 @@ The terminal's screen before a session's first step: the dish, its source credit
 _Avoid_: recipe screen, overview
 
 **Step screen**:
-The terminal's screen during a session: the current step in large type with its quantities, the conductor's next steps, and the timer strip.
+The terminal's screen during a session: the current step in large type with its quantities, its minutes when it takes time, and the conductor's next steps.
 _Avoid_: cook screen, card
 
-**Timer strip**:
-Every running walk-away step and its time left, visible throughout a session. While the terminal sleeps, each shows its end time instead.
-_Avoid_: timer bar, timer list
-
-**Timer done**:
-A walk-away step's timer has rung: its done-cue shows above the current step until the next press other than Back.
-_Avoid_: alarm, timer screen
-
 **Back**:
-A tap on Move where there is nothing to pick: during a session the step before becomes the current one and timers keep running; on session start it shows home.
+A tap on Move where there is nothing to pick: during a session the step before becomes the current one; on session start it shows home.
 _Avoid_: previous, undo
 
 **Undo**:
-A long Move, walking back one of the last few presses: a step done, with any timer it started. Back leaves the timer.
+A long Move, walking back one of the last few presses: a step done, or the last step's done, which reopens the session.
 _Avoid_: back, cancel
 
 **Key label**:
@@ -164,7 +156,7 @@ How hot a step's equipment is while the step runs: a level from low to high, off
 _Avoid_: setting (that is a position on the owner's dial), flame, power (alone)
 
 **Round**:
-One pass of a step when the scaled food is more than its equipment holds at once. Each round repeats the step with its full timer.
+One pass of a step when the scaled food is more than its equipment holds at once. Each round repeats the step with its full minutes.
 _Avoid_: batch (a batch is the session's multiplier)
 
 **Utensil**:
@@ -213,7 +205,7 @@ What proposes a plan and its shopping list.
 How many times over a plan cooks a recipe's quantities.
 
 **Time to eating**:
-An estimate of how long a recipe takes before it is on the table: its hands-on minutes plus every walk-away step's timer at its upper end, at ×1, rounded up to the next 5. Week's chips filter the picker by it.
+An estimate of how long a recipe takes before it is on the table: its hands-on minutes plus every walk-away step's minutes at their upper end, at ×1, rounded up to the next 5. Week's chips filter the picker by it.
 _Avoid_: total time, cook time, prep time
 
 **Tick**:

@@ -33,15 +33,12 @@ const sessionAgeOutMs = 12 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
-// roundsDone says which round of the step started it; the first when left out.
-export type SessionTimer = { stepId: string; endsAtUnixSeconds: number; roundsDone?: number };
 export type Session = {
   recipeId: string;
   stepsDone: string[];
   roundsDone: number;
   idleFrom: Date;
   gridShowing?: boolean;
-  timers?: SessionTimer[];
 };
 export type Shown = {
   home?: boolean;
@@ -52,7 +49,6 @@ export type Shown = {
   stepId?: string;
   roundsDone?: number;
   grid?: boolean;
-  timersDoneEndUnixSeconds?: number[];
 };
 type SessionEndTrailEntry = {
   undoes: "session end";
@@ -61,12 +57,12 @@ type SessionEndTrailEntry = {
   firstPlannedAt?: string | null;
   usedUp?: { ingredientKey: string; putOn: string | null }[];
   cookedSessionId?: number;
+  idleFrom?: string;
 } & SessionProgress;
 type SessionProgress = {
   recipeId: string;
   stepsDone: string[];
   roundsDone: number;
-  timers: SessionTimer[];
 };
 export type TrailEntry = ({ undoes: "step done" } & SessionProgress) | SessionEndTrailEntry;
 const trailLength = 5;
@@ -176,7 +172,6 @@ export function openStore(path: string) {
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
-  addColumnIfMissing("session", "timers", "TEXT NOT NULL DEFAULT '[]'");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
   database.exec(`
     DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
@@ -241,10 +236,12 @@ export function openStore(path: string) {
     "DELETE FROM plan WHERE planned_at <= ? AND recipe_id NOT IN (SELECT recipe_id FROM session)",
   );
   const replaceSession = database.prepare(
-    "INSERT OR REPLACE INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing, timers) VALUES (1, ?, ?, ?, ?, ?, ?)",
+    `INSERT INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing) VALUES (1, ?, ?, ?, ?, ?)
+    ON CONFLICT (id) DO UPDATE SET recipe_id = excluded.recipe_id, steps_done = excluded.steps_done,
+      rounds_done = excluded.rounds_done, idle_from = excluded.idle_from, grid_showing = excluded.grid_showing`,
   );
   const selectSession = database.prepare(
-    "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing, timers FROM session",
+    "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing FROM session",
   );
   const deleteSession = database.prepare("DELETE FROM session");
   const replaceOpened = database.prepare(
@@ -393,12 +390,12 @@ export function openStore(path: string) {
         recipeId: document.id,
         stepsDone: JSON.parse(row.steps_done as string),
         roundsDone: Number(row.rounds_done),
-        timers: JSON.parse(row.timers as string),
         multiplier: Number(planEntry?.multiplier ?? 1),
         plannedAt: planEntry?.planned_at as string | null | undefined,
         firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
         usedUp,
         cookedSessionId,
+        idleFrom: row.idle_from as string,
       });
       return true;
     });
@@ -414,7 +411,6 @@ export function openStore(path: string) {
         row.rounds_done,
         now.toISOString(),
         row.grid_showing,
-        row.timers,
       );
     }
     const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
@@ -429,7 +425,6 @@ export function openStore(path: string) {
       roundsDone: Number(row.rounds_done),
       idleFrom,
       gridShowing: row.grid_showing === 1,
-      timers: JSON.parse(row.timers as string),
     };
   }
 
@@ -707,14 +702,13 @@ export function openStore(path: string) {
       }));
     },
     session,
-    saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing, timers }: Session) {
+    saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing }: Session) {
       replaceSession.run(
         recipeId,
         JSON.stringify(stepsDone),
         roundsDone,
         idleFrom.toISOString(),
         gridShowing ? 1 : 0,
-        JSON.stringify(timers ?? []),
       );
     },
     endSession,

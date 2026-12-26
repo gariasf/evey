@@ -2,47 +2,31 @@
 // one recipe that don't fit whole.
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 import { createRenderer, type Renderer } from "./renderer.ts";
-import { roundCount } from "./scaling.ts";
 import { largestStepPx, smallestFontPx, stepScreen, stepUnfitMessage } from "./screens.ts";
-import { stepsAhead, walkAwaySeconds } from "./session.ts";
+import { stepsAhead } from "./session.ts";
 import { multipliers, openLiveOrFixtureStore, type Store } from "./store.ts";
 
-const earlierTimerCount = 2;
 const sizeLabel = (sizePx: number) => (sizePx > 0 ? `${sizePx} px` : `under ${smallestFontPx} px`);
 
 // sizePx is 0 for a step that doesn't fit with all its lines.
 type StepSize = { recipeId: string; stepId: string; sizePx: number };
 type IngredientByKey = (key: string) => Ingredient | undefined;
 
-type TimersCarried = "running" | "done";
-
 async function settledSizePx(
   recipe: RecipeDocument,
   stepIndex: number,
   multiplier: number,
-  timersCarried: TimersCarried,
   ingredientByKey: IngredientByKey,
   renderer: Renderer,
 ): Promise<number> {
   const steps = stepsAhead(recipe, []);
   const step = steps[stepIndex];
   const stepsBefore = steps.slice(0, stepIndex);
-  const timedStepsBefore = stepsBefore.filter(
-    (timedStep) =>
-      walkAwaySeconds(timedStep) > 0 &&
-      !stepsBefore.some((stepBefore) => stepBefore.inputs.includes(timedStep.id)),
-  );
-  const hasEarlierRoundTimer = walkAwaySeconds(step) > 0 && roundCount(step, multiplier) > 1;
-  const timers = [
-    ...timedStepsBefore.slice(-earlierTimerCount),
-    ...(hasEarlierRoundTimer ? [step] : []),
-  ].map(({ id }) => ({ stepId: id, endsAtUnixSeconds: 0 }));
   const session = {
     recipeId: recipe.id,
     stepsDone: stepsBefore.map((stepBefore) => stepBefore.id),
     roundsDone: 0,
     idleFrom: new Date(0),
-    timers,
   };
   const screen = await stepScreen(
     recipe,
@@ -50,7 +34,6 @@ async function settledSizePx(
     multiplier,
     steps.slice(stepIndex),
     ingredientByKey,
-    timersCarried === "done" ? timers : [],
     stepIndex > 0,
   );
   const settledPx = await renderer.render(screen).then(
@@ -66,8 +49,7 @@ async function settledSizePx(
   return Number(settledPx);
 }
 
-// The ids of the steps the terminal can't show whole at some multiplier once every timer they carry
-// is done, which takes the most room.
+// The ids of the steps the terminal can't show whole at some multiplier.
 export async function unfitSteps(
   recipe: RecipeDocument,
   ingredientByKey: IngredientByKey,
@@ -78,7 +60,7 @@ export async function unfitSteps(
   const unfit: string[] = [];
   for (const [stepIndex, step] of stepsAhead(recipe, []).entries()) {
     const sizePxAt = (multiplier: number) =>
-      settledSizePx(recipe, stepIndex, multiplier, "done", ingredientByKey, renderer);
+      settledSizePx(recipe, stepIndex, multiplier, ingredientByKey, renderer);
     const sizesPx = [await sizePxAt(smallest), await sizePxAt(largest)];
     if (Math.min(...sizesPx) < largestStepPx) {
       for (const multiplier of larger) sizesPx.push(await sizePxAt(multiplier));
@@ -92,14 +74,7 @@ export async function stepSizesReport(store: Store, renderer: Renderer): Promise
   const measured: StepSize[] = [];
   for (const recipe of store.recipes()) {
     for (const [stepIndex, step] of stepsAhead(recipe, []).entries()) {
-      const sizePx = await settledSizePx(
-        recipe,
-        stepIndex,
-        1,
-        "running",
-        store.ingredient,
-        renderer,
-      );
+      const sizePx = await settledSizePx(recipe, stepIndex, 1, store.ingredient, renderer);
       measured.push({ recipeId: recipe.id, stepId: step.id, sizePx });
     }
   }

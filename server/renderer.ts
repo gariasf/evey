@@ -3,10 +3,8 @@ import puppeteer, { type Page } from "puppeteer-core";
 
 export type Bitmap = { width: number; height: number; bits: Uint8Array };
 export type Rectangle = { x: number; y: number; width: number; height: number };
-export type TimerSlot = Rectangle & { endsAtUnixSeconds: number };
 export type Frame = Bitmap & {
   stops: Rectangle[];
-  timerSlots: TimerSlot[];
   dataset: Record<string, string | undefined>;
 };
 export type Renderer = { render(screen: string): Promise<Frame>; close(): Promise<void> };
@@ -51,7 +49,7 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
       page ??= await launch();
       try {
         await page.setContent(screen, { timeout: frameTimeoutMs });
-        const { dataset, stops, timerSlots } = await page.evaluate(() => {
+        const { dataset, stops } = await page.evaluate(() => {
           const rectangleOf = (element: Element) => {
             const { left, top, right, bottom } = element.getBoundingClientRect();
             const x = Math.round(left);
@@ -61,17 +59,11 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
           return {
             dataset: { ...document.documentElement.dataset },
             stops: [...document.querySelectorAll("[data-stop]")].map(rectangleOf),
-            timerSlots: [...document.querySelectorAll<HTMLElement>("[data-timer-slot]")].map(
-              (element) => ({
-                ...rectangleOf(element),
-                endsAtUnixSeconds: Number(element.dataset.timerSlot),
-              }),
-            ),
           };
         });
         const image = await page.screenshot();
         framesRendered++;
-        return { image, dataset, stops, timerSlots };
+        return { image, dataset, stops };
       } catch (error) {
         if (attempt === 2) throw error;
         await discard();
@@ -82,9 +74,9 @@ export function createRenderer({ framesPerBrowser = 500 } = {}): Renderer {
   return {
     render(screen) {
       const frame = queue.then(async () => {
-        const { image, dataset, stops, timerSlots } = await screenshot(screen);
+        const { image, dataset, stops } = await screenshot(screen);
         if (dataset.unfit !== undefined) throw new Error(dataset.unfit);
-        return { ...toBitmap(image), stops, timerSlots, dataset };
+        return { ...toBitmap(image), stops, dataset };
       });
       queue = frame.catch(() => {});
       return frame;

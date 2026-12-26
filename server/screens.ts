@@ -1,8 +1,8 @@
 import { html, raw } from "hono/html";
-import type { Ingredient, IngredientLine, RecipeDocument, Step } from "./recipe.ts";
+import type { Ingredient, IngredientLine, RecipeDocument, Step, Timer } from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
-import type { PlanEntry, Session, SessionTimer } from "./store.ts";
+import type { PlanEntry, Session } from "./store.ts";
 
 export const smallestFontPx = 18;
 export const largestStepPx = 39;
@@ -155,6 +155,11 @@ export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
 function heatText(heat: string) {
   if (heat === "off") return "heat off";
   return heatLevels.includes(heat) ? `${heat} heat` : heat;
+}
+
+export function minutesText({ minutes, upToMinutes }: Timer) {
+  const range = upToMinutes === undefined ? minutes : `${minutes}–${upToMinutes}`;
+  return `${range}${minutesUnit}`;
 }
 
 // Empty for a step that names no equipment.
@@ -361,16 +366,7 @@ const sessionHeadStyle = `${keyLabelStyle}
 const glyphStyle = `.glyph { display: inline-block; font-size: 20px; line-height: 24px; font-weight: bold; white-space: pre; }
 .unit { font-weight: normal; }`;
 
-const timerStripStyle = `${glyphStyle}
-.timers { height: 36px; flex: none; display: flex; align-items: center; gap: 32px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; line-height: 24px; white-space: nowrap; }
-.timer { min-width: 0; display: flex; gap: 8px; }
-.timer > * { flex: none; }
-.timer > .timed-step { flex: initial; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-[data-timer-slot] { visibility: hidden; display: inline-grid; }
-[data-timer-slot] > * { grid-area: 1 / 1; }`;
-
 const minutesUnit = " min";
-const widestEndTime = "00:00";
 const glyphs = [
   ..."0123456789:",
   "as of",
@@ -402,19 +398,6 @@ body { display: flex; align-items: flex-start; }
   );
 }
 
-function stepNumber({ displayOrder }: RecipeDocument["source"], stepId: string) {
-  return displayOrder.indexOf(stepId) + 1;
-}
-
-function timerStrip({ source }: RecipeDocument, runningTimers: SessionTimer[], current: Step) {
-  const timerItems = runningTimers.map((timer) => {
-    const timedStep = source.steps.find((step) => step.id === timer.stepId);
-    const widestMinutes = "0".repeat(String(Math.ceil(timedStep?.timer?.minutes ?? 0)).length);
-    return html`<span class="timer"><b>${current.inputs.includes(timer.stepId) && "after "}step ${stepNumber(source, timer.stepId)}</b><span class="timed-step">${timedStep?.text}</span><b class="glyph" data-timer-slot="${timer.endsAtUnixSeconds}"><span>${widestMinutes}<span class="unit">${minutesUnit}</span></span><span>${widestEndTime}</span></b></span>`;
-  });
-  return timerItems.length > 0 && html`<div class="timers">${timerItems}</div>`;
-}
-
 function sessionHead(
   { source }: RecipeDocument,
   { stepsDone, roundsDone }: Session,
@@ -438,13 +421,11 @@ export async function stepScreen(
   multiplier: number,
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
-  timersDone: SessionTimer[],
   canGoBack: boolean,
 ): Promise<string> {
   const { stepsDone } = session;
   const { ingredients, steps } = recipe.source;
   const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
-  const rungSteps = timersDone.flatMap((timer) => steps.filter((step) => step.id === timer.stepId));
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find(({ id }) => id === input);
     if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
@@ -452,11 +433,7 @@ export async function stepScreen(
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const equipment = equipmentWithHeat(current);
-  const banners = rungSteps.map(
-    (step) =>
-      html`<div class="timer-done"><b>Timer done · step ${stepNumber(recipe.source, step.id)}:</b> ${step.doneCue ?? step.text}</div>`,
-  );
-  const runningTimers = (session.timers ?? []).filter((timer) => !timersDone.includes(timer));
+  const minutes = current.timer && minutesText(current.timer);
   return String(
     await html`<!doctype html>
 <html>
@@ -466,9 +443,7 @@ export async function stepScreen(
 ${raw(frameStyle)}
 body { display: flex; flex-direction: column; }
 ${raw(sessionHeadStyle)}
-${raw(timerStripStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
-.timer-done { flex: none; padding: 6px 16px; background: #000; color: #fff; font-size: 22px; line-height: 1.3; }
 .text { font-size: ${largestStepPx}px; font-weight: bold; line-height: 1.15; }
 .equipment { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
@@ -480,11 +455,9 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </head>
 <body>
 ${sessionHead(recipe, session, current, multiplier, canGoBack, "Grid")}
-${timerStrip(recipe, runningTimers, current)}
-${banners}
 <div class="now">
 <div class="text">${current.text}</div>
-${equipment && html`<p class="equipment">In: <i>${equipment}</i></p>`}
+${(equipment || minutes) && html`<p class="equipment">${equipment && html`In: <i>${equipment}</i>`}${equipment && minutes && " · "}${minutes}</p>`}
 <ul>${listItems}</ul>
 ${next && html`<p class="next" data-spare="2"><b>Next:</b> ${next.text}</p>`}
 ${then && html`<p class="next" data-spare="1"><b>Then:</b> ${then.text}</p>`}
@@ -519,13 +492,11 @@ export async function gridScreen(
 ${raw(frameStyle)}
 body { display: flex; flex-direction: column; }
 ${raw(sessionHeadStyle)}
-${raw(timerStripStyle)}
 ${raw(gridStyle)}
 </style>
 </head>
 <body>
 ${sessionHead(recipe, session, current, multiplier, canGoBack, "Step")}
-${timerStrip(recipe, session.timers ?? [], current)}
 <div class="grid-wrap">${grid}</div>
 ${fitGrid()}
 </body>

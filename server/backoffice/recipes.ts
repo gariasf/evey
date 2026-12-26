@@ -25,6 +25,7 @@ import type { Renderer } from "../renderer.ts";
 import {
   equipmentWithHeat,
   hasOwnName,
+  minutesText,
   placeInSeries,
   shownIngredient,
   stepsInDisplayOrder,
@@ -90,9 +91,8 @@ ${refusal && html`<div role="alert">Nothing deleted yet: ${refusal}.</div>`}
   );
 }
 
-function timerText({ minutes, upToMinutes, attention }: Timer) {
-  const range = upToMinutes === undefined ? minutes : `${minutes}–${upToMinutes}`;
-  return html`${range} min${attention && html` <i>${attention}</i>`}`;
+function timerText(timer: Timer) {
+  return html`${minutesText(timer)}${timer.attention && html` <i>${timer.attention}</i>`}`;
 }
 
 function stepLine(step: Step, index: number) {

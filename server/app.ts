@@ -19,8 +19,6 @@ export const terminalHeaders = {
   frameId: "Frame-Id",
   refreshKind: "Refresh-Kind",
   moveStops: "Move-Stops",
-  timerSlots: "Timer-Slots",
-  nextStartsTimerSeconds: "Next-Starts-Timer-Seconds",
   glyphStrip: "Glyph-Strip",
   glyphs: "Glyphs",
   utcOffsetMinutes: "Utc-Offset-Minutes",
@@ -134,7 +132,7 @@ export function createApp(
             const frameId = press[pressFields.frameId] ?? "";
             const pressTime = pressedAt(press, clock());
             const key = press[pressFields.key];
-            if (key === "undo") return pressUndo(store, frameId, pressTime);
+            if (key === "undo") return pressUndo(store, pressTime);
             if (key === "grid") return pressGrid(store, frameId, pressTime);
             if (key === "back") pressBack(store, frameId, pressTime);
             const opened =
@@ -152,11 +150,7 @@ export function createApp(
       }
       const opened = store.opened();
       if (!pressSent && opened?.screen === "session ended") store.saveOpened(undefined);
-      const { screen, shown, nextStartsTimerSeconds } = await currentScreen(
-        store,
-        clock(),
-        store.opened(),
-      );
+      const { screen, shown } = await currentScreen(store, clock(), store.opened());
       const rendered = await renderer.render(screen);
       const frame = encodePng(rendered);
       const frameId = createHash("sha256")
@@ -166,9 +160,6 @@ export function createApp(
         .slice(0, 16);
       store.recordFrame(frameId, shown);
       const stops = rendered.stops.map(rectangleText);
-      const timerSlots = rendered.timerSlots.map(
-        (slot) => `${rectangleText(slot)},${slot.endsAtUnixSeconds}`,
-      );
       const now = clock();
       // Must match what the firmware's requestScheduledFrame sends.
       const scheduledWake = context.req.header(terminalHeaders.wakeReason) === "refresh";
@@ -177,10 +168,6 @@ export function createApp(
         [terminalHeaders.frameId]: frameId,
         [terminalHeaders.refreshKind]: shown.home && scheduledWake ? "full" : "partial",
         ...(stops.length > 0 && { [terminalHeaders.moveStops]: stops.join(" ") }),
-        ...(timerSlots.length > 0 && { [terminalHeaders.timerSlots]: timerSlots.join(" ") }),
-        ...(nextStartsTimerSeconds && {
-          [terminalHeaders.nextStartsTimerSeconds]: String(nextStartsTimerSeconds),
-        }),
         [terminalHeaders.glyphStrip]: (await loadGlyphStrip()).name,
         [terminalHeaders.utcOffsetMinutes]: String(-clock().getTimezoneOffset()),
         [terminalHeaders.nextWakeSeconds]: String(longestSleepSeconds),

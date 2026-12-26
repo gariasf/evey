@@ -20,10 +20,10 @@ after(async () => {
 test("the step sizes report prints the worst step and how many steps settled at each size", async () => {
   assert.deepEqual((await stepSizesReport(store, renderer)).split("\n"), [
     "fixture-chicken-vegetable-curry  brown   20 px",
-    "fixture-chicken-vegetable-curry  season  26 px",
+    "fixture-chicken-vegetable-curry  season  30 px",
     "worst: fixture-chicken-vegetable-curry brown 20 px",
     "39 px: 21",
-    "26 px: 1",
+    "30 px: 1",
     "20 px: 1",
   ]);
 });
@@ -49,7 +49,7 @@ test("a step that doesn't fit at the smallest type is reported, and the steps af
   assert.deepEqual(lines.slice(-5), [
     "worst: fixture-overflowing-step batter under 18 px",
     "39 px: 25",
-    "26 px: 1",
+    "30 px: 1",
     "20 px: 1",
     "under 18 px: 1",
   ]);
@@ -66,18 +66,9 @@ async function unfitAmong(steps: Omit<Step, "inputs">[]) {
   };
   return unfitSteps({ ...rice, source }, store.ingredient, renderer);
 }
-const walkAway = { minutes: 5, attention: "walk-away" } as const;
 
-test("a step that fits until an earlier step's timer is done is unfit", async () => {
-  const long = { id: "long", text: "stir ".repeat(290) };
-  assert.deepEqual(await unfitAmong([{ id: "rest", text: "Rest" }, long]), []);
-  assert.deepEqual(await unfitAmong([{ id: "rest", text: "Rest", timer: walkAway }, long]), [
-    "long",
-  ]);
-});
-
-test("a step that fits until its own timer from an earlier round is done is unfit", async () => {
-  const long = { id: "long", text: "stir ".repeat(200), timer: walkAway };
+test("a step that fits until its minutes show is unfit", async () => {
+  const long = { id: "long", text: "stir ".repeat(325) };
   assert.deepEqual(await unfitAmong([long]), []);
-  assert.deepEqual(await unfitAmong([{ ...long, roundCapacity: 1 }]), ["long"]);
+  assert.deepEqual(await unfitAmong([{ ...long, timer: { minutes: 5 } }]), ["long"]);
 });

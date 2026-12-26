@@ -2,6 +2,8 @@
 
 The terminal is a thin client of the server. Each Next, Grid, Back or long Move press is one HTTP request, and the reply is the next frame as a 1-bit PNG. The server holds the session and renders every pixel. The terminal keeps only what has to answer at once or survive an unreachable server: running timers and the buzzer, the Move highlight, the presses not yet answered, and its last frame. The owner decided this on 2026-12-02 in [Terminal–server protocol](https://github.com/gariasf/evey/issues/22), from [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md), TRMNL's pull contract in [`software-prior-art.md`](../research/software-prior-art.md) and the measurements of [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21).
 
+Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676), [#283](https://github.com/gariasf/evey/issues/283)): a session has no timers. The server holds none, and no reply names a timer slot or a timer that Next starts, so the terminal starts, shows and rings none. What this ADR says of timers and the buzzer below describes the firmware's own timer code, which nothing calls on any more and [#284](https://github.com/gariasf/evey/issues/284) removes.
+
 #21 settled the shape. With Wi-Fi power save off, a Next press showed a server-rendered step screen in 466 ms. The network finished inside the panel's 128 ms power-on: first byte at 10 ms, PNG decoded at 25 ms. While the panel powers off between presses, a frame fetched ahead of time would make no press faster, so prefetching would buy only offline stepping, at the cost of invalidating cached frames whenever a timer or the conductor changes the plan.
 
 ## Considered options
@@ -19,7 +21,7 @@ The terminal is a thin client of the server. Each Next, Grid, Back or long Move 
 
 ### Who holds what
 
-- **The server holds the session:** the steps done, the conductor, when each timer started, and the trail that Back and undo walk. It renders every pixel the terminal shows.
+- **The server holds the session:** the steps done, the conductor, and the trail that Back and undo walk (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676): it also held when each timer started). It renders every pixel the terminal shows.
 - **The terminal holds** running timers and the buzzer, the Move highlight, an outbox of presses not yet answered, and its last frame with that frame's metadata, all kept across deep sleep. It has no font of its own.
 
 ### Requests and replies
@@ -31,10 +33,10 @@ The terminal is a thin client of the server. Each Next, Grid, Back or long Move 
   - the frame id;
   - full or partial refresh;
   - the next wake, and how long a press keeps the terminal awake (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115));
-  - each timer slot: where its reading goes, and the timer's end time (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "where its number goes");
   - the Move stops;
-  - the timer that Next starts on this frame, if any;
   - the glyph strip's name.
+
+  Until 2026-12-26 they also carried each timer slot and the timer that Next starts ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676)).
 
   The `Date` header sets the terminal's clock, and the RTC keeps it through sleep. The server's UTC offset travels beside it, so the stamp shows the server's local time (added 2026-12-08, [#112](https://github.com/gariasf/evey/issues/112)).
 - **Whole frames only,** never changed regions. The server asks for a full refresh when home answers a wake the terminal scheduled, and a partial one otherwise, so no press flashes the panel. A terminal with no frame of its own, after a flash or a reset, draws its first with a full refresh whatever the reply asks (amended 2026-12-23, [#212](https://github.com/gariasf/evey/issues/212); it was "a full refresh at a session's start and end, and a partial one otherwise").
@@ -106,5 +108,5 @@ The terminal is a thin client of the server. Each Next, Grid, Back or long Move 
 - **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
 - **Not decided here:**
   - OTA updates; until then, firmware is flashed over USB.
-  - When an abandoned session ends. Decided since (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)): after 12 h with no press and no running timer, and the session still takes the fresh ingredients it used out of the pantry ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md), [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md)).
+  - When an abandoned session ends. Decided since (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)): after 12 h with no press, counted from when a walk-away step's minutes are over, and the session still takes the fresh ingredients it used out of the pantry ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md), [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md)).
   - The screens themselves.
