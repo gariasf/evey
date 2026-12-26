@@ -10,10 +10,11 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
 | (none)                     | `fog`                | Placed at a later milestone's charting   |
+| (none)                     | `now`                | The Now note (`tickets-loop.md`)         |
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
-`fog` belongs to this repo and is not one of the five roles.
+`fog` and `now` belong to this repo and are not among the five roles. `now` marks one issue, which a script rewrites: it is never triaged or closed. For `fog`:
 
 - **What it marks.** A ticket the owner has placed at a later milestone's charting and taken off the triage queue. The map's fog line, or the placing decision on the ticket, says where it waits.
 - **Charting.** Charting a milestone starts from `gh issue list --label fog --state open`.

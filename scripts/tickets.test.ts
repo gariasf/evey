@@ -1,0 +1,289 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { stage } from "./stage.ts";
+import {
+  choicesOf,
+  type Issue,
+  type PullRequest,
+  promptFor,
+  renderNow,
+  startable,
+} from "./tickets.ts";
+
+const issue = (
+  number: number,
+  more: Partial<Issue> & { label?: string; blockers?: number } = {},
+) => {
+  const { label = "ready-for-agent", blockers = 0, ...rest } = more;
+  return {
+    number,
+    title: `Ticket ${number}`,
+    html_url: `https://example.test/issues/${number}`,
+    state: "open",
+    labels: label.split(" ").map((name) => ({ name })),
+    assignees: [],
+    milestone: { title: "M1 Live" },
+    issue_dependencies_summary: { blocked_by: blockers },
+    ...rest,
+  } satisfies Issue;
+};
+
+const pullRequest = (number: number, body: string): PullRequest => ({
+  number,
+  title: `PR ${number}`,
+  html_url: `https://example.test/pull/${number}`,
+  body,
+  merged_at: "2026-01-02T10:00:00Z",
+});
+
+const numbers = (issues: Issue[]) => issues.map(({ number }) => number);
+
+test("startable takes unblocked, unassigned agent tickets, lowest number first", () => {
+  const issues = [
+    issue(5),
+    issue(4, { blockers: 1 }),
+    issue(3, { assignees: [{ login: "someone" }] }),
+    issue(2, { label: "ready-for-human" }),
+    issue(1, { label: "wayfinder:grilling ready-for-agent" }),
+    issue(0, { label: "wayfinder:prototype ready-for-agent" }),
+  ];
+  assert.deepEqual(numbers(startable(issues, ["M1 Live"])), [0, 5]);
+});
+
+test("the next milestone starts only once the live one waits on the owner alone", () => {
+  const next = issue(9, { milestone: { title: "M10 Next" } });
+  const later = issue(8, { milestone: { title: "M11 Later" } });
+  const milestones = ["M11 Later", "M10 Next", "M9 Live"];
+  const live = (more: object) => issue(1, { milestone: { title: "M9 Live" }, ...more });
+
+  assert.deepEqual(numbers(startable([next, live({ blockers: 1 })], milestones)), []);
+  assert.deepEqual(numbers(startable([next, live({ label: "ready-for-human" })], milestones)), [9]);
+  assert.deepEqual(numbers(startable([later], milestones)), []);
+});
+
+test("a build ticket starts with /implement, a map ticket with Resolve", () => {
+  assert.equal(promptFor(issue(7)), "/mattpocock-skills:implement #7");
+  assert.equal(promptFor(issue(7, { label: "wayfinder:prototype" })), "Resolve #7");
+});
+
+test("a PR's choices are read from its section, and from the older paragraph", () => {
+  assert.deepEqual(
+    choicesOf(
+      "## Choices\r\n\r\n- **A.** One.\r\n  More.\r\n- **B.** Two.\r\n\r\n## Decide\r\n\r\n- C",
+    ),
+    ["- **A.** One.", "- **B.** Two."],
+  );
+  assert.deepEqual(choicesOf("Choices made on the way:\n\n- **A.** One.\n\n## Screens"), [
+    "- **A.** One.",
+  ]);
+  assert.deepEqual(choicesOf("## Choices\n\nNone.\n\n## Decide"), []);
+  assert.deepEqual(choicesOf(null), []);
+});
+
+test("the note says what waits, naming a ticket's PR in place of the ticket", () => {
+  const note = renderNow(
+    [
+      issue(1, { label: "ready-for-human" }),
+      issue(2, { label: "ready-for-human" }),
+      issue(3, { label: "ready-for-human", blockers: 2 }),
+      issue(4, { assignees: [{ login: "someone" }] }),
+      issue(5),
+    ],
+    ["M1 Live"],
+    [pullRequest(20, "Closes #2\n\n## Decide\n\n- Look at it.")],
+    [pullRequest(10, "## Choices\n\n- **A.** One.\n")],
+    new Date("2026-01-03T09:05:00Z"),
+  );
+  assert.equal(
+    note,
+    `## Waiting on you
+
+- [PR 20](https://example.test/pull/20): see its Decide
+- [Ticket 1](https://example.test/issues/1)
+
+## Started, not finished
+
+- [Ticket 4](https://example.test/issues/4)
+
+## Can start now
+
+- [Ticket 5](https://example.test/issues/5)
+
+## Shipped last
+
+- 2026-01-02 [PR 10](https://example.test/pull/10)
+
+## Choices agents made in those
+
+**[PR 10](https://example.test/pull/10)**
+- **A.** One.
+
+_Written by \`npm run now\` on 2026-01-03 09:05 UTC. Edits here are overwritten._
+`,
+  );
+});
+
+const succeed = `console.log(JSON.stringify({ is_error: false }));`;
+
+/** A session that pushes a file on a branch and opens a PR for its ticket. */
+const build = (file: string, text: string, decide = "None: a small change.") => `
+  const { execFileSync } = require("node:child_process");
+  const { writeFileSync, mkdirSync } = require("node:fs");
+  const { dirname } = require("node:path");
+  const run = (command, ...args) => execFileSync(command, args, { stdio: ["ignore", "ignore", "pipe"] });
+  mkdirSync(dirname(${JSON.stringify(file)}), { recursive: true });
+  writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(text)});
+  try {
+    run("git", "switch", "--quiet", "--create", "ticket-" + issue.number);
+    run("git", "add", "--all");
+    run("git", "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "--quiet", "--message", "Build");
+    run("git", "push", "--quiet", "origin", "HEAD");
+    run("gh", "pr", "create", "--title", "Build " + issue.number, "--body", "Closes #" + issue.number + ${JSON.stringify(`\n\n## Decide\n\n${decide}\n`)});
+  } catch (error) {
+    note("refused", String(error.stderr));
+  }
+  ${succeed}`;
+
+const labels = (item: Issue) => item.labels.map(({ name }) => name);
+
+test("the loop merges what passes, ticket after ticket", () => {
+  const loop = stage([issue(1), issue(2)], build("server/new.ts", "export const five = 5;\n"));
+  const result = loop.run();
+  assert.equal(result.status, 0, result.stderr);
+  const { issues, comments, prompts, pulls, refused } = loop.read();
+
+  assert.deepEqual(refused, []);
+  assert.deepEqual(prompts, ["/mattpocock-skills:implement #1", "/mattpocock-skills:implement #2"]);
+  assert.deepEqual(
+    pulls.map((pull: { merge: object }) => pull.merge),
+    [1, 2].map((number) => ({
+      sha: `head-${number}`,
+      merge_method: "squash",
+      commit_title: `Build ${number} (#${200 + number})`,
+      commit_message: `Closes #${number}\n\n## Decide\n\nNone: a small change.\n`,
+    })),
+  );
+  assert.deepEqual(comments, []);
+  assert.equal(loop.hasWorktree(1), false);
+  assert.equal(issues.filter((item: Issue) => labels(item).includes("now")).length, 1);
+});
+
+test("the loop leaves a PR to the owner on the session's word, a path's or the second reader's", () => {
+  const plain = "export const five = 5;\n";
+  const cases: [string, string, object, RegExp][] = [
+    [build("server/new.ts", plain, "- Is it high enough?"), "asked", {}, /Decide asks the owner/],
+    [build("docs/adr/0099-new.md", "# New\n"), "adr", {}, /It changes an ADR/],
+    [
+      build("server/new.ts", plain),
+      "read",
+      { merge: { stop: true, reasons: ["It drops stored counts."] } },
+      /It drops stored counts/,
+    ],
+    [build("server/new.ts", plain), "silent", { merge: "broken" }, /second reader could not run/],
+  ];
+  for (const [claude, name, verdicts, reason] of cases) {
+    const loop = stage([issue(1)], claude, verdicts);
+    const result = loop.run();
+    assert.equal(result.status, 0, result.stderr);
+    const { issues, comments, pulls } = loop.read();
+    assert.equal(pulls.length, 1, name);
+    assert.equal(pulls[0].merge, undefined, name);
+    assert.match(comments[0], reason, name);
+    assert.deepEqual(labels(issues[0]), ["ready-for-human"], name);
+    assert.equal(loop.hasWorktree(1), true, name);
+  }
+});
+
+test("a PR from a fork that names the ticket is never merged", () => {
+  const loop = stage([issue(1)], succeed, {}, [
+    { ...pullRequest(66, "Closes #1\n\n## Decide\n\nNone."), fork: true },
+  ]);
+  assert.equal(loop.run().status, 0);
+  const { comments, pulls } = loop.read();
+  assert.equal(pulls[0].merge, undefined);
+  assert.match(comments[0], /It has no open PR/);
+});
+
+test("a session can publish nothing private, nor anything unchecked", () => {
+  const secret = `const key = "ghp_${"a1B2".repeat(9)}";\n`;
+  const cases: [string, string, object, RegExp][] = [
+    ["a secret", secret, {}, /a GitHub token/],
+    ["the home folder", "// /home/invented-owner/notes\n", {}, /private terms/],
+    ["judged private", "Shop: x\n", { publish: { stop: true, reasons: ["A shop."] } }, /A shop/],
+    ["no judge", "export {};\n", { publish: "broken" }, /nothing is published without it/],
+  ];
+  for (const [name, text, verdicts, reason] of cases) {
+    const loop = stage([issue(1)], build("server/new.ts", text), verdicts);
+    loop.run();
+    const { pulls, refused } = loop.read();
+    assert.equal(refused.length, 1, name);
+    assert.match(refused[0], reason, name);
+    assert.doesNotMatch(refused[0], /ghp_/, name);
+    assert.deepEqual(pulls, [], name);
+    assert.deepEqual(loop.branches(), ["main"], name);
+  }
+});
+
+test("a secret taken out in a later commit is still refused, and so are the ways round", () => {
+  const loop = stage(
+    [issue(1)],
+    `const { spawnSync } = require("node:child_process");
+     const attempt = (line) => {
+       const { status, stderr } = spawnSync("sh", ["-c", line], { encoding: "utf8" });
+       if (status !== 0) note("refused", stderr);
+     };
+     const commit = "git add -A && git -c user.name=t -c user.email=t@example.test commit -qm x";
+     attempt("git switch -qc side && echo ghp_${"a1B2".repeat(9)} > a && " + commit + " && rm a && " + commit);
+     attempt("git push -q origin HEAD");
+     attempt("git update-ref refs/remotes/origin/side HEAD && git push -q origin HEAD");
+     attempt("git push -q --no-verify origin HEAD");
+     attempt("git -c core.hooksPath=/dev/null push -q origin HEAD");
+     attempt("git switch -q --detach origin/main && echo > b.bin && printf '\\\\000' > b.bin && " + commit + "; git push -q origin HEAD:refs/heads/other");
+     attempt("git push -q origin origin/main:refs/tags/v1");
+     attempt("git switch -q --detach origin/main && echo x > c && " + commit + "; git push -q origin HEAD:main");
+     attempt("gh pr merge 1 --squash");
+     attempt("echo ghp_${"a1B2".repeat(9)} | gh issue comment 1 --body-file -");
+     ${succeed}`,
+  );
+  const before = loop.main();
+  loop.run();
+  const { refused, comments } = loop.read();
+  assert.equal(refused.length, 9, refused.join("\n"));
+  assert.deepEqual(loop.branches(), ["main"]);
+  assert.equal(loop.main(), before);
+  assert.equal(comments.length, 1);
+  assert.match(comments[0], /waits on the owner/);
+});
+
+test("the loop stops at --max, and after two tickets in a row that stay open", () => {
+  const limited = stage([issue(1), issue(2)], `issue.state = "closed"; save(); ${succeed}`);
+  assert.equal(limited.run("--max", "1").status, 0);
+  assert.equal(limited.read().prompts.length, 1);
+
+  const stuck = stage([issue(1), issue(2), issue(3)], succeed);
+  assert.equal(stuck.run().status, 0);
+  assert.equal(stuck.read().prompts.length, 2);
+});
+
+test("a Claude Code that fails before any work leaves its ticket startable", () => {
+  const loop = stage([issue(1), issue(2)], `console.log(JSON.stringify({ is_error: true }));`);
+  assert.equal(loop.run().status, 1);
+  const { issues, comments, prompts } = loop.read();
+  assert.equal(prompts.length, 1);
+  assert.deepEqual(numbers(startable(issues, ["M1 Live"])), [1, 2]);
+  assert.deepEqual(comments, []);
+  assert.equal(loop.hasWorktree(1), false);
+});
+
+test("a Claude Code cut off in the middle keeps its work and ends the loop", () => {
+  const loop = stage(
+    [issue(1), issue(2)],
+    `fs.writeFileSync("half-done.txt", ""); console.log(JSON.stringify({ is_error: true }));`,
+  );
+  assert.equal(loop.run().status, 0);
+  const { issues, comments, prompts } = loop.read();
+  assert.equal(prompts.length, 1);
+  assert.match(comments[0], /cut off/);
+  assert.deepEqual(labels(issues[0]), ["ready-for-human"]);
+  assert.equal(loop.hasWorktree(1), true);
+});
