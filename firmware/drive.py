@@ -20,9 +20,7 @@ router_probe_timeout_s = 0.2
 cue_plug_in_after_s = 20
 outage_press_interval_s = 2
 reconnect_timeout_s = 900
-timer_press_limit = 12
-ring_to_sleep_timeout_s = 900
-wake_to_frame_timeout_s = 60
+undo_press_limit = 3
 closed_port = 1
 press_outcomes = ("press ", "press_failed", "press_dropped", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
@@ -298,49 +296,6 @@ def press(keys_and_frames):
         print(f"{key_or_frame}: {outcome}", flush=True)
 
 
-def timer(timeout_s, frames_directory=None):
-    start_s = time.monotonic()
-
-    def log(line):
-        print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
-
-    def log_until(prefix, wait_s):
-        deadline_s = time.monotonic() + wait_s
-        while time.monotonic() < deadline_s:
-            line = read_line()
-            if line is None:
-                continue
-            log(line)
-            if line.startswith(prefix):
-                return line
-        return None
-
-    for _ in range(timer_press_limit):
-        send("press next")
-        lines = wait_for(("press ", "press_failed"), timeout_s=30)
-        for line in lines:
-            log(line)
-        if any(line.startswith("timer_started") for line in lines):
-            break
-    else:
-        sys.exit("timer stopped: no press started a timer")
-    frames = Path(frames_directory) if frames_directory else None
-    if frames:
-        save_frame(frames / "timer-started.png")
-    line = log_until(("wake cause=", "ring_done") if frames else "ring_done", timeout_s)
-    if line and line.startswith("wake cause="):
-        log_until(("shown ", "unchanged ", "refresh_failed"), wake_to_frame_timeout_s)
-        save_frame(frames / "asleep.png", saved=True)
-        save_frame(frames / "woken.png")
-        line = log_until("ring_done", timeout_s)
-    if not line:
-        sys.exit("timer stopped: the ring did not end before the timeout")
-    if frames:
-        save_frame(frames / "ring-done.png")
-    if not log_until("deep_sleep", ring_to_sleep_timeout_s):
-        sys.exit("timer stopped: the board did not sleep after the ring")
-
-
 def undo():
     start_s = time.monotonic()
 
@@ -361,35 +316,29 @@ def undo():
             sys.exit("undo stopped: the board gave no status")
         return fields(line)
 
-    for _ in range(timer_press_limit):
+    for _ in range(undo_press_limit):
         frame_before = board_status()["frame_id"]
-        lines = press_key("next", ("press ", "press_failed"))
-        if not lines or not lines[-1].startswith("press "):
-            sys.exit("undo stopped: the server did not answer Next")
-        if any(line.startswith("timer_started") for line in lines):
+        stepped = last_line_if(press_key("next", ("press ", "press_failed")), "press ")
+        if not stepped or fields(stepped)["frame_id"] == frame_before:
+            sys.exit("undo stopped: the server did not answer Next with another frame")
+        undone = last_line_if(press_key("long-move", ("press ", "press_failed")), "press ")
+        if undone and fields(undone)["frame_id"] == frame_before:
             break
     else:
-        sys.exit("undo stopped: no press started a timer")
-    timers_after_next = int(fields(lines[-1])["timers"])
-    undone = last_line_if(press_key("long-move", ("press ", "press_failed")), "press ")
-    if not undone or fields(undone)["frame_id"] != frame_before:
         sys.exit(f"undo stopped: the frame did not go back to {frame_before}")
-    if int(fields(undone)["timers"]) != timers_after_next - 1:
-        sys.exit("undo stopped: the undone step's timer is still running")
 
     settings = board_status()
     ask(f"server {settings['server']} {closed_port}", "server ", "server name=")
     try:
-        lines = press_key("next", ("press_failed",))
-        if not any(line.startswith("timer_started") for line in lines):
-            sys.exit("undo stopped: Next in the outbox started no timer")
-        lines = press_key("long-move", ("timer_dropped", "press_ignored"))
-        if not last_line_if(lines, "timer_dropped") or not any(line.startswith("press_dropped") for line in lines):
-            sys.exit("undo stopped: the press in the outbox was not dropped with its timer")
+        press_key("next", ("press_failed",))
+        if not last_line_if(press_key("long-move", ("press_dropped", "press_ignored")), "press_dropped"):
+            sys.exit("undo stopped: the press in the outbox was not dropped")
+        if board_status()["frame_id"] != frame_before:
+            sys.exit("undo stopped: the dropped press changed the frame")
     finally:
         ask(f"server {settings['server']} {settings['port']}", "server ", "server name=")
-    lines = press_key("next", ("press ", "press_failed"))
-    if not any(line.startswith("timer_started") for line in lines) or not lines[-1].startswith("press "):
+    retaken = last_line_if(press_key("next", ("press ", "press_failed")), "press ")
+    if not retaken or fields(retaken)["frame_id"] != fields(stepped)["frame_id"]:
         sys.exit("undo stopped: the server did not take Next on the same step after the drop")
     print(f"undo frame_id={frame_before} server=undone outbox=dropped", flush=True)
 
@@ -424,8 +373,6 @@ elif command == "press":
     press(sys.argv[3:])
 elif command == "undo":
     undo()
-elif command == "timer":
-    timer(float(sys.argv[3]), *sys.argv[4:5])
 elif command == "frame":
     save_frame(sys.argv[3], saved=sys.argv[4:5] == ["saved"])
 elif command == "console":
