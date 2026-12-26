@@ -30,6 +30,7 @@ export function page(section: Section, body: unknown) {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="evey">
 <link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='30 31 120 120'%3E%3Crect x='30' y='31' width='120' height='120' rx='24' fill='%231d1a16'/%3E%3Cg fill='%23f2efe9'%3E%3Cpath d='M86 65V53a4 4 0 0 1 8 0v12z'/%3E%3Crect x='46' y='61' width='88' height='9' rx='4.5'/%3E%3Crect x='39' y='91' width='102' height='8' rx='4'/%3E%3Crect x='51' y='76' width='78' height='58' rx='5'/%3E%3C/g%3E%3C/svg%3E">
 <title>evey · ${sectionTitles[section]}</title>
 <style>
 /* A sheet is a white box on the paper ground: a list, a group of folds, a set of fields. */
