@@ -11,8 +11,9 @@ Starts one Claude Code session per startable ticket, one after another, each in 
 - **Permissions.** Sessions run in Claude Code's auto mode and can't merge. What they publish is checked first, and the loop merges, both as below.
 - **A ticket that closes** has its worktree removed, and the next one starts.
 - **A ticket that stays open** changes from `ready-for-agent` to `ready-for-human`. A comment on it gives the command that resumes the session and says how to hand the ticket back to agents. Two in a row end the loop, and so does a Claude Code that fails, as at a usage limit. A resumed session is an ordinary one: the checks below are not in front of it.
-- **Stopping it** with Ctrl-C stops the session too. Its ticket stays assigned and its worktree stays, so the note lists it under "Started, not finished". To start it again, remove both.
-- **What a session printed last** is in `.git/tickets/<n>.json`.
+- **Stopping it.** Ctrl-C once: the ticket under way goes through to its end, merge included, and no other starts. Ctrl-C again: the session ends now. Its work stays in its worktree, nothing more is merged, and its ticket goes to the owner with the command that resumes it; a ticket nothing was done on can simply start again. Closing the pane does the same as the second Ctrl-C.
+- **A session that runs for two hours** is stopped in the same way, and the loop goes on.
+- **What a session does** shows as it happens, a line per step. All of it, its subagents' steps too, is in `.git/tickets/<n>.jsonl`.
 
 ## What merges without the owner
 

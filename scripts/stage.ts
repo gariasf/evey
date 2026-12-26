@@ -1,6 +1,6 @@
 // The tests' stage for the ticket loop: a real git repository and clone, a `gh` that keeps
 // GitHub's side in a file, and a `claude` whose sessions and verdicts are scripted.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,7 @@ export function stage(
       pulls,
       comments: [],
       prompts: [],
+      sessions: [],
       refused: [],
       verdicts: { publish: fine, merge: fine, ...verdicts },
     }),
@@ -114,14 +115,39 @@ ${script}`,
   );
 
   const { GH_TOKEN: _, GITHUB_TOKEN: __, ...env } = process.env;
+  const loop = join(import.meta.dirname, "tickets.ts");
+  const options = {
+    cwd: checkout,
+    env: { ...env, HOME: "/home/invented-owner", PATH: `${join(root, "bin")}:${env.PATH}` },
+  };
+  const read = () => JSON.parse(readFileSync(file, "utf8"));
+  const pause = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
   return {
     run: (...args: string[]) =>
-      spawnSync(process.execPath, [join(import.meta.dirname, "tickets.ts"), ...args], {
-        cwd: checkout,
-        encoding: "utf8",
-        env: { ...env, HOME: "/home/invented-owner", PATH: `${join(root, "bin")}:${env.PATH}` },
-      }),
-    read: () => JSON.parse(readFileSync(file, "utf8")),
+      spawnSync(process.execPath, [loop, ...args], { ...options, encoding: "utf8" }),
+    /** Runs the loop, signals it once its first session works, and waits until all of it ended. */
+    async interrupt(...signals: NodeJS.Signals[]) {
+      const front = spawn(process.execPath, [loop], {
+        ...options,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let output = "";
+      // The loop holds these pipes too, so they close when it has ended as well.
+      const ended = new Promise((done) => front.on("close", done));
+      for (const stream of [front.stdout, front.stderr]) {
+        stream.on("data", (chunk) => {
+          output += chunk;
+        });
+      }
+      while (!output.includes("Building it.")) await pause(50);
+      for (const signal of signals) {
+        front.kill(signal);
+        await pause(900);
+      }
+      await ended;
+      return output;
+    },
+    read,
     hasWorktree: (number: number) => existsSync(join(root, `evey-${number}`)),
     branches: () => git(origin, "branch", "--format=%(refname:short)").split("\n"),
     main: () => git(origin, "rev-parse", "main"),
