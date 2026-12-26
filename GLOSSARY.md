@@ -61,6 +61,10 @@ _Avoid_: private corpus, private repo
 **Ingredient**:
 A food a recipe uses, known by one name everywhere: on the terminal and in recipes, the pantry and the shopping list.
 
+**Optional ingredient**:
+An ingredient a recipe can be cooked without, marked on the recipe's own ingredient line: the source says so, or the dish is whole without it. The same ingredient may be needed in another recipe.
+_Avoid_: garnish (one kind of it), extra
+
 **Step**:
 One instruction in a recipe. Its inputs are ingredients and the results of earlier steps. Its result goes into exactly one later step, or is the finished dish.
 
@@ -79,7 +83,7 @@ What tells the cook a step is finished, such as "until translucent".
 _Avoid_: doneness, until-condition
 
 **Addition**:
-Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, session ordering, or the equipment a step occupies, its heat and its round capacity.
+Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, session ordering, an ingredient's optional mark, or the equipment a step occupies, its heat and its round capacity.
 
 **Adaptation**:
 A labelled change to a recipe so that it keeps a diet rule.
@@ -186,7 +190,7 @@ How long a fresh ingredient stays in the pantry after it comes in.
 _Avoid_: expiry
 
 **Can cook now**:
-A recipe whose ingredients are all in the pantry and that needs nothing the owner does not own. Food another planned recipe also uses still counts.
+A recipe whose ingredients, optional ones aside, are all in the pantry and that needs nothing the owner does not own. Food another planned recipe also uses still counts.
 _Avoid_: crafting, cookable
 
 **One item away**:

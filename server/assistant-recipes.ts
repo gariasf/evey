@@ -27,10 +27,11 @@ export function whatCanBeCooked(store: Store, now: Date, { withinMinutes }: Cook
   const recipesIn = (cookGroup: CookGroup) =>
     options
       .filter(({ group }) => group === cookGroup)
-      .map(({ recipe, minutesToEating, missing, notOwned }) => ({
+      .map(({ recipe, minutesToEating, missing, goesWithout, notOwned }) => ({
         name: recipe.source.name.english,
         minutesToEating,
         missing: missing.map(({ name }) => name),
+        ...(goesWithout.length > 0 && { goesWithout: goesWithout.map(({ name }) => name) }),
         notOwned,
       }));
   return {

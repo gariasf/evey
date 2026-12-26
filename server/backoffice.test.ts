@@ -813,6 +813,12 @@ test("the prompt names the heat levels and the equipment that needs a heat", asy
   assert.ok(prompt.includes("heat?: string"));
 });
 
+test("the prompt says when an ingredient line is optional", async () => {
+  const prompt = promptShown(await freshBackoffice().page("/recipes/add"));
+  assert.match(prompt, /^- optional is true when the source says so, or when the dish is whole/m);
+  assert.ok(prompt.includes("optional?: boolean"));
+});
+
 test("the prompt holds no shop or on-hand state", async () => {
   const backofficeApp = freshBackoffice();
   const before = promptShown(await backofficeApp.page("/recipes/add"));
@@ -924,6 +930,12 @@ const refusedPastes: [string, string, (document: ToastDocument) => void][] = [
     "an excluded food as an ingredient",
     "no excluded food: prawn in ingredient line egg",
     ({ source }) => Object.assign(source.ingredients[0], { ingredientKey: "raw-prawns" }),
+  ],
+  [
+    "an excluded food on an optional line",
+    "no excluded food: prawn in ingredient line egg",
+    ({ source }) =>
+      Object.assign(source.ingredients[0], { ingredientKey: "raw-prawns", optional: true }),
   ],
   [
     "an excluded food in a line's note",
@@ -1389,6 +1401,28 @@ test("a recipe's document, taken from its page and pasted unchanged, reaches rev
   assert.equal((await approve()).headers.get("location"), `/recipes/${porkId}`);
   assert.deepEqual(store.recipes(), recipesBefore);
   assert.deepEqual(inputKindsLogged(store), []);
+});
+
+test("a pasted document's optional line is marked in review and on the recipe's page, and still is once taken from there and approved again", async () => {
+  const backofficeApp = freshBackoffice();
+  const document = toastDocument();
+  Object.assign(document.source.ingredients[1], { optional: true });
+  const pasted = JSON.stringify(document);
+  const marked = ["2 egg", "10 g butter (optional) soft"];
+  const review = await (await backofficeApp.post("/recipes/review", { pasted })).text();
+  assert.deepEqual(linesUnder("Ingredients", review), marked);
+  const approval = await backofficeApp.post("/recipes/approve", { pasted });
+  const path = approval.headers.get("location") ?? assert.fail("not approved");
+  const id = path.replace("/recipes/", "");
+  assert.deepEqual(linesUnder("Ingredients", await backofficeApp.page(path)), marked);
+  const correction = await correctionOf(backofficeApp, id, ({ source }) => {
+    source.notes = ["Use a hot pan."];
+  });
+  assert.deepEqual(linesUnder("Ingredients", correction.review), marked);
+  assert.equal((await correction.approve()).status, 303);
+  const page = await backofficeApp.page(path);
+  assert.ok(page.includes("Use a hot pan."));
+  assert.deepEqual(linesUnder("Ingredients", page), marked);
 });
 
 test("review says when a correction takes away the recipe's link to its source, and only then", async () => {
@@ -2296,6 +2330,62 @@ test("an ingredient on two lines counts once, and one with no shop is never miss
   const groups = pickerGroups(await backofficeApp.page("/week"));
   assert.deepEqual(groups["One item away"], ["Quick cucumber pickle | needs cucumber"]);
   assert.deepEqual(groups["Can cook now"], ["Tofu miso soup"], "its water has no shop");
+});
+
+function markOptional(
+  { store: freshStore }: { store: Store },
+  recipeId: string,
+  ...lineIds: string[]
+) {
+  const recipe = freshStore.recipe(recipeId) ?? assert.fail(recipeId);
+  const ingredients = recipe.source.ingredients.map((line) =>
+    lineIds.includes(line.id) ? { ...line, optional: true } : line,
+  );
+  const marked = { ...recipe, source: { ...recipe.source, ingredients } };
+  assert.deepEqual(freshStore.importRecipe(marked), []);
+}
+
+test("a dish that lacks only optional ingredients can be cooked now, and its picker row and planned line name what it goes without", async () => {
+  const [cucumber] = cucumberPickle;
+  const backofficeApp = await weekWithOnHand(cucumber, ...misoSoup);
+  markOptional(backofficeApp, cucumberId, "salt");
+  await backofficeApp.post("/plan", { recipe: cucumberId, multiplier: "1" });
+  const week = await backofficeApp.page("/week");
+  assert.deepEqual(pickerGroups(week)["Can cook now"], ["Quick cucumber pickle", "Tofu miso soup"]);
+  assert.match(week, /<span class="quiet">without salt · 2 steps<\/span>/);
+  assert.deepEqual(await planNeeds(backofficeApp), [
+    "Quick cucumber pickle | can cook now · without salt",
+  ]);
+  await backofficeApp.tapOnKitchen(cucumber);
+  assert.match(
+    await backofficeApp.page("/week"),
+    /<span class="quiet">needs cucumber · without salt · 2 steps<\/span>/,
+  );
+  assert.deepEqual(await planNeeds(backofficeApp), [
+    "Quick cucumber pickle | needs cucumber · without salt",
+  ]);
+});
+
+test("an ingredient on two lines of a recipe, one of them optional, counts as needed", async () => {
+  const backofficeApp = await weekWithOnHand("salt");
+  importWithLineTwice(backofficeApp, cucumberId, "cucumber");
+  markOptional(backofficeApp, cucumberId, "second-cucumber");
+  const week = await backofficeApp.page("/week");
+  assert.deepEqual(pickerGroups(week)["One item away"], ["Quick cucumber pickle | needs cucumber"]);
+  assert.doesNotMatch(week, /without cucumber/);
+});
+
+test("Shopping marks an optional ingredient, and no longer once another planned recipe needs it", async () => {
+  const backofficeApp = freshBackoffice();
+  markOptional(backofficeApp, cucumberId, "salt");
+  await backofficeApp.post("/plan", { recipe: cucumberId, multiplier: "1" });
+  const saltLine = async () =>
+    linesOf(await backofficeApp.page("/shopping"), "supermarket").toBuy.find((line) =>
+      line.startsWith("salt"),
+    );
+  assert.equal(await saltLine(), "salt optional 1 tsp");
+  await backofficeApp.post("/plan", { recipe: porkId, multiplier: "1" });
+  assert.equal(await saltLine(), "salt 1 tsp");
 });
 
 test("a sub-recipe's dish is never missing, even one a shop sells", async () => {

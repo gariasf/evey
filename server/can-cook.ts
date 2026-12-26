@@ -11,8 +11,10 @@ export type CookGroup = (typeof cookGroups)[number];
 export type CookOption = {
   recipe: RecipeDocument;
   group: CookGroup;
-  // Each distinct ingredient not on hand.
+  // Each distinct ingredient not on hand that the recipe needs.
   missing: Ingredient[];
+  // Each distinct ingredient not on hand that the recipe has only on optional lines.
+  goesWithout: Ingredient[];
   notOwned: string[];
   minutesToEating: number;
   stepCount: number;
@@ -31,12 +33,13 @@ export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): 
   return store
     .recipes()
     .map((recipe) => {
-      const missing = missingIngredients(recipe, notOnHandByKey);
+      const { missing, goesWithout } = missingIngredients(recipe, notOnHandByKey);
       const itemsNotOwned = notOwned(store, recipe);
       return {
         recipe,
         group: groupOf(missing.length, itemsNotOwned.length),
         missing,
+        goesWithout,
         notOwned: itemsNotOwned,
         minutesToEating: timeToEatingMinutes(recipe),
         stepCount: recipe.source.steps.length,
@@ -55,14 +58,15 @@ export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): 
     );
 }
 
-function missingIngredients(
-  recipe: RecipeDocument,
-  notOnHandByKey: Map<string, Ingredient>,
-): Ingredient[] {
-  const keys = recipe.source.ingredients
-    .filter((line) => line.subRecipeId === undefined)
-    .map((line) => line.ingredientKey);
-  return [...new Set(keys)].flatMap((key) => notOnHandByKey.get(key) ?? []);
+function missingIngredients(recipe: RecipeDocument, notOnHandByKey: Map<string, Ingredient>) {
+  const lines = recipe.source.ingredients.filter((line) => line.subRecipeId === undefined);
+  const neededKeys = new Set(
+    lines.filter(({ optional }) => !optional).map((line) => line.ingredientKey),
+  );
+  const optionalKeys = new Set(lines.map((line) => line.ingredientKey)).difference(neededKeys);
+  const notOnHand = (keys: Set<string>) =>
+    [...keys].flatMap((key) => notOnHandByKey.get(key) ?? []);
+  return { missing: notOnHand(neededKeys), goesWithout: notOnHand(optionalKeys) };
 }
 
 function groupOf(missingCount: number, notOwnedCount: number): CookGroup {

@@ -23,6 +23,15 @@ function fixtureStore() {
   return openLiveOrFixtureStore(undefined, fixtureStorePath());
 }
 
+function markOptional(store: Store, recipeId: string, ...lineIds: string[]) {
+  const recipe = store.recipe(recipeId) ?? assert.fail(recipeId);
+  const ingredients = recipe.source.ingredients.map((line) =>
+    lineIds.includes(line.id) ? { ...line, optional: true } : line,
+  );
+  const marked = { ...recipe, source: { ...recipe.source, ingredients } };
+  assert.deepEqual(store.importRecipe(marked), []);
+}
+
 const lineText = ({ ingredient, amounts }: ShoppingLine) =>
   amounts ? `${ingredient.name}: ${amounts}` : ingredient.name;
 
@@ -147,6 +156,26 @@ test("a flagged-out staple is to buy, with an amount only when a planned recipe 
     toBuy: ["mirin: 2 tbsp", "soy sauce: 2 tbsp"],
     onHand: [],
   });
+  store.close();
+});
+
+test("an ingredient is optional while no planned recipe needs it and it isn't flagged out", () => {
+  const store = fixtureStore();
+  markOptional(store, "fixture-cucumber-pickle", "cucumber", "salt");
+  markOptional(store, "fixture-chicken-cabbage-pancake", "mayonnaise");
+  const optionalKeys = () =>
+    shoppingList(store, saturdayMorning)
+      .flatMap(({ toBuy, onHand }) => [...toBuy, ...onHand])
+      .filter(({ optional }) => optional)
+      .map(({ ingredient }) => ingredient.key)
+      .sort();
+  store.planRecipe("fixture-cucumber-pickle", saturdayMorning, 1);
+  store.planRecipe("fixture-chicken-cabbage-pancake", saturdayMorning, 1);
+  assert.deepEqual(optionalKeys(), ["cucumber", "mayonnaise", "salt"]);
+  store.planRecipe("fixture-ginger-pork-bowl", saturdayMorning, 1);
+  assert.deepEqual(optionalKeys(), ["cucumber", "mayonnaise"], "the pork bowl needs salt");
+  store.takeOut("mayonnaise", saturdayMorning);
+  assert.deepEqual(optionalKeys(), ["cucumber"], "mayonnaise is flagged out");
   store.close();
 });
 

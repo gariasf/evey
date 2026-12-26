@@ -147,7 +147,7 @@ function ingredientLabel(
   multiplier: number,
 ) {
   const { quantityText, name } = shownIngredient(line, ingredientByKey, multiplier);
-  return html`<b>${quantityText}</b> ${name}`;
+  return html`<b>${quantityText}</b> ${name}${line.optional && html` <i>(optional)</i>`}`;
 }
 
 export const equipmentName = (kind: string) => kind.replaceAll("-", " ");

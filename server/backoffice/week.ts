@@ -37,14 +37,22 @@ function toBuyLabel({ group, missing }: CookOption) {
   return group === "one item away" ? `needs ${missing[0].name}` : `${missing.length} to buy`;
 }
 
+function withoutLabel({ goesWithout }: CookOption) {
+  return goesWithout.length > 0 && `without ${goesWithout.map(({ name }) => name).join(", ")}`;
+}
+
 function pickerLabel(cookOption: CookOption) {
   const { stepCount, timesCooked } = cookOption;
   const steps = `${stepCount} ${stepCount === 1 ? "step" : "steps"}`;
-  return [toBuyLabel(cookOption), steps, cookedLabel(timesCooked)].filter(Boolean).join(" · ");
+  return [toBuyLabel(cookOption), withoutLabel(cookOption), steps, cookedLabel(timesCooked)]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function plannedLabel(cookOption: CookOption) {
-  return cookOption.group === "can cook now" ? "can cook now" : toBuyLabel(cookOption);
+  const { group } = cookOption;
+  const label = group === "can cook now" ? group : toBuyLabel(cookOption);
+  return [label, withoutLabel(cookOption)].filter(Boolean).join(" · ");
 }
 
 const quietSpans = (labels: (string | undefined)[]) =>
