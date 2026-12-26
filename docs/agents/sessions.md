@@ -9,7 +9,7 @@ Which skill starts which kind of session, and when.
 | Situation | Start with | Output | Next |
 |---|---|---|---|
 | Build a ticket (most sessions) | `/implement #<n>`, or "Work the frontier per docs/agents/workflow.md Session start" | Local `/code-review`, then a draft PR, marked ready when CI is green | Agent merges |
-| Build tickets one after another, unattended | `npm run tickets` in a terminal (`docs/agents/tickets-loop.md`) | Merged PRs, and tickets that wait on the owner | The Now note |
+| Build tickets one after another, unattended | `npm run tickets` in a terminal (`docs/agents/tickets-loop.md`) | Merged PRs, and tickets that wait on the owner | The Now note; answers go on the ticket, on GitHub |
 | Decide a map ticket | `/wayfinder #<map>`, then name a ticket or take the first frontier one | Resolution comment, ticket closed, map updated, an ADR PR if the decision is hard to reverse | Next ticket, in a new session |
 | Research ticket | "Resolve #<n>" (the agent uses `research`) | Cited note under `docs/research/`, resolution on the map | None |
 | Question that needs running code or a mock-up | The prototype ticket's session; the agent uses `prototype` | A prototype branch, never merged, and the answer as the resolution comment | Resume grilling |

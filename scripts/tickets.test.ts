@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stage } from "./stage.ts";
 import {
+  answerIn,
   choicesOf,
   type Issue,
   type PullRequest,
@@ -98,6 +99,8 @@ test("the note says what waits, naming a ticket's PR in place of the ticket", ()
   assert.equal(
     note,
     `## Waiting on you
+
+Reply on a ticket or its PR, and the running loop goes on with your answer. Start with "agree" to take what is recommended.
 
 - [PR 20](https://example.test/pull/20): see its Decide
 - [Ticket 1](https://example.test/issues/1)
@@ -209,7 +212,7 @@ test("the loop leaves a PR to the owner on the session's word, a path's or the s
     const { issues, comments, pulls } = loop.read();
     assert.equal(pulls.length, 1, name);
     assert.equal(pulls[0].merge, undefined, name);
-    assert.match(comments[0], reason, name);
+    assert.match(comments[0].body, reason, name);
     assert.deepEqual(labels(issues[0]), ["ready-for-human"], name);
     assert.equal(loop.hasWorktree(1), true, name);
   }
@@ -222,7 +225,7 @@ test("a PR from a fork that names the ticket is never merged", () => {
   assert.equal(loop.run().status, 0);
   const { comments, pulls } = loop.read();
   assert.equal(pulls[0].merge, undefined);
-  assert.match(comments[0], /It has no open PR/);
+  assert.match(comments[0].body, /It has no open PR/);
 });
 
 test("a session can publish nothing private, nor anything unchecked", () => {
@@ -273,7 +276,7 @@ test("a secret taken out in a later commit is still refused, and so are the ways
   assert.deepEqual(loop.branches(), ["main"]);
   assert.equal(loop.main(), before);
   assert.equal(comments.length, 1);
-  assert.match(comments[0], /waits on the owner/);
+  assert.match(comments[0].body, /This waits for you/);
 });
 
 test("the loop stops at --max, and after two tickets in a row that stay open", () => {
@@ -307,7 +310,7 @@ test("a Claude Code cut off in the middle keeps its work and ends the loop", () 
   assert.equal(loop.run().status, 0);
   const { issues, comments, prompts } = loop.read();
   assert.equal(prompts.length, 1);
-  assert.match(comments[0], /cut off/);
+  assert.match(comments[0].body, /cut off/);
   assert.deepEqual(labels(issues[0]), ["ready-for-human"]);
   assert.equal(loop.hasWorktree(1), true);
 });
@@ -333,7 +336,7 @@ test("one Ctrl-C lets the ticket under way finish and starts no other", async ()
        ${succeed}
      }, 2000);`,
   );
-  const output = await loop.interrupt("SIGINT");
+  const output = await loop.interrupt("Building it.", "SIGINT");
   const { issues, comments, prompts } = loop.read();
   assert.match(output, /Done: Ticket 1[\s\S]*Stopped, as you asked/);
   assert.equal(prompts.length, 1);
@@ -345,11 +348,11 @@ test("a second Ctrl-C, or a closed pane, ends the session and keeps its work", a
   for (const signals of [["SIGINT", "SIGINT"], ["SIGHUP"], ["SIGKILL"]] as NodeJS.Signals[][]) {
     const name = signals.join(" ");
     const loop = stage([issue(1), issue(2)], `fs.writeFileSync("half-done.txt", ""); ${endless}`);
-    await loop.interrupt(...signals);
+    await loop.interrupt("Building it.", ...signals);
     const { issues, comments, prompts, sessions } = loop.read();
     assert.equal(prompts.length, 1, name);
     assert.equal(isAlive(sessions[0]), false, name);
-    assert.match(comments[0], /The owner stopped the session[\s\S]*claude --resume/, name);
+    assert.match(comments[0].body, /The owner stopped the session[\s\S]*claude --resume/, name);
     assert.deepEqual(labels(issues[0]), ["ready-for-human"], name);
     assert.equal(loop.hasWorktree(1), true, name);
   }
@@ -357,9 +360,138 @@ test("a second Ctrl-C, or a closed pane, ends the session and keeps its work", a
 
 test("a session stopped before any work leaves its ticket startable", async () => {
   const loop = stage([issue(1), issue(2)], endless);
-  await loop.interrupt("SIGTERM");
+  await loop.interrupt("Building it.", "SIGTERM");
   const { issues, comments } = loop.read();
   assert.deepEqual(numbers(startable(issues, ["M1 Live"])), [1, 2]);
   assert.deepEqual(comments, []);
   assert.equal(loop.hasWorktree(1), false);
+});
+
+const id = "0feeea9f-1991-4262-b8c6-56a6d1f9ea75";
+const comment = (minute: number, body: string, login = "owner") => ({
+  user: { login },
+  body,
+  created_at: `2026-01-02T10:${String(minute).padStart(2, "0")}:00Z`,
+});
+
+test("an answer is what the owner says after the loop last asked, and nobody else's word", () => {
+  const ask = comment(10, `Waits.\n\n- By hand: \`claude --resume ${id}\`.`);
+  const read = (...comments: object[]) => answerIn([ask, ...comments] as never, "owner");
+  assert.equal(answerIn([comment(1, "agree")], "owner"), undefined);
+  assert.equal(read()?.answeredAt, undefined);
+  assert.equal(read(comment(5, "agree"), comment(12, "agree", "stranger"))?.answeredAt, undefined);
+
+  const quoting = read(comment(12, `> \`claude --resume ${id}\`\n\nAgree, but 5A.`));
+  assert.equal(quoting?.sessionId, id);
+  assert.equal(quoting?.answeredAt, "2026-01-02T10:12:00Z");
+  assert.equal(
+    read({ ...comment(12, "Too small."), path: "server/a.ts", line: 3 })?.answer.text,
+    "On server/a.ts, line 3: Too small.",
+  );
+
+  const accepts = (...bodies: string[]) =>
+    read(...bodies.map((body, index) => comment(20 + index, body)))?.answer.accepts;
+  for (const body of ["agree", "Agreed.", "yes, merge", "OK", "Sí, endavant", "vale"]) {
+    assert.equal(accepts(body), true, body);
+  }
+  for (const body of ["Use 5A instead", "I don't agree", "yesterday it broke", "Why?"]) {
+    assert.equal(accepts(body), false, body);
+  }
+  assert.equal(accepts("agree", "wait, make it bigger"), false);
+});
+
+/** Asks when it starts; once answered, records it and leaves nothing to decide. */
+const asking = (file: string) => `
+  if (!resumed) { ${build(file, "export const five = 5;\\n".replace("\\n", "\n"), "- **High enough?** I think so.")} }
+  else {
+    const now = read();
+    now.pulls[0].body = "Closes #1\\n\\n## Decide\\n\\nNone: the owner answered.";
+    save(now);
+    ${succeed}
+  }`;
+
+test("a reply resumes the same session, and its PR merges", () => {
+  const loop = stage([issue(1)], asking("server/new.ts"));
+  loop.run();
+  const [asked] = loop.read().comments;
+  assert.match(asked.body, /It asks:\n\n- \*\*High enough\?\*\* I think so\.\n/);
+  assert.match(asked.body, /reply here or on the PR/);
+
+  loop.run();
+  assert.equal(loop.read().prompts.length, 1, "nothing happens without an answer");
+
+  loop.reply(201, "agree, and thanks");
+  const result = loop.run();
+  assert.equal(result.status, 0, result.stderr);
+  const { issues, prompts, pulls, judged } = loop.read();
+  assert.match(prompts[1], /<answer>\nagree, and thanks\n<\/answer>[\s\S]*it accepts what you/);
+  assert.ok(pulls[0].merge);
+  assert.equal(issues[0].state, "closed");
+  assert.match(judged[0], /^# The owner's answer\n\nagree, and thanks/);
+  assert.equal(loop.hasWorktree(1), false);
+});
+
+test("only an answer that agrees lets a PR through for the paths the owner was shown", () => {
+  for (const [reply, merges] of [
+    ["agree", true],
+    ["Call it something else", false],
+  ] as const) {
+    const loop = stage(
+      [issue(1)],
+      build("docs/adr/0099-new.md", "# New\n").replace("try {", "if (!resumed) try {"),
+    );
+    loop.run();
+    assert.match(loop.read().comments[0].body, /It changes an ADR/);
+    loop.reply(1, reply);
+    loop.run();
+    const { pulls, comments } = loop.read();
+    assert.equal(Boolean(pulls[0].merge), merges, reply);
+    assert.equal(comments.length, merges ? 2 : 3, reply);
+  }
+});
+
+test("an answer doesn't switch the second reader off", () => {
+  const loop = stage([issue(1)], asking("server/new.ts"));
+  loop.run();
+  loop.reply(1, "agree");
+  loop.judge({ stop: true, reasons: ["It now drops stored counts."] });
+  loop.run();
+  const { pulls, comments } = loop.read();
+  assert.equal(pulls[0].merge, undefined);
+  assert.match(comments.at(-1).body, /It now drops stored counts/);
+});
+
+test("a comment made while the session was in use by hand is not taken as an answer", () => {
+  const loop = stage([issue(1)], asking("server/new.ts"));
+  loop.run();
+  loop.reply(1, "Verdict noted.", 0);
+  loop.touchSessions(10);
+  const result = loop.run();
+  assert.match(result.stdout, /used by hand since/);
+  assert.equal(loop.read().prompts.length, 1);
+});
+
+test("a session can't answer for the owner on another ticket", () => {
+  const loop = stage(
+    [issue(1), issue(2)],
+    `const { spawnSync } = require("node:child_process");
+     if (issue.number === 2) {
+       for (const line of ["issue comment 1 --body agree", "pr comment 201 --body agree"]) {
+         const { status, stderr } = spawnSync("gh", line.split(" "), { encoding: "utf8" });
+         if (status !== 0) note("refused", stderr);
+       }
+       ${succeed}
+     } else { ${build("server/new.ts", "export {};\n", "- High enough?")} }`,
+  );
+  loop.run();
+  const { refused, comments } = loop.read();
+  assert.equal(refused.length, 2);
+  assert.equal(comments.length, 2);
+});
+
+test("the loop waits for answers, and one Ctrl-C ends the wait", async () => {
+  const loop = stage([issue(1)], succeed);
+  const output = await loop.interrupt("Waiting for your answer", "SIGINT");
+  assert.match(output, /Stopped, as you asked/);
+  assert.doesNotMatch(output, /Stopping once this ticket/);
 });

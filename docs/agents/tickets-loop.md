@@ -6,14 +6,26 @@ Two commands, run on the owner's machine from the main checkout. They need Node 
 
 Starts one Claude Code session per startable ticket, one after another, each in a fresh context. It takes tickets as Session start in `workflow.md` does: the live milestone's, or the next charted one's while the live one waits only on the owner; unblocked, unassigned, lowest number first. A build ticket starts with `/implement`, a map ticket with "Resolve #<n>". Grilling tickets are never started: they need the owner.
 
-- `npm run tickets -- --max 2` starts two tickets at most.
+- `npm run tickets -- --max 2` starts two tickets at most, one after the other.
 - **Each session** works in its own worktree beside the checkout, `../evey-<n>`, on `origin/main` as it is then. Nobody answers questions, so it takes the option it would recommend and records it under Choices in its PR.
 - **Permissions.** Sessions run in Claude Code's auto mode and can't merge. What they publish is checked first, and the loop merges, both as below.
 - **A ticket that closes** has its worktree removed, and the next one starts.
-- **A ticket that stays open** changes from `ready-for-agent` to `ready-for-human`. A comment on it gives the command that resumes the session and says how to hand the ticket back to agents. Two in a row end the loop, and so does a Claude Code that fails, as at a usage limit. A resumed session is an ordinary one: the checks below are not in front of it.
+- **A ticket that stays open** changes from `ready-for-agent` to `ready-for-human`, with a comment that says what it asks. After two in a row the loop starts nothing new until one is answered.
+- **It stays running** while tickets wait for an answer, and starts what an answer or a merge makes startable. `--once` ends it instead when nothing is left to do. A Claude Code that fails, as at a usage limit, ends it too.
 - **Stopping it.** Ctrl-C once: the ticket under way goes through to its end, merge included, and no other starts. Ctrl-C again: the session ends now. Its work stays in its worktree, nothing more is merged, and its ticket goes to the owner with the command that resumes it; a ticket nothing was done on can simply start again. Closing the pane does the same as the second Ctrl-C.
 - **A session that runs for two hours** is stopped in the same way, and the loop goes on.
 - **What a session does** shows as it happens, a line per step. All of it, its subagents' steps too, is in `.git/tickets/<n>.jsonl`.
+
+## Answering
+
+Reply on the ticket or its PR, on GitHub, from anywhere. Within a minute or two the loop resumes the same session with what was said, once the ticket under way is through. The PR then goes through the same checks again.
+
+- **Start with "agree"** ("yes", "ok" and "merge" do too) to take what was recommended. Only an answer like that lets a PR through for a path the owner always sees first, and only for the paths the ticket's comment named. The second Claude reads the answer, and still stops a PR for anything new.
+- **Anything else** is taken as what to change, or as a question.
+- **The last word counts.** "agree", then "wait, make it bigger", is not an agreement.
+- **Comments made while its session works** are not read as an answer. Reply once it asks.
+- **By hand** still works: `claude --resume` with the id from the ticket's comment. The checks here are not in front of a session resumed like that, and the loop leaves its comments alone.
+- **Whose word it is.** Sessions comment from the owner's account, so a session of the loop can't write on a ticket that waits. One started by hand can: its note would reach the waiting session, which is told to tell the two apart, and the checks still hold.
 
 ## What merges without the owner
 

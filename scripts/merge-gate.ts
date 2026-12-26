@@ -39,7 +39,7 @@ export function section(body: string | null, heading: RegExp): string[] {
   return (end < 0 ? rest : rest.slice(0, end)).filter((line) => line.trim() !== "");
 }
 
-const decide = (body: string | null) =>
+export const decide = (body: string | null) =>
   section(body, /^## Decide/).filter((line) => !line.startsWith("<!--"));
 
 export function asksTheOwner(body: string | null) {
@@ -94,11 +94,30 @@ content that isn't an invented fixture.
 In reasons, give one short sentence for each thing the owner should look at, and never repeat \
 anything private.`;
 
-export function judgedReasons(ticket: string, body: string | null, diff: string): string[] {
+/** What the owner said when asked about a PR, and what he had been shown as reasons. */
+export type Answer = { text: string; accepts: boolean; shown: string };
+
+/** An owner who accepts a PR has settled the paths it was held for, but no path it adds since. */
+export const unsettled = (reasons: string[], answer?: Answer) =>
+  reasons.filter(
+    (reason) =>
+      !(answer?.accepts && reason.startsWith("It changes ") && answer.shown.includes(reason)),
+  );
+
+const answered = `The owner has seen this PR as it stood when he was asked, and answered. His answer \
+is in the evidence. Don't stop for anything it settles. Do stop if the PR doesn't do what he answered, \
+or if something else that he hasn't seen meets the list above.`;
+
+export function judgedReasons(
+  ticket: string,
+  body: string | null,
+  diff: string,
+  answer?: Answer,
+): string[] {
   try {
     const { stop, reasons } = judge(
-      question,
-      `# The ticket\n\n${ticket}\n\n# The PR\n\n${body}\n\n# The diff\n\n${diff}`,
+      answer ? `${question}\n\n${answered}` : question,
+      `${answer ? `# The owner's answer\n\n${answer.text}\n\n` : ""}# The ticket\n\n${ticket}\n\n# The PR\n\n${body}\n\n# The diff\n\n${diff}`,
       { model: "opus" },
     );
     if (!stop) return [];

@@ -60,8 +60,13 @@ const apiValueFlag =
   /^(-X|-f|-F|-H|-q|-t|-p|--method|--field|--raw-field|--header|--jq|--template|--preview|--cache|--hostname|--input)$/;
 
 /** Only what is listed here passes: a command nobody thought of is refused. */
-export function classify(args: string[], repository: string): Call {
+export function classify(args: string[], repository: string, waiting: string[] = []): Call {
   const refused: Call = { kind: "refused" };
+  // A comment there would read as the owner's answer: both have the same account.
+  const isWaiting = (target: string) =>
+    [target, ...target.split("/")].some((part) =>
+      waiting.includes(part.replace(/^#?0*/, "").replace(/[#?].*$/, "")),
+    );
   const [group = "", verb = ""] = args;
   const asksForHelp = args.length <= 3 && args.at(-1) === "--help";
   if (args.length === 1 && group === "--version") return { kind: "read" };
@@ -100,8 +105,10 @@ export function classify(args: string[], repository: string): Call {
     method = (method || (hasFields ? "POST" : "GET")).toUpperCase();
     if (method === "GET") return { kind: "read" };
     const prefix = `repos/${repository}/`.toLowerCase();
-    if (!path.toLowerCase().startsWith(prefix)) return refused;
+    if (!path.toLowerCase().startsWith(prefix) || isWaiting(path)) return refused;
     const rest = path.slice(prefix.length);
+    // An edited comment could put words in the owner's mouth.
+    if (rest.startsWith("issues/comments")) return refused;
     if (
       !/^(issues|milestones|labels)(\/[\w%./-]+)?$|^pulls(\/\d+)?(\/comments|\/reviews)?$/.test(
         rest,
@@ -119,7 +126,11 @@ export function classify(args: string[], repository: string): Call {
     const target = joined ?? (/^(-R|--repo)$/.test(arg) ? args[index + 1] : undefined);
     return target !== undefined && target.toLowerCase() !== repository.toLowerCase();
   });
-  if (elsewhere) return refused;
+  // What a text says may name a waiting ticket; what the command acts on may not.
+  const targets = args.filter(
+    (arg, index) => !proseFlag.test(arg) && !proseFlag.test(args[index - 1] ?? ""),
+  );
+  if (elsewhere || targets.some(isWaiting)) return refused;
   return {
     kind: "write",
     prose: group === "pr" && verb === "create" ? true : args.some((arg) => proseFlag.test(arg)),
@@ -137,11 +148,16 @@ Set stop to true if the evidence holds any of these:
 a network name, an account name other than their GitHub login, a path that shows a user name.
 - Personal details of the owner or anyone else: health, money, whereabouts, habits, contact details, \
 messages.
-- The owner's own kitchen data: what is on hand, what they own, the shops they use, what they plan or \
-cooked.
+- The owner's own kitchen data, given as theirs: what is on hand, what they own, the shops they use, \
+what they plan or cooked.
 - Recipe content from anywhere but the invented fixtures: a real recipe's ingredients, quantities, \
 steps, notes or source link, also inside a picture.
 - Anything taken from a private repository or from the live store beyond plain totals.
+
+A picture or text of evey's own pages is drawn from invented fixtures unless something in it says \
+otherwise. So a list of kinds of equipment or utensils with counts is fine, and so is a page whose \
+recipes are all fixtures. It is the owner's when the text says so, when it names a brand, a shop or a \
+recipe that isn't a fixture, or when it comes from the live store.
 
 These are fine: code, invented test data, the fixture recipes (${fixtures.join(", ")}) and new \
 fixtures plainly made up for a test, example and loopback addresses, public documentation, what the \
@@ -150,7 +166,15 @@ owner decided about the product, and that the owner checked or accepted somethin
 If you cannot tell whether something is real or invented, set stop to true. In reasons, say which kind \
 it is and where it stands, and never repeat the private thing itself.`;
 
-type Settings = { repository: string; checkout: string; gh: string; git: string; claude: string };
+type Settings = {
+  repository: string;
+  checkout: string;
+  gh: string;
+  git: string;
+  claude: string;
+  /** Tickets that wait for the owner, their PRs and branches: closed to other sessions. */
+  waiting: string[];
+};
 
 /** The owner's own terms, one per line, kept where git never publishes them. */
 export const termsFile = (checkout: string) => join(checkout, ".git", "tickets", "private-terms");
@@ -257,10 +281,10 @@ function sent(args: string[], input: string) {
 }
 
 function gh(args: string[], settings: Settings) {
-  const call = classify(args, settings.repository);
+  const call = classify(args, settings.repository, settings.waiting);
   if (call.kind === "refused") {
     refuse(`gh ${args.slice(0, 2).join(" ")}`, [
-      "sessions read, and write this repository's issues and PRs. The loop merges",
+      "sessions read, and write this repository's issues and PRs, but not one that waits for the owner. The loop merges",
     ]);
   }
   let input: string | undefined;
