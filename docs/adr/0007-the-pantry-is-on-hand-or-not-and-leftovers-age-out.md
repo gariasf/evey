@@ -32,7 +32,7 @@ People stop tracking food mainly because every entry costs effort, and a missed 
 - **What takes food out.**
   - When a session ends, however it ends, every fresh ingredient its recipes used leaves the pantry; staples stay. A session ends at its last Next, when the phone ends it, when its recipe is removed from the plan with a step done, or after 12 h with no press, counted from when a walk-away step's minutes are over ([M1 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7455415773), 2026-12-06; [M2 charting](https://github.com/gariasf/evey/issues/2#issuecomment-7649211984), 2026-12-12; amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676): a running timer held the session open).
   - The phone can flag out any staple at any time (amended 2026-12-22, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-7951863814): put away was also to list the staples the session used, and that screen is gone).
-  - A flagged-out staple goes onto the shopping list, and can cook now counts it as missing, so a dish that lacks only that shows as one item away. There is no third state for "short, but already on the list".
+  - A flagged-out staple goes onto the shopping list, and can cook now counts it as missing, so a dish that lacks only that shows as one item away, unless the recipe has it only as optional (amended 2026-12-26, [#282](https://github.com/gariasf/evey/issues/282)). There is no third state for "short, but already on the list".
 - **Shelf life.** One default of 5 days, changeable in the backoffice and overridden per ingredient there. Ingredients have no category. FoodKeeper (CC0) is a reference for setting overrides, not a data dependency.
 
 ## Consequences
