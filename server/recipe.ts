@@ -14,6 +14,11 @@ export const equipmentKinds: Record<string, { onBurner: boolean; needsHeat: bool
   "air-fryer": { onBurner: false, needsHeat: true },
 };
 
+export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
+
+export const equipmentKindNamed = (name: string) =>
+  Object.keys(equipmentKinds).find((kind) => equipmentName(kind) === name);
+
 // Changes whenever anything in the document does.
 export const contentHash = (document: object) =>
   createHash("sha256").update(JSON.stringify(document)).digest("hex").slice(0, 12);

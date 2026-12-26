@@ -1,5 +1,12 @@
 import { html, raw } from "hono/html";
-import type { Ingredient, IngredientLine, RecipeDocument, Step, Timer } from "./recipe.ts";
+import {
+  equipmentName,
+  type Ingredient,
+  type IngredientLine,
+  type RecipeDocument,
+  type Step,
+  type Timer,
+} from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
 import type { PlanEntry, Session } from "./store.ts";
@@ -149,8 +156,6 @@ function ingredientLabel(
   const { quantityText, name } = shownIngredient(line, ingredientByKey, multiplier);
   return html`<b>${quantityText}</b> ${name}${line.optional && html` <i>(optional)</i>`}`;
 }
-
-export const equipmentName = (kind: string) => kind.replaceAll("-", " ");
 
 function heatText(heat: string) {
   if (heat === "off") return "heat off";

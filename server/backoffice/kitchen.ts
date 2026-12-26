@@ -1,12 +1,12 @@
-// Kitchen: what is on hand and what is not, and which equipment and utensils are owned, one tap to
-// change each; a form per ingredient, the diet rules, the shops and the defaults.
+// Kitchen: what is on hand, how much equipment and how many burners there are, and which utensils are
+// owned, one tap to change each; a form per ingredient, the diet rules, the shops and the defaults.
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
-import { ownableNames } from "../owned.ts";
-import type { Ingredient } from "../recipe.ts";
+import { utensilNames } from "../owned.ts";
+import { equipmentName, type Ingredient } from "../recipe.ts";
 import {
   type DefaultName,
   type Defaults,
@@ -62,6 +62,12 @@ function shopsFrom(fields: Record<string, unknown>, held: Shop[]): Shop[] | unde
   return newName === "" ? shops : [...shops, { id: randomUUID(), name: newName }];
 }
 
+function countStepper(counted: string, count: number) {
+  return html`<form method="post" action="/kitchen/counts" class="stepper"><input type="hidden" name="counted" value="${counted}">
+<button name="count" value="${count - 1}" aria-label="One fewer"${count === 0 && " disabled"}>−</button><output>${count}</output>
+<button name="count" value="${count + 1}" aria-label="One more">+</button></form>`;
+}
+
 function kitchenPage(store: Store, now: Date) {
   const defaults = store.defaults();
   const today = dayOf(now);
@@ -95,12 +101,15 @@ function kitchenPage(store: Store, now: Date) {
       ingredient,
       html`<span class="line-text"><span class="name">${ingredient.name}</span></span>`,
     );
-  const ownableLine = (name: string) => {
+  const countLine = ([counted, count]: [string, number]) =>
+    html`<li><span class="line-text"><span class="name">${equipmentName(counted)}</span></span>${countStepper(counted, count)}</li>`;
+  const utensilLine = (name: string) => {
     const owned = store.isOwned(name);
     const tap = `${owned ? "not-owned" : "owned"} ${name}`;
     return html`<li>${tapButton({ tap, pressed: owned, name })}</li>`;
   };
-  const ownable = ownableNames(store);
+  const counts = Object.entries(store.counts());
+  const utensils = utensilNames(store);
   const excludedFoods = store.excludedFoods();
   const used = usedIngredients(store);
   const noShop = used.filter(({ owner }) => !owner?.shop);
@@ -128,8 +137,9 @@ ${nameFilter("ingredients")}
 </section><section class="keeps-in-view">
 <h2>Set up</h2>
 <div class="folds">
-<details id="equipment"><summary>Equipment and utensils <span class="count">${ownable.length}</span></summary>
-<form method="post" action="/kitchen/equipment"><ul class="lines">${ownable.map(ownableLine)}</ul></form></details>
+<details id="equipment"><summary>Equipment and utensils <span class="count">${counts.length + utensils.length}</span></summary>
+<ul class="lines">${counts.map(countLine)}</ul>
+<form method="post" action="/kitchen/equipment"><ul class="lines">${utensils.map(utensilLine)}</ul></form></details>
 <details id="no-shop"><summary>Always on hand <span class="count">${noShop.length}</span></summary>
 <ul class="lines">${noShop.map(noShopLine)}</ul></details>
 <details id="diet"><summary>Diet rules <span class="count">${excludedFoods.length}</span></summary>
@@ -185,7 +195,12 @@ function tapFrom(tapText: string, store: Store, at: Date): Tap[] {
 // A tap is posted as "owned <name>" or "not-owned <name>".
 function applyOwnedTap(tapText: string, store: Store, at: Date) {
   const [, change, name] = tapText.match(/^(owned|not-owned) (.+)$/) ?? [];
-  if (ownableNames(store).includes(name)) store.setOwned(name, change === "owned", at);
+  if (utensilNames(store).includes(name)) store.setOwned(name, change === "owned", at);
+}
+
+function countFrom(countText: string): number | undefined {
+  const count = Number(countText);
+  return /^\d+$/.test(countText) && Number.isSafeInteger(count) ? count : undefined;
 }
 
 export function kitchen(store: Store, clock: Clock) {
@@ -199,6 +214,23 @@ export function kitchen(store: Store, clock: Clock) {
     .post("/kitchen/equipment", async (context) => {
       const { tap } = await context.req.parseBody();
       applyOwnedTap(String(tap), store, clock());
+      return context.redirect("/kitchen", 303);
+    })
+    .post("/kitchen/counts", async (context) => {
+      const fields = await context.req.parseBody();
+      const counted = String(fields.counted);
+      const count = countFrom(String(fields.count));
+      if (count === undefined || !Object.hasOwn(store.counts(), counted)) {
+        return context.html(
+          refused(
+            "kitchen",
+            "Not changed",
+            "Each kind of equipment, and the burners, has a count: a whole number from 0.",
+          ),
+          400,
+        );
+      }
+      store.setCount(counted, count, clock());
       return context.redirect("/kitchen", 303);
     })
     .get("/kitchen/ingredients/:key", (context) => {
