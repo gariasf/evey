@@ -1,8 +1,8 @@
 # The terminal fetches a frame per press and keeps its own timers
 
-The terminal is a thin client of the server. Each Next, Grid, Back or long Move press is one HTTP request, and the reply is the next frame as a 1-bit PNG. The server holds the session and renders every pixel. The terminal keeps only what has to answer at once or survive an unreachable server: running timers and the buzzer, the Move highlight, the presses not yet answered, and its last frame. The owner decided this on 2026-12-02 in [Terminal–server protocol](https://github.com/gariasf/evey/issues/22), from [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md), TRMNL's pull contract in [`software-prior-art.md`](../research/software-prior-art.md) and the measurements of [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21).
+The terminal is a thin client of the server. Each Next, Grid, Back or long Move press is one HTTP request, and the reply is the next frame as a 1-bit PNG. The server holds the session and renders every pixel. The terminal keeps only what has to answer at once or survive an unreachable server: the Move highlight, the presses not yet answered, and its last frame. The owner decided this on 2026-12-02 in [Terminal–server protocol](https://github.com/gariasf/evey/issues/22), from [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md), TRMNL's pull contract in [`software-prior-art.md`](../research/software-prior-art.md) and the measurements of [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21).
 
-Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676), [#283](https://github.com/gariasf/evey/issues/283)): a session has no timers. The server holds none, and no reply names a timer slot or a timer that Next starts, so the terminal starts, shows and rings none. What this ADR says of timers and the buzzer describes the firmware's own timer code, which the server no longer gives a timer and [#284](https://github.com/gariasf/evey/issues/284) removes.
+Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676), [#283](https://github.com/gariasf/evey/issues/283), [#284](https://github.com/gariasf/evey/issues/284)): a session has no timers. The server holds none, no reply names one, and the firmware has no timer or buzzer code. The title, the next paragraph and the options below keep the words they were decided in.
 
 #21 settled the shape. With Wi-Fi power save off, a Next press showed a server-rendered step screen in 466 ms. The network finished inside the panel's 128 ms power-on: first byte at 10 ms, PNG decoded at 25 ms. While the panel powers off between presses, a frame fetched ahead of time would make no press faster, so prefetching would buy only offline stepping, at the cost of invalidating cached frames whenever a timer or the conductor changes the plan.
 
@@ -22,11 +22,11 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
 ### Who holds what
 
 - **The server holds the session:** the steps done, the conductor, and the trail that Back and undo walk (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676): it also held when each timer started). It renders every pixel the terminal shows.
-- **The terminal holds** running timers and the buzzer, the Move highlight, an outbox of presses not yet answered, and its last frame with that frame's metadata, all kept across deep sleep. It has no font of its own.
+- **The terminal holds** the Move highlight, an outbox of presses not yet answered, and its last frame with that frame's metadata, all kept across deep sleep. It has no font of its own (amended 2026-12-26, [#284](https://github.com/gariasf/evey/issues/284): it also held running timers and the buzzer).
 
 ### Requests and replies
 
-- **One endpoint, `POST /terminal`,** called on a press, a wake and a timer's end. The body lists the outbox's presses, one per line as `key=value` pairs. An empty body asks for the current frame.
+- **One endpoint, `POST /terminal`,** called on a press and a wake. The body lists the outbox's presses, one per line as `key=value` pairs. An empty body asks for the current frame.
 - **Request headers:** the device token, the battery voltage in millivolts, RSSI, the firmware version and the wake reason.
 - **The reply body is the frame:** a 1-bit PNG at 800×480, about 5 KB, decoded with the ESP32-S3 ROM's inflate.
 - **The reply headers carry:**
@@ -40,7 +40,7 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
 
   The `Date` header sets the terminal's clock, and the RTC keeps it through sleep. The server's UTC offset travels beside it, so the stamp shows the server's local time (added 2026-12-08, [#112](https://github.com/gariasf/evey/issues/112)).
 - **Whole frames only,** never changed regions. The server asks for a full refresh when home answers a wake the terminal scheduled, and a partial one otherwise, so no press flashes the panel. A terminal with no frame of its own, after a flash or a reset, draws its first with a full refresh whatever the reply asks (amended 2026-12-23, [#212](https://github.com/gariasf/evey/issues/212); it was "a full refresh at a session's start and end, and a partial one otherwise").
-- **The glyph strip** holds the digits, a colon, "as of", the weekday names and the unit " min", drawn by the server's renderer (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "the digits, a colon, "as of" and the weekday names", and the frame drew the unit after the slot). The terminal fetches it with a `GET`, keeps it in flash under its name, and fetches it again only when the name changes.
+- **The glyph strip** holds the digits, a colon, "as of", the weekday names and the unit " min", drawn by the server's renderer (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "the digits, a colon, "as of" and the weekday names", and the frame drew the unit after the slot). Nothing draws " min" any more; it stays in the strip so that the server and the firmware need no shared release (added 2026-12-26, [#284](https://github.com/gariasf/evey/issues/284)). The terminal fetches it with a `GET`, keeps it in flash under its name, and fetches it again only when the name changes.
 - **Low battery** shows on home and in the backoffice, from the voltage header.
 
 ### Presses
@@ -56,27 +56,23 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
   Next with nothing picked on home means "open session start" for the plan as it is now, even when that home was drawn before the plan was set or replaced. Session start is where the cook sees the plan, and only Next there starts it: Next on a session start drawn for a recipe the plan no longer names starts nothing and answers home (added 2026-12-08, [#140](https://github.com/gariasf/evey/issues/140); amended 2026-12-20, [#193](https://github.com/gariasf/evey/pull/193): the plan was one recipe, and it answered that one's session start).
 - **Move is Back on a frame with no Move stops.** The terminal sends it as `key=back` (added 2026-12-26, [#277](https://github.com/gariasf/evey/issues/277): such a Move was ignored).
 - **Move never leaves the terminal on a frame with Move stops.** Each frame lists its Move stops as rectangles, and Move inverts the next one with a partial refresh. A highlight is always an inverted rectangle.
-- **Long Move undoes.** A press still in the outbox is dropped there, with any timer it started. Otherwise the undo goes to the server.
+- **Long Move undoes.** A press still in the outbox is dropped there. Otherwise the undo goes to the server.
 
 ### Timers and the buzzer
 
-- **A walk-away timer starts at the Next press, on the terminal,** from the frame's header naming the timer that Next starts. The server counts it from the press's time, not from when the press arrived.
-- **The timer strip counts down in whole minutes, rounded up.** The terminal draws each timer's reading, its minutes and their unit, from the glyph strip into the slot the server laid out, with a partial refresh once a minute. A ringing timer's reading is inverted (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "draws the numbers", and "a ringing timer's number").
-- **While the terminal sleeps, a running timer's slot shows its end time** ("14:45": the minute it ends in, in the server's local time), drawn just before the sleep, and the wake draws its minutes again. The server sizes the slot for both readings. Minutes drawn before a sleep would go stale: in [#115](https://github.com/gariasf/evey/issues/115)'s board run a 40 min timer read 30 from minute 10 to minute 38. The finish times passed over above as the strip's only reading show only while nothing redraws the minutes (added 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158)).
-- **At a timer's end** the terminal rings and asks the server for the current frame. The buzzer stops by itself and never needs Wi-Fi.
+None (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676), [#284](https://github.com/gariasf/evey/issues/284)). Until then the terminal started a walk-away timer at its Next press, drew the minutes left into a slot the server laid out, or the end time while it slept, and rang at the timer's end, with or without Wi-Fi.
 
 ### When the server is unreachable
 
-- **Timers keep counting and ringing.** One started offline runs and rings, and appears in the strip once the server redraws the frame.
 - **One pending press at a time.** While a Next, Grid or Back is unanswered, further ones are ignored. Move and undo still work.
 - **The "as of" stamp** ("as of Tue 14:02", the frame's time) is composed from the glyph strip in a fixed corner. It appears when a scheduled refresh fails or a press stays unanswered for about 3 s, and goes with the next frame.
 
 ### Waking and sleeping
 
-- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: 1 h ahead (amended 2026-12-22, [#202](https://github.com/gariasf/evey/issues/202): it was home's next change, midnight for a leftover's dates, at most 1 h ahead). A wake redraws only if what the panel shows would change: the terminal compares the new frame, with its own minutes drawn in, to the one it shows (amended 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115); it was "only if the frame id changed", which misses the minutes and the stamp). The exception is cleaning: when home asks for a full refresh, the terminal runs it on an unchanged frame too if it has drawn a partial refresh since its last full one (added 2026-12-23, [#212](https://github.com/gariasf/evey/issues/212)). A named wake that passes while the terminal is awake asks for the current frame then.
+- **Between sessions the terminal deep-sleeps.** Each reply names the next wake: 1 h ahead (amended 2026-12-22, [#202](https://github.com/gariasf/evey/issues/202): it was home's next change, midnight for a leftover's dates, at most 1 h ahead). A wake redraws only if what the panel shows would change: the terminal compares the new frame to the one it shows (amended 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115); it was "only if the frame id changed", which misses the stamp). The exception is cleaning: when home asks for a full refresh, the terminal runs it on an unchanged frame too if it has drawn a partial refresh since its last full one (added 2026-12-23, [#212](https://github.com/gariasf/evey/issues/212)). A named wake that passes while the terminal is awake asks for the current frame then.
 - **A key wake** handles the press that woke the terminal once it is awake. It then stays awake, Wi-Fi associated with power save off, until 30 s pass without a press.
-- **In a session it stays awake with power save off** while a press came in the last 10 minutes, a timer ends in the next 2, or a timer's ring stopped in the last 5 (amended 2026-12-08, [#156](https://github.com/gariasf/evey/issues/156); it was "a timer ends in the next 10", with nothing after the ring, so a wait under 20 min never slept and a cook who came over after the ring pressed Next on a sleeping terminal). Otherwise it deep-sleeps and wakes shortly before the next timer ends, or on a key. The session lives on the server, so it survives the sleep.
-- **The reply says which rule holds.** The terminal does not know whether a session is open, so each reply carries the seconds a press keeps it awake: 600 in a session, 30 otherwise. It wakes 2 minutes before a timer ends, and its last frame is kept in flash (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115)).
+- **In a session it stays awake with power save off** for 10 minutes after a press. Then it deep-sleeps until a key or the next named wake (amended 2026-12-26, [#284](https://github.com/gariasf/evey/issues/284): a timer near its end, or one that had just rung, also kept it awake, and it woke 2 minutes before a timer ended). The session lives on the server, so it survives the sleep.
+- **The reply says which rule holds.** The terminal does not know whether a session is open, so each reply carries the seconds a press keeps it awake: 600 in a session, 30 otherwise. Its last frame is kept in flash (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115)).
 
 ### Network, setup and authentication
 
@@ -84,7 +80,7 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
 - **Finding the server:** the host's `.local` name, looked up each time Wi-Fi comes up, falling back to the last address that answered. No BSSID pinning, so the terminal roams between access points that share an SSID.
 - **Authentication:** the device token in a header on every request, its hash stored on the server. Plain HTTP on the home network only. The terminal's endpoints are not served over Tailscale ([ADR 0004](0004-the-server-runs-at-home-in-a-container.md)).
 - **Reconnecting is the firmware's job.** Arduino-ESP32 3.3.13 stops reconnecting after one AUTH_FAIL (#21), so the firmware retries whatever the reason: after 1 s, then doubling to 30 s.
-- **The network runs in its own task,** with short timeouts (about 1 s to connect, 3 s for a reply), so keys, timers and the buzzer never wait on it.
+- **The network runs in its own task,** with short timeouts (about 1 s to connect, 3 s for a reply), so the keys never wait on it.
 
 ### Firmware
 
@@ -104,7 +100,7 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
   - [ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md): a session sleeps through long waits.
 
   ADR 0004's question of what the terminal shows while the host is down is answered above.
-- **Screens are drawn for this protocol.** Highlights are inverted rectangles, the timer strip leaves its readings to the terminal (amended 2026-12-08, [#158](https://github.com/gariasf/evey/issues/158); it was "its numbers"), and the "as of" stamp's corner stays clear.
+- **Screens are drawn for this protocol.** Highlights are inverted rectangles, and the "as of" stamp's corner stays clear.
 - **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
 - **Not decided here:**
   - OTA updates; until then, firmware is flashed over USB.
