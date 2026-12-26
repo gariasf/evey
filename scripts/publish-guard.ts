@@ -69,6 +69,7 @@ export function classify(args: string[], repository: string): Call {
     return { kind: "read" };
 
   if (group === "api") {
+    if (args.some((arg) => /method-override/i.test(arg))) return refused;
     let endpoint = "";
     let method = "";
     let hasFields = false;
@@ -78,7 +79,7 @@ export function classify(args: string[], repository: string): Call {
       if (joined) method = joined.replace(/^=/, "");
       if (/^(-f|-F|--field|--raw-field|--input)/.test(arg)) hasFields = true;
       // "-iXPUT" would hide its method from the lines above.
-      if (/^--hostname|^-i.|method-override/i.test(arg)) return refused;
+      if (/^--hostname|^-i./.test(arg)) return refused;
       if (apiValueFlag.test(arg)) {
         if (/^(-X|--method)$/.test(arg)) method = args[index + 1] ?? "";
         index++;
