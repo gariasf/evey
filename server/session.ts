@@ -71,6 +71,7 @@ export function pressNext(
         recipeId: session.recipeId,
         stepsDone: session.stepsDone,
         roundsDone: session.roundsDone,
+        idleFrom: session.idleFrom.toISOString(),
       });
       store.saveSession({
         ...session,
@@ -123,12 +124,11 @@ export function pressUndo(store: Store, at: Date) {
   store.logInput("undo", at);
   store.saveOpened(undefined);
   if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
-    const endedIdleFrom = entry.undoes === "session end" ? entry.idleFrom : undefined;
     session = {
       recipeId: entry.recipeId,
       stepsDone: entry.stepsDone,
       roundsDone: entry.roundsDone,
-      idleFrom: endedIdleFrom ? new Date(endedIdleFrom) : (session?.idleFrom ?? at),
+      idleFrom: entry.idleFrom ? new Date(entry.idleFrom) : (session?.idleFrom ?? at),
     };
   }
   if (session) store.saveSession({ ...session, idleFrom: laterOf(session.idleFrom, at) });

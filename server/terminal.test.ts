@@ -250,11 +250,14 @@ test("a session with no press for 12 h ages out: the next frame is home, without
   assertMatchesGolden("home-empty", await frameOf(await terminal.post()));
 });
 
-async function openOvernightRiceAfterItsWaitBegan(terminal: ReturnType<typeof freshTerminal>) {
-  const recipeId = importRiceWith(terminal, "fixture-overnight-rice", {
+function importOvernightRice(terminal: ReturnType<typeof freshTerminal>) {
+  return importRiceWith(terminal, "fixture-overnight-rice", {
     cook: { timer: { minutes: 13 * 60, attention: "walk-away" } },
   });
-  return openStep(terminal, recipeId, 4);
+}
+
+function openOvernightRiceAfterItsWaitBegan(terminal: ReturnType<typeof freshTerminal>) {
+  return openStep(terminal, importOvernightRice(terminal), 4);
 }
 
 test("a walk-away step longer than 12 h leaves the session open; it ages out 12 h after the step's minutes are over", async () => {
@@ -270,6 +273,30 @@ test("a walk-away step longer than 12 h leaves the session open; it ages out 12 
   assert.equal(await inSessionAfter(25 * hourMs - 60_000), true);
   assert.equal(await inSessionAfter(25 * hourMs), false);
   assert.deepEqual(terminal.store.plan(now), []);
+});
+
+test("a long wait counts from the time its Next was pressed, not from when the press arrived", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const recipeId = importOvernightRice(terminal);
+  const cook = await openStep(terminal, recipeId, 3);
+  now = new Date(fixedNow.getTime() + hourMs);
+  await terminal.post(nextPress(cook.headers.get(terminalHeaders.frameId), "", fixedNow));
+  now = new Date(fixedNow.getTime() + 25 * hourMs - 60_000);
+  assert.equal(answersInSession(await terminal.post()), true);
+  now = new Date(fixedNow.getTime() + 25 * hourMs);
+  assert.equal(answersInSession(await terminal.post()), false);
+});
+
+test("a long Move on a long wait's Next takes back the wait too: the session ages out 12 h after the long Move", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const fluff = await openOvernightRiceAfterItsWaitBegan(terminal);
+  await terminal.post(undoPress(fluff.headers.get(terminalHeaders.frameId)));
+  now = new Date(fixedNow.getTime() + 12 * hourMs - 60_000);
+  assert.equal(answersInSession(await terminal.post()), true);
+  now = new Date(fixedNow.getTime() + 12 * hourMs);
+  assert.equal(answersInSession(await terminal.post()), false);
 });
 
 test("a session ended early in a long wait and reopened with a long Move, or taken back a step, is still open 11 h after the wait", async () => {
@@ -1141,6 +1168,28 @@ test("Back over a walk-away step and undo of it each answer the step again, and 
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned", "undo"],
   );
+});
+
+test("Back and a long Move each go back one round of a step cooked in rounds", async () => {
+  const recipeId = "fixture-chicken-cabbage-pancake";
+  for (const goBack of [back, undo]) {
+    const terminal = freshTerminal();
+    assert.equal(terminal.store.planRecipe(recipeId, fixedNow, 2), true);
+    let response = await terminal.post();
+    for (let pressCount = 0; pressCount < 7; pressCount++) {
+      response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+    }
+    assertMatchesGolden(`step-${recipeId}-x2-5`, await frameOf(response.clone()));
+    for (const round of [2, 1]) {
+      response = await goBack(terminal, response);
+      const golden = `step-${recipeId}-x2-4-round-${round}`;
+      assertMatchesGolden(golden, await frameOf(response.clone()));
+    }
+    const secondRound = await terminal.post(
+      nextPress(response.headers.get(terminalHeaders.frameId)),
+    );
+    assertMatchesGolden(`step-${recipeId}-x2-4-round-2`, await frameOf(secondRound));
+  }
 });
 
 test("a store saved mid-session with timers running and one done opens at the same step without them; Next, Back and undo work, and its timers are still there", async () => {

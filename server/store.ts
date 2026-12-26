@@ -57,12 +57,12 @@ type SessionEndTrailEntry = {
   firstPlannedAt?: string | null;
   usedUp?: { ingredientKey: string; putOn: string | null }[];
   cookedSessionId?: number;
-  idleFrom?: string;
 } & SessionProgress;
 type SessionProgress = {
   recipeId: string;
   stepsDone: string[];
   roundsDone: number;
+  idleFrom?: string | null;
 };
 export type TrailEntry = ({ undoes: "step done" } & SessionProgress) | SessionEndTrailEntry;
 const trailLength = 5;
@@ -235,7 +235,8 @@ export function openStore(path: string) {
   const ageOutPlanEntries = database.prepare(
     "DELETE FROM plan WHERE planned_at <= ? AND recipe_id NOT IN (SELECT recipe_id FROM session)",
   );
-  const replaceSession = database.prepare(
+  // An older store's timers column must keep its value, so the row is never replaced whole.
+  const upsertSession = database.prepare(
     `INSERT INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing) VALUES (1, ?, ?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET recipe_id = excluded.recipe_id, steps_done = excluded.steps_done,
       rounds_done = excluded.rounds_done, idle_from = excluded.idle_from, grid_showing = excluded.grid_showing`,
@@ -395,7 +396,7 @@ export function openStore(path: string) {
         firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
         usedUp,
         cookedSessionId,
-        idleFrom: row.idle_from as string,
+        idleFrom: row.idle_from as string | null,
       });
       return true;
     });
@@ -405,7 +406,7 @@ export function openStore(path: string) {
     const row = selectSession.get();
     if (row === undefined) return undefined;
     if (row.idle_from === null) {
-      replaceSession.run(
+      upsertSession.run(
         row.recipe_id,
         row.steps_done,
         row.rounds_done,
@@ -703,7 +704,7 @@ export function openStore(path: string) {
     },
     session,
     saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing }: Session) {
-      replaceSession.run(
+      upsertSession.run(
         recipeId,
         JSON.stringify(stepsDone),
         roundsDone,
