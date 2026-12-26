@@ -12,7 +12,7 @@ Starts one Claude Code session per startable ticket, one after another, each in 
 - **A ticket that closes** has its worktree removed, and the next one starts.
 - **A ticket that stays open** changes from `ready-for-agent` to `ready-for-human`. A comment on it gives the command that resumes the session and says how to hand the ticket back to agents. Two in a row end the loop, and so does a Claude Code that fails, as at a usage limit. A resumed session is an ordinary one: the checks below are not in front of it.
 - **Stopping it** with Ctrl-C stops the session too. Its ticket stays assigned and its worktree stays, so the note lists it under "Started, not finished". To start it again, remove both.
-- **What a session printed last** is in `.git/tickets/<n>.json`.
+- **What a session does** shows as it happens, a line per step. All of it, its subagents' steps too, is in `.git/tickets/<n>.jsonl`.
 
 ## What merges without the owner
 

@@ -2,8 +2,9 @@
 // the "Now" issue up to date. docs/agents/tickets-loop.md says how to use it.
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import {
   asksTheOwner,
@@ -244,6 +245,27 @@ function writeNow(github: GitHub, printOnly: boolean) {
   return body;
 }
 
+type Block = { type: string; text?: string; name?: string; input?: Record<string, unknown> };
+
+/** What the session's own turns say and do, a line each. Its subagents' turns stay in the log. */
+export function progressIn(event: {
+  type?: string;
+  parent_tool_use_id?: string | null;
+  message?: { content?: Block[] | string };
+}): string[] {
+  const content = event.message?.content;
+  if (event.type !== "assistant" || event.parent_tool_use_id || !Array.isArray(content)) return [];
+  return content.flatMap((block) => {
+    const { description, file_path, skill, pattern } = block.input ?? {};
+    const about = description ?? file_path ?? skill ?? pattern ?? "";
+    const step = about ? `${block.name}: ${about}` : (block.name ?? "");
+    const text = block.type === "tool_use" ? step : (block.text ?? "");
+    const line = text.trim().split("\n")[0];
+    if (line === "") return [];
+    return [line.length > 140 ? `${line.slice(0, 139)}…` : line];
+  });
+}
+
 /** Runs one session to its end. False when Claude Code itself failed, as at a usage limit. */
 function session(
   ticket: Issue,
@@ -260,27 +282,35 @@ function session(
         "-p",
         promptFor(ticket),
         ...["--session-id", sessionId],
-        ...["--output-format", "json"],
+        ...["--output-format", "stream-json", "--verbose"],
         ...["--permission-mode", "auto", "--permission-prompts", "none"],
         ...["--settings", JSON.stringify(settings)],
         ...["--append-system-prompt", unattended(ticket)],
       ],
       { cwd: worktree, env: environment, stdio: ["ignore", "pipe", "inherit"] },
     );
-    const chunks: Buffer[] = [];
-    claude.stdout.on("data", (chunk) => chunks.push(chunk));
+    const file = createWriteStream(log);
+    let result: { is_error?: boolean } | undefined;
+    const lines = createInterface({ input: claude.stdout });
+    lines.on("line", (line) => {
+      file.write(`${line}\n`);
+      try {
+        const event = JSON.parse(line);
+        if (event.type === "result") result = event;
+        for (const step of progressIn(event)) say(`  ${step}`);
+      } catch {
+        // A line that isn't an event is in the log, and says nothing about how the run went.
+      }
+    });
+    const linesRead = new Promise((done) => lines.on("close", done));
     claude.on("error", (error) => {
       say(`Claude Code did not start: ${error.message}`);
       resolve(false);
     });
-    claude.on("close", (code) => {
-      const output = Buffer.concat(chunks).toString("utf8");
-      writeFileSync(log, output);
-      try {
-        resolve(code === 0 && JSON.parse(output).is_error !== true);
-      } catch {
-        resolve(false);
-      }
+    claude.on("close", async (code) => {
+      await linesRead;
+      file.end();
+      resolve(code === 0 && result !== undefined && result.is_error !== true);
     });
   });
 }
@@ -358,7 +388,7 @@ async function work(github: GitHub, max: number) {
       ticket,
       sessionId,
       worktree,
-      join(logs, `${ticket.number}.json`),
+      join(logs, `${ticket.number}.jsonl`),
       environment,
       guardSettings(guard),
     );
@@ -392,7 +422,7 @@ async function work(github: GitHub, max: number) {
     if (!ran && untouched) {
       run("git", ["worktree", "remove", worktree], checkout);
       github.send("DELETE", `issues/${ticket.number}/assignees`, { assignees: [login] });
-      say(`Claude Code failed before any work: ${join(logs, `${ticket.number}.json`)} says why.`);
+      say(`Claude Code failed before any work: ${join(logs, `${ticket.number}.jsonl`)} says why.`);
       process.exitCode = 1;
       return;
     }

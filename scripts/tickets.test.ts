@@ -5,6 +5,7 @@ import {
   choicesOf,
   type Issue,
   type PullRequest,
+  progressIn,
   promptFor,
   renderNow,
   startable,
@@ -123,7 +124,26 @@ _Written by \`npm run now\` on 2026-01-03 09:05 UTC. Edits here are overwritten.
   );
 });
 
-const succeed = `console.log(JSON.stringify({ is_error: false }));`;
+test("a session's own steps show as a line each", () => {
+  const said = (content: object[], more = {}) =>
+    progressIn({ type: "assistant", message: { content: content as never }, ...more });
+  assert.deepEqual(
+    said([
+      { type: "text", text: "Reading the ticket.\nThen more." },
+      { type: "thinking", thinking: "Hm." },
+      { type: "tool_use", name: "Bash", input: { command: "ls", description: "List files" } },
+      { type: "tool_use", name: "Read", input: { file_path: "server/recipe.ts" } },
+      { type: "tool_use", name: "TaskList", input: {} },
+    ]),
+    ["Reading the ticket.", "Bash: List files", "Read: server/recipe.ts", "TaskList"],
+  );
+  assert.equal(said([{ type: "text", text: "a".repeat(500) }])[0].length, 140);
+  assert.deepEqual(said([{ type: "text", text: "Aside" }], { parent_tool_use_id: "x" }), []);
+  assert.deepEqual(progressIn({ type: "user", message: { content: "x" } }), []);
+});
+
+const succeed = `console.log(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Building it." }] } }));
+  console.log(JSON.stringify({ type: "result", is_error: false }));`;
 
 /** A session that pushes a file on a branch and opens a PR for its ticket. */
 const build = (file: string, text: string, decide = "None: a small change.") => `
@@ -150,6 +170,7 @@ test("the loop merges what passes, ticket after ticket", () => {
   const loop = stage([issue(1), issue(2)], build("server/new.ts", "export const five = 5;\n"));
   const result = loop.run();
   assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Started: Ticket 1 .*\n.*Building it\.\n/);
   const { issues, comments, prompts, pulls, refused } = loop.read();
 
   assert.deepEqual(refused, []);
@@ -266,7 +287,10 @@ test("the loop stops at --max, and after two tickets in a row that stay open", (
 });
 
 test("a Claude Code that fails before any work leaves its ticket startable", () => {
-  const loop = stage([issue(1), issue(2)], `console.log(JSON.stringify({ is_error: true }));`);
+  const loop = stage(
+    [issue(1), issue(2)],
+    `console.log(JSON.stringify({ type: "result", is_error: true }));`,
+  );
   assert.equal(loop.run().status, 1);
   const { issues, comments, prompts } = loop.read();
   assert.equal(prompts.length, 1);
@@ -278,7 +302,7 @@ test("a Claude Code that fails before any work leaves its ticket startable", () 
 test("a Claude Code cut off in the middle keeps its work and ends the loop", () => {
   const loop = stage(
     [issue(1), issue(2)],
-    `fs.writeFileSync("half-done.txt", ""); console.log(JSON.stringify({ is_error: true }));`,
+    `fs.writeFileSync("half-done.txt", ""); console.log(JSON.stringify({ type: "result", is_error: true }));`,
   );
   assert.equal(loop.run().status, 0);
   const { issues, comments, prompts } = loop.read();
