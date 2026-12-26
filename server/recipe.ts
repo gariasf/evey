@@ -25,6 +25,7 @@ export type IngredientLine = {
   unit?: string;
   note?: string;
   fixed?: boolean;
+  optional?: boolean;
   subRecipeId?: string;
 };
 

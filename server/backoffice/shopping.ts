@@ -10,9 +10,9 @@ import { page, tapButton } from "./page.ts";
 const tapKinds = ["tick", "untick"] as const;
 const oldestTapAgeMs = 30 * 24 * 60 * 60 * 1000;
 
-function listLine({ ingredient, amounts }: ShoppingLine, onHand: boolean) {
+function listLine({ ingredient, amounts, optional }: ShoppingLine, onHand: boolean) {
   const tap = `${onHand ? "untick" : "tick"} ${ingredient.key}`;
-  return html`<li data-line="${ingredient.key}">${tapButton({ tap, pressed: onHand, name: ingredient.name, aside: amounts })}</li>`;
+  return html`<li data-line="${ingredient.key}">${tapButton({ tap, pressed: onHand, name: ingredient.name, detail: optional ? "optional" : undefined, aside: amounts })}</li>`;
 }
 
 function shoppingPage(store: Store, now: Date) {

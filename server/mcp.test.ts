@@ -586,6 +586,41 @@ test("each recipe has its name, time to eating, missing ingredients and what it 
   assert.deepEqual(await within(1), { canCookNow: [], oneItemAway: [], theRest: [] });
 });
 
+function markOptional({ store }: ReturnType<typeof freshApps>, recipeId: string, lineId: string) {
+  const recipe = store.recipe(recipeId) ?? assert.fail(recipeId);
+  const ingredients = recipe.source.ingredients.map((line) =>
+    line.id === lineId ? { ...line, optional: true } : line,
+  );
+  const marked = { ...recipe, source: { ...recipe.source, ingredients } };
+  assert.deepEqual(store.importRecipe(marked), []);
+}
+
+test("a recipe that lacks only an optional ingredient can be cooked now, and one that also lacks a needed one is one item away; both name what they go without", async () => {
+  const apps = freshApps();
+  markOptional(apps, "fixture-cucumber-pickle", "salt");
+  markOptional(apps, "fixture-plain-rice", "kombu");
+  await changeAnswer(apps, { putOnHand: ["cucumber", "tofu", "miso"] });
+  const { canCookNow, oneItemAway } = await toolAnswer(apps, "what_can_be_cooked");
+  const pickle = {
+    name: "Quick cucumber pickle",
+    minutesToEating: 5,
+    missing: [],
+    goesWithout: ["salt"],
+    notOwned: [],
+  };
+  const soup = { name: "Tofu miso soup", minutesToEating: 5, missing: [], notOwned: [] };
+  assert.deepEqual(canCookNow, [pickle, soup]);
+  const rice = {
+    name: "Plain rice",
+    minutesToEating: 45,
+    missing: ["short-grain rice"],
+    goesWithout: ["kombu"],
+    notOwned: [],
+  };
+  assert.deepEqual(oneItemAway, [rice]);
+  assert.deepEqual(await namesInWeeksGroups(apps), await namesTheToolGives(apps));
+});
+
 test("fresh food a lapsed session used doesn't count for what can be cooked", async () => {
   const apps = await appsWithLapsedSession();
   const [canCookNow, oneItemAway] = await namesTheToolGives(apps);
@@ -719,6 +754,7 @@ const allowedFields = [
   ...["putOnHand", "takenOut", "flaggedOut", "alreadySo", "alwaysOnHand"],
   ...["notApplied", "unknown", "fitsSeveral", "ingredients", "inBothLists"],
   ...["canCookNow", "oneItemAway", "theRest", "minutesToEating", "missing", "notOwned"],
+  "goesWithout",
   ...["planned", "alreadyPlanned", "multiplier", "notPlanned", "ids"],
   "name",
 ];
@@ -759,7 +795,12 @@ function appsWithMarkedRecipes() {
       ...recipe,
       source: {
         ...source,
-        ingredients: source.ingredients.map((line) => ({ ...line, quantity, note: "secret" })),
+        ingredients: source.ingredients.map((line) => ({
+          ...line,
+          quantity,
+          note: "secret",
+          optional: line.id === "kombu",
+        })),
         steps: source.steps.map((step) => ({ ...step, text: "secret", doneCue: "secret" })),
         notes: ["secret"],
       },

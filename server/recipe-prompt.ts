@@ -45,6 +45,7 @@ THE SOURCE'S PART ("source")
 - unit is g, ml, tbsp, tsp, cup, or the source's own word (2 garlic cloves: clove). Use pc for things counted without such a word (4 eggs).
 - Turn ounces, pounds and fluid ounces into g and ml, and keep the source's own amount in note ("1 oz"). Turn Fahrenheit into Celsius and keep the source's figure in brackets.
 - Leave fixed out, unless the source says an amount stays the same when the recipe is doubled. A splash or a knob is not fixed.
+- optional is true when the source says so, or when the dish is whole without the ingredient, such as a garnish added at the end. Leave it out otherwise. The source's own words for it stay in note.
 - Never use subRecipeId.
 
 THE STEPS

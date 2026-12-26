@@ -82,7 +82,7 @@ const tools: Tool[] = [
   {
     name: "what_can_be_cooked",
     description:
-      "Lists the owner's recipes by what is on hand now, the best choice first in each group: the ones that can be cooked now, the ones that miss one ingredient, and the rest. Each has its time to eating in minutes, the ingredients it misses, and the equipment and utensils it needs that the owner doesn't have.",
+      "Lists the owner's recipes by what is on hand now, the best choice first in each group: the ones that can be cooked now, the ones that miss one ingredient, and the rest. Each has its time to eating in minutes, the ingredients it misses, any optional ones it would go without, which don't count as missed, and the equipment and utensils it needs that the owner doesn't have.",
     inputSchema: {
       type: "object",
       properties: {

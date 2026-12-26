@@ -1760,6 +1760,46 @@ test("a step in the oven shows its temperature beside the oven", async () => {
   assertMatchesGolden("step-oven-temperature", frame);
 });
 
+function importWithOptional(
+  { store: freshStore }: ReturnType<typeof freshTerminal>,
+  recipeId: string,
+  ...lineIds: string[]
+) {
+  const recipe = freshStore.recipe(recipeId) ?? assert.fail(recipeId);
+  const ingredients = recipe.source.ingredients.map((line) =>
+    lineIds.includes(line.id) ? { ...line, optional: true } : line,
+  );
+  const marked = { ...recipe, source: { ...recipe.source, ingredients } };
+  assert.deepEqual(freshStore.importRecipe(marked), []);
+}
+
+test("optional ingredients are marked in session start's list", async () => {
+  const terminal = freshTerminal();
+  const recipeId = "fixture-chicken-vegetable-curry";
+  importWithOptional(terminal, recipeId, "peas", "relish");
+  terminal.store.planRecipe(recipeId, fixedNow);
+  const home = await terminal.post();
+  const start = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-optional-ingredients", await frameOf(start));
+});
+
+test("an optional ingredient is marked on its step and in the process grid, and its step is cooked like any other", async (context: TestContext) => {
+  const terminal = freshTerminal();
+  const recipeId = "fixture-chicken-cabbage-pancake";
+  importWithOptional(terminal, recipeId, "mayonnaise");
+  const step = await openStep(terminal, recipeId, 5);
+  const grid = await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  for (const [frameName, response] of [
+    ["step-optional-ingredient", step],
+    ["grid-optional-ingredient", grid.clone()],
+  ] as const) {
+    const frame = await frameOf(response);
+    await context.test(frameName, () => assertMatchesGolden(frameName, frame));
+  }
+  const home = await terminal.post(nextPress(grid.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("home-empty", await frameOf(home));
+});
+
 test("a dish whose two names are the same shows its name once on home and session start", async () => {
   const terminal = freshTerminal();
   for (const [heldId, english] of [

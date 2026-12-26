@@ -147,7 +147,7 @@ function recipeText(
   const ingredientLines = source.ingredients.map((line) => {
     const onHand = !newKeys.has(line.ingredientKey) && store.onHand(line.ingredientKey, today);
     const shown = shownIngredient(line, ingredientByKey, plan?.multiplier ?? 1);
-    return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.name}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
+    return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.name}${line.optional && html` <i class="quiet">(optional)</i>`}${line.note && html` <span class="quiet">${line.note}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
   });
   return html`<h1>${name.english}</h1>
 <p class="quiet under-title">${hasOwnName(name) && html`${name.romaji}<br>`}<i>${recipeDetail(recipe)}</i><br>From ${reference.link ? html`<a class="text-link" href="${reference.link}" target="_blank">${creditText}</a>` : creditText}${series && ` by ${reference.author}`}</p>

@@ -8,17 +8,21 @@ import type { Shop, Store } from "./store.ts";
 export type ShoppingLine = {
   ingredient: Ingredient;
   amounts: string | undefined;
+  optional: boolean;
 };
 export type ShopLines = { shop: Shop; toBuy: ShoppingLine[]; onHand: ShoppingLine[] };
 
 export function shoppingList(store: Store, now: Date): ShopLines[] {
   const today = dayOf(now);
+  const flaggedOutKeys = store.flaggedOut();
   const totalsByUnitByKey = new Map<string, Map<string, number>>(
-    store.flaggedOut().map((key) => [key, new Map()]),
+    flaggedOutKeys.map((key) => [key, new Map()]),
   );
+  const neededKeys = new Set(flaggedOutKeys);
   for (const { recipe, multiplier } of store.plan(now)) {
     for (const line of recipe.source.ingredients) {
       if (line.subRecipeId !== undefined) continue;
+      if (!line.optional) neededKeys.add(line.ingredientKey);
       const totalsByUnit = totalsByUnitByKey.get(line.ingredientKey) ?? new Map<string, number>();
       totalsByUnitByKey.set(line.ingredientKey, totalsByUnit);
       if (line.quantity === undefined) continue;
@@ -41,7 +45,7 @@ export function shoppingList(store: Store, now: Date): ShopLines[] {
       .map(([unit, total]) => quantityWithUnit(roundedQuantity(total, unit), unit))
       .join(" + ");
     const lines = store.onHand(key, today) ? shopLines.onHand : shopLines.toBuy;
-    lines.push({ ingredient, amounts: amounts || undefined });
+    lines.push({ ingredient, amounts: amounts || undefined, optional: !neededKeys.has(key) });
   }
   return [...shopLinesById.values()]
     .filter(({ toBuy, onHand }) => toBuy.length + onHand.length > 0)

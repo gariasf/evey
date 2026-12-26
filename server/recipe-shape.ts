@@ -51,6 +51,7 @@ const ingredientLine = {
   unit: optional(text),
   note: optional(text),
   fixed: optional(flag),
+  optional: optional(flag),
   subRecipeId: optional(text),
 } satisfies Record<keyof IngredientLine, Shape>;
 
