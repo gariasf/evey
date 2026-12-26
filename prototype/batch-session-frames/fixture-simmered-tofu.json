@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 2,
+  "id": "fixture-simmered-tofu",
+  "source": {
+    "name": { "romaji": "Tōfu no nimono", "english": "Simmered tofu and carrot" },
+    "reference": { "author": "Fixture Cook", "series": "Fixture Kitchen", "day": 7 },
+    "ingredients": [
+      { "id": "carrot", "ingredientKey": "carrot", "quantity": 1, "unit": "pc" },
+      { "id": "water", "ingredientKey": "water", "quantity": 200, "unit": "ml" },
+      { "id": "soy", "ingredientKey": "soy-sauce", "quantity": 1, "unit": "tbsp" },
+      { "id": "tofu", "ingredientKey": "tofu", "quantity": 300, "unit": "g", "note": "in thick slices" }
+    ],
+    "steps": [
+      { "id": "cut", "text": "Cut the carrot into thin coins", "inputs": ["carrot"] },
+      {
+        "id": "simmer",
+        "text": "Simmer the carrot and tofu in the water and soy sauce",
+        "inputs": ["cut", "water", "soy", "tofu"],
+        "equipment": ["small-pot"],
+        "heat": "low",
+        "timer": { "minutes": 15, "attention": "walk-away" },
+        "doneCue": "until the carrot bends"
+      },
+      { "id": "rest", "text": "Take the pot off the heat and let the tofu cool in it", "inputs": ["simmer"] }
+    ],
+    "displayOrder": ["cut", "simmer", "rest"]
+  },
+  "additions": { "category": "side", "batchRating": "batch OK", "handsOnMinutes": 10, "utensils": ["drop lid"] }
+}

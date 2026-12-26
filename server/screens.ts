@@ -7,12 +7,12 @@ import type { PlanEntry, Session } from "./store.ts";
 export const smallestFontPx = 18;
 export const largestStepPx = 39;
 
-const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
+export const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }`;
 
 // Text that doesn't fit at its smallest gives up the box's [data-spare] elements, lowest number
 // first, and grows back into their room. droppedLines is then set.
-function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: string) {
+export function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: string) {
   return raw(`<script>
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
   const box = document.querySelector("${boxSelector}");
@@ -44,14 +44,14 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 }
 
 // Each label must sit under the centre of its key on the terminal's top edge, at about 452, 496 and 547 px across.
-const keyLabelStyle = `.keys { position: absolute; top: 0; left: 388px; display: grid; grid-template-columns: repeat(3, 72px); }
+export const keyLabelStyle = `.keys { position: absolute; top: 0; left: 388px; display: grid; grid-template-columns: repeat(3, 72px); }
 .keys b { height: 34px; border: 2px solid #000; border-top: none; background: #fff; text-align: center; font-size: 20px; line-height: 31px; }
 .keys b + b { margin-left: -2px; }
 .keys .left { grid-column: 1; }
 .keys .middle { grid-column: 2; }
 .keys .right { grid-column: 3; background: #000; color: #fff; }`;
 
-function keyLabels(labels: { left?: string; middle?: string; right: string }) {
+export function keyLabels(labels: { left?: string; middle?: string; right: string }) {
   return html`<div class="keys">${Object.entries(labels).map(
     ([key, label]) => label && html`<b class="${key}">${label}</b>`,
   )}</div>`;
@@ -63,7 +63,7 @@ export const mostPlannedOnHome = 4;
 export const hasOwnName = ({ romaji, english }: RecipeDocument["source"]["name"]) =>
   romaji !== english;
 
-function multiplierBadge(multiplier: number) {
+export function multiplierBadge(multiplier: number) {
   return multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
 }
 
@@ -141,7 +141,7 @@ export function shownIngredient(
   };
 }
 
-function ingredientLabel(
+export function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
   multiplier: number,
@@ -357,7 +357,7 @@ ${shrinkToFit(".ingredients", ".ingredients")}
   );
 }
 
-const sessionHeadStyle = `${keyLabelStyle}
+export const sessionHeadStyle = `${keyLabelStyle}
 .head { height: 40px; flex: none; display: grid; grid-template-columns: 360px 168px; justify-content: space-between; align-items: center; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
 .head > b { overflow: hidden; text-overflow: ellipsis; }
 .head > span { text-align: right; }
