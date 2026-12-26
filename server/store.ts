@@ -33,7 +33,8 @@ const sessionAgeOutMs = 12 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
-export type SessionTimer = { stepId: string; endsAtUnixSeconds: number };
+// roundsDone says which round of the step started it; the first when left out.
+export type SessionTimer = { stepId: string; endsAtUnixSeconds: number; roundsDone?: number };
 export type Session = {
   recipeId: string;
   stepsDone: string[];
@@ -281,6 +282,7 @@ export function openStore(path: string) {
   const popTrailEntry = database.prepare(
     "DELETE FROM trail WHERE id = (SELECT max(id) FROM trail) RETURNING entry",
   );
+  const selectLastTrailEntry = database.prepare("SELECT entry FROM trail ORDER BY id DESC LIMIT 1");
   const deleteTrail = database.prepare("DELETE FROM trail");
   // Entries older than the recipe's go too, or undoing would skip to them.
   const deleteTrailToRecipe = database.prepare(
@@ -771,6 +773,10 @@ export function openStore(path: string) {
       }));
     },
     pushTrail,
+    lastTrailEntry(): TrailEntry | undefined {
+      const row = selectLastTrailEntry.get();
+      return row && JSON.parse(row.entry as string);
+    },
     popTrail(): TrailEntry | undefined {
       const row = popTrailEntry.get();
       return row && JSON.parse(row.entry as string);

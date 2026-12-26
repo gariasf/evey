@@ -43,6 +43,20 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 </script>`);
 }
 
+// Each label must span its key on the terminal's top edge, at about 452, 496 and 547 px across.
+const keyLabelStyle = `.keys { position: absolute; top: 0; left: 388px; display: grid; grid-template-columns: repeat(3, 72px); }
+.keys b { height: 34px; border: 2px solid #000; border-top: none; background: #fff; text-align: center; font-size: 20px; line-height: 31px; }
+.keys b + b { margin-left: -2px; }
+.keys .left { grid-column: 1; }
+.keys .middle { grid-column: 2; }
+.keys .right { grid-column: 3; background: #000; color: #fff; }`;
+
+function keyLabels(labels: { left?: string; middle?: string; right: string }) {
+  return html`<div class="keys">${Object.entries(labels).map(
+    ([key, label]) => label && html`<b class="${key}">${label}</b>`,
+  )}</div>`;
+}
+
 export const mostPlannedOnHome = 4;
 
 // The prompt for an import has a dish with no name of its own repeat its English name.
@@ -69,6 +83,7 @@ export async function home(
 <meta charset="utf-8">
 <style>
 ${raw(frameStyle)}
+${raw(keyLabelStyle)}
 body { display: flex; flex-direction: column; }
 .plan { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
 .label { font-size: 20px; line-height: 1.3; }
@@ -79,7 +94,7 @@ h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; 
 .plan div:not(:has(.english)) + ul { margin-top: 20px; }
 ul { list-style: none; font-size: 24px; line-height: 1.4; }
 li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.foot { min-height: 48px; margin-top: auto; display: flex; align-items: center; justify-content: space-between; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
+.foot { margin-top: auto; padding: 10px 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
 .battery { background: #000; color: #fff; padding: 0 8px; }
 </style>
 </head>
@@ -96,7 +111,8 @@ ${plannedRows.length > 0 && html`<ul>${plannedRows}${plannedHiddenCount > 0 && h
     : html`<h1>Plan on the phone</h1>`
 }
 </div>
-${(firstPlanned || batteryLow) && html`<div class="foot"><span>${batteryLow && html`<b class="battery">Low battery: charge me</b>`}</span>${firstPlanned && html`<b>Next: start</b>`}</div>`}
+${batteryLow && html`<div class="foot"><b class="battery">Low battery: charge me</b></div>`}
+${firstPlanned && keyLabels({ left: "Pick", right: "Open" })}
 </body>
 </html>
 `,
@@ -280,8 +296,9 @@ export async function sessionStart(
   const listItems = ingredients.map(
     (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier)}</li>`,
   );
-  const credit = [reference.author, placeInSeries(reference)].filter(Boolean).join(" · ");
-  const foot = html`<div class="foot"><span>${getOutLine(recipe)}</span><b>Next: start</b></div>`;
+  const series = placeInSeries(reference);
+  const credit = [reference.author, series].filter(Boolean).join(" · ");
+  const getOut = getOutLine(recipe);
   return String(
     await html`<!doctype html>
 <html>
@@ -289,40 +306,44 @@ export async function sessionStart(
 <meta charset="utf-8">
 <style>
 ${raw(frameStyle)}
+${raw(keyLabelStyle)}
 .start { height: 100%; display: flex; flex-direction: column; }
 .shows-grid .list-start, .shows-list .grid-start { display: none; }
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
 .foot { display: flex; align-items: center; justify-content: space-between; gap: 24px; border-top: 2px solid #000; font-size: 20px; line-height: 1.3; }
-.foot b { white-space: nowrap; }
-.head { min-height: 40px; flex: none; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 16px; padding: 6px 12px; border-bottom: 2px solid #000; font-size: 20px; }
-.head .credit { font-size: 16px; }
+.credit { font-size: 16px; }
+.foot .credit { flex: 1 0 0; min-width: 172px; line-height: 1.1; text-align: right; }
+.head { min-height: 40px; flex: none; display: grid; grid-template-columns: 364px 172px; justify-content: space-between; align-items: center; padding: 4px 12px; border-bottom: 2px solid #000; font-size: 18px; line-height: 1.15; }
+.head b { font-size: 20px; }
+.head .credit { text-align: right; }
 ${raw(gridStyle)}
-.grid-start .foot { min-height: 40px; padding: 4px 12px; }
-.dish { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
+.grid-start .foot { padding: 2px 12px; }
+.dish { padding: 8px 24px 14px; border-bottom: 2px solid #000; }
 h1 { font-size: 39px; line-height: 1.15; }
 .english { font-size: 24px; line-height: 1.3; }
-.dish .credit { font-size: 18px; line-height: 1.3; margin-top: 8px; }
+.dish .credit { min-height: 32px; width: 352px; font-size: 18px; line-height: 1.3; }
 .ingredients { flex: 1; min-height: 0; overflow: hidden; padding: 14px 24px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 3; column-gap: 24px; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
-.list-start .foot { min-height: 48px; padding: 10px 24px; }
+.list-start .foot { padding: 10px 24px; }
 </style>
 </head>
 <body>
 <div class="start grid-start">
-<div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}</span><span class="credit">${credit}</span></div>
+<div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}</span><span class="credit">${reference.author}</span></div>
 <div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier })}</div>
-${foot}
+${(getOut || series) && html`<div class="foot"><span>${getOut}</span>${series && html`<span class="credit">${series}</span>`}</div>`}
 </div>
 <div class="start list-start">
 <div class="dish">
+<div class="credit">${credit}</div>
 <h1>${name.romaji}${multiplierBadge(multiplier)}</h1>
 ${hasOwnName(name) && html`<div class="english">${name.english}</div>`}
-<div class="credit">${credit}</div>
 </div>
 <div class="ingredients"><ul>${listItems}</ul></div>
-${foot}
+${getOut && html`<div class="foot"><span>${getOut}</span></div>`}
 </div>
+${keyLabels({ left: "Back", right: "Start" })}
 ${showGridWhereItFits()}
 ${shrinkToFit(".ingredients", ".ingredients")}
 </body>
@@ -331,8 +352,11 @@ ${shrinkToFit(".ingredients", ".ingredients")}
   );
 }
 
-const sessionHeadStyle = `.head { height: 40px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
-.head b { overflow: hidden; text-overflow: ellipsis; }`;
+const sessionHeadStyle = `${keyLabelStyle}
+.head { height: 40px; flex: none; display: grid; grid-template-columns: 360px 168px; justify-content: space-between; align-items: center; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
+.head > b { overflow: hidden; text-overflow: ellipsis; }
+.head > span { text-align: right; }
+.head .rounds { font-size: 18px; line-height: 19px; }`;
 
 const glyphStyle = `.glyph { display: inline-block; font-size: 20px; line-height: 24px; font-weight: bold; white-space: pre; }
 .unit { font-weight: normal; }`;
@@ -396,10 +420,11 @@ function sessionHead(
   { stepsDone, roundsDone }: Session,
   current: Step,
   multiplier: number,
-  keyHint?: string,
+  leftAndMiddle: { left?: string; middle: string },
 ) {
   const rounds = roundCount(current, multiplier);
-  return html`<div class="head"><b>${source.name.romaji}</b><span>${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b> · `}step ${stepsDone.length + 1} of ${source.steps.length}${keyHint && html` · <b>${keyHint}</b>`}</span></div>`;
+  return html`<div class="head"><b>${source.name.romaji}</b><span class="${rounds > 1 && "rounds"}">${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b><br>`}step ${stepsDone.length + 1} of ${source.steps.length}</span></div>
+${keyLabels({ ...leftAndMiddle, right: "Next" })}`;
 }
 
 export function stepUnfitMessage(recipeId: string, stepId: string) {
@@ -413,6 +438,7 @@ export async function stepScreen(
   [current, next, then]: Step[],
   ingredientByKey: (key: string) => Ingredient | undefined,
   timersDone: SessionTimer[],
+  canGoBack: boolean,
 ): Promise<string> {
   const { stepsDone } = session;
   const { ingredients, steps } = recipe.source;
@@ -452,7 +478,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </style>
 </head>
 <body>
-${sessionHead(recipe, session, current, multiplier)}
+${sessionHead(recipe, session, current, multiplier, { left: canGoBack ? "Back" : undefined, middle: "Grid" })}
 ${timerStrip(recipe, runningTimers, current)}
 ${banners}
 <div class="now">
@@ -476,6 +502,7 @@ export async function gridScreen(
   multiplier: number,
   current: Step,
   ingredientByKey: (key: string) => Ingredient | undefined,
+  canGoBack: boolean,
 ): Promise<string> {
   const grid = processGrid(recipe, ingredientByKey, {
     multiplier,
@@ -496,7 +523,7 @@ ${raw(gridStyle)}
 </style>
 </head>
 <body>
-${sessionHead(recipe, session, current, multiplier, "Grid: back")}
+${sessionHead(recipe, session, current, multiplier, { left: canGoBack ? "Back" : undefined, middle: "Step" })}
 ${timerStrip(recipe, session.timers ?? [], current)}
 <div class="grid-wrap">${grid}</div>
 ${fitGrid()}

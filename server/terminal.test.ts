@@ -70,6 +70,11 @@ function gridPress(frameId: string | null, pressedAt = fixedNow) {
   return press(lastSequence, frameId, "", "grid", pressedAt);
 }
 
+function backPress(frameId: string | null, pressedAt = fixedNow) {
+  lastSequence++;
+  return press(lastSequence, frameId, "", "back", pressedAt);
+}
+
 function undoPress(frameId: string | null, pressedAt = fixedNow) {
   lastSequence++;
   return press(lastSequence, frameId, "", "undo", pressedAt);
@@ -1201,6 +1206,14 @@ test("each round of a walk-away step starts its full timer, a press time ahead o
     .map((slot) => slot.split(",")[4]);
   assert.deepEqual(slotEnds, ["1796584140", "1796584200"]);
   assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
+  const secondRound = await back(terminal, response);
+  assert.deepEqual(timerEnds(secondRound), [1796584140, 1796584200]);
+  const firstRound = await back(terminal, secondRound);
+  const secondRoundAgain = await terminal.post(
+    nextPress(firstRound.headers.get(terminalHeaders.frameId)),
+  );
+  assert.deepEqual(timerEnds(secondRoundAgain), [1796584140, 1796584200]);
+  assert.equal(secondRoundAgain.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
 });
 
 const undo = (terminal: ReturnType<typeof freshTerminal>, response: Response) =>
@@ -1246,8 +1259,8 @@ test("undo right after the last Next reopens the session on its last step; after
   );
 });
 
-test("Next or Grid on the home after the last Next, with nothing planned, leaves the long Move that reopens the session", async () => {
-  for (const idlePress of [nextPress, gridPress]) {
+test("Next, Grid or Back on the home after the last Next, with nothing planned, leaves the long Move that reopens the session", async () => {
+  for (const idlePress of [nextPress, gridPress, backPress]) {
     const terminal = freshTerminal();
     const lastStep = await openStep(terminal, "fixture-plain-rice", 4);
     const lastStepFrame = await frameOf(lastStep);
@@ -1259,19 +1272,133 @@ test("Next or Grid on the home after the last Next, with nothing planned, leaves
   }
 });
 
+const back = (terminal: ReturnType<typeof freshTerminal>, response: Response) =>
+  terminal.post(backPress(response.headers.get(terminalHeaders.frameId)));
+
+const timerEnds = (response: Response) =>
+  (response.headers.get(terminalHeaders.timerSlots) ?? "")
+    .split(" ")
+    .filter((slot) => slot !== "")
+    .map((slot) => Number(slot.split(",")[4]));
+
+test("Back on a step screen and on its grid answers the step before, and on session start answers home; Grid on session start changes nothing", async () => {
+  const terminal = freshTerminal();
+  const third = await openThirdPancakeStep(terminal);
+  const second = await back(terminal, third);
+  assertMatchesGolden("step-fixture-chicken-cabbage-pancake-2", await frameOf(second.clone()));
+  const thirdAgain = await terminal.post(nextPress(second.headers.get(terminalHeaders.frameId)));
+  const grid = await terminal.post(gridPress(thirdAgain.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden(
+    "step-fixture-chicken-cabbage-pancake-2",
+    await frameOf(await back(terminal, grid)),
+  );
+
+  const planned = freshTerminal();
+  assert.equal(planned.store.planRecipe("fixture-plain-rice", fixedNow), true);
+  const home = await planned.post();
+  const start = await planned.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  const startAgain = await planned.post(gridPress(start.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-fixture-plain-rice", await frameOf(startAgain.clone()));
+  assertMatchesGolden("home-fixture-plain-rice", await frameOf(await back(planned, startAgain)));
+});
+
+test("Back over a step that started a timer leaves it running to the same end; Next there starts no second one, and a long Move then takes back the step and its timer", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  const season = await terminal.post(nextPress(simmer.headers.get(terminalHeaders.frameId)));
+  const ends = timerEnds(season);
+  assert.equal(ends.length, 1);
+  now = new Date(fixedNow.getTime() + 60_000);
+  const simmerAgain = await terminal.post(
+    backPress(season.headers.get(terminalHeaders.frameId), now),
+  );
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-4-timer",
+    await frameOf(simmerAgain.clone()),
+  );
+  assert.deepEqual(timerEnds(simmerAgain), ends);
+  assert.equal(simmerAgain.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
+  const seasonAgain = await terminal.post(
+    nextPress(simmerAgain.headers.get(terminalHeaders.frameId), "", now),
+  );
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-5", await frameOf(seasonAgain.clone()));
+  assert.deepEqual(timerEnds(seasonAgain), ends);
+  const undone = await undo(terminal, seasonAgain);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-4", await frameOf(undone.clone()));
+  assert.deepEqual(timerEnds(undone), []);
+  assert.equal(undone.headers.get(terminalHeaders.nextStartsTimerSeconds), "1200");
+});
+
+test("a long Move after Back leaves a later step's timer running", async () => {
+  const terminal = freshTerminal();
+  const season = await openStep(terminal, "fixture-chicken-vegetable-curry", 5);
+  const brown = await back(terminal, await back(terminal, season));
+  const grate = await undo(terminal, brown);
+  const shown = terminal.store.shownByFrame(grate.headers.get(terminalHeaders.frameId) ?? "");
+  assert.equal(shown?.stepId, "grate");
+  assert.deepEqual(timerEnds(grate), timerEnds(season));
+});
+
+test("Back to a step that took a timer's result early brings that timer back", async () => {
+  const terminal = freshTerminal();
+  const season = await openStep(terminal, "fixture-chicken-vegetable-curry", 5);
+  const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
+  assert.deepEqual(timerEnds(finish), []);
+  assert.deepEqual(timerEnds(await back(terminal, finish)), timerEnds(season));
+});
+
+test("Back after a timer rang keeps its timer done banner, and Next on the step that started it starts no timer", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await openStep(terminal, "fixture-chicken-vegetable-curry", 5);
+  now = new Date(fixedNow.getTime() + 20 * 60_000);
+  const rung = await terminal.post();
+  const simmer = await terminal.post(backPress(rung.headers.get(terminalHeaders.frameId), now));
+  const shown = terminal.store.shownByFrame(simmer.headers.get(terminalHeaders.frameId) ?? "");
+  assert.equal(shown?.stepId, "simmer");
+  assert.equal(shown?.timersDoneEndUnixSeconds?.length, 1);
+  assert.equal(simmer.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
+  const season = await terminal.post(
+    nextPress(simmer.headers.get(terminalHeaders.frameId), "", now),
+  );
+  assert.deepEqual(timerEnds(season), []);
+});
+
+test("Back goes as far as undo does and no further; one sent twice, or naming a frame already left, goes back once", async () => {
+  const terminal = freshTerminal();
+  const lastStep = await openStep(terminal, "fixture-chicken-vegetable-curry", 6);
+  const backOnce = backPress(lastStep.headers.get(terminalHeaders.frameId));
+  await terminal.post(backOnce);
+  await terminal.post(backOnce);
+  let response = await back(terminal, lastStep);
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-5", await frameOf(response.clone()));
+  for (let pressCount = 0; pressCount < 4; pressCount++) response = await back(terminal, response);
+  const firstStepFrame = await frameOf(response.clone());
+  assertMatchesGolden("step-fixture-chicken-vegetable-curry-1-timer", firstStepFrame);
+  assert.deepEqual(await frameOf(await back(terminal, response)), firstStepFrame);
+  assert.deepEqual(
+    terminal.store.inputsSince(fixedNow).map((input) => input.kind),
+    ["recipe planned"],
+  );
+});
+
 test("undo walks back five presses, and a sixth changes nothing", async () => {
   const terminal = freshTerminal();
   const lastStep = await openStep(terminal, "fixture-chicken-vegetable-curry", 6);
   let response = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
-  for (const stepNumber of [6, 5, 4, 3, 2]) {
+  for (const frameName of ["6", "5", "4", "3", "2-nothing-to-go-back-to"]) {
     response = await undo(terminal, response);
     assertMatchesGolden(
-      `step-fixture-chicken-vegetable-curry-${stepNumber}`,
+      `step-fixture-chicken-vegetable-curry-${frameName}`,
       await frameOf(response),
     );
   }
   response = await undo(terminal, response);
-  assertMatchesGolden("step-fixture-chicken-vegetable-curry-2", await frameOf(response));
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-2-nothing-to-go-back-to",
+    await frameOf(response),
+  );
   assert.deepEqual(
     terminal.store.inputsSince(fixedNow).map((input) => input.kind),
     ["recipe planned", "undo", "undo", "undo", "undo", "undo"],

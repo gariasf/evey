@@ -1,6 +1,6 @@
 # The terminal fetches a frame per press and keeps its own timers
 
-The terminal is a thin client of the server. Each Next, Grid or long Move press is one HTTP request, and the reply is the next frame as a 1-bit PNG. The server holds the session and renders every pixel. The terminal keeps only what has to answer at once or survive an unreachable server: running timers and the buzzer, the Move highlight, the presses not yet answered, and its last frame. The owner decided this on 2026-12-02 in [Terminal–server protocol](https://github.com/gariasf/evey/issues/22), from [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md), TRMNL's pull contract in [`software-prior-art.md`](../research/software-prior-art.md) and the measurements of [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21).
+The terminal is a thin client of the server. Each Next, Grid, Back or long Move press is one HTTP request, and the reply is the next frame as a 1-bit PNG. The server holds the session and renders every pixel. The terminal keeps only what has to answer at once or survive an unreachable server: running timers and the buzzer, the Move highlight, the presses not yet answered, and its last frame. The owner decided this on 2026-12-02 in [Terminal–server protocol](https://github.com/gariasf/evey/issues/22), from [`interactive-epaper-clients-esp32.md`](../research/interactive-epaper-clients-esp32.md), TRMNL's pull contract in [`software-prior-art.md`](../research/software-prior-art.md) and the measurements of [Key press to frame on the real board](https://github.com/gariasf/evey/issues/21).
 
 #21 settled the shape. With Wi-Fi power save off, a Next press showed a server-rendered step screen in 466 ms. The network finished inside the panel's 128 ms power-on: first byte at 10 ms, PNG decoded at 25 ms. While the panel powers off between presses, a frame fetched ahead of time would make no press faster, so prefetching would buy only offline stepping, at the cost of invalidating cached frames whenever a timer or the conductor changes the plan.
 
@@ -19,7 +19,7 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 
 ### Who holds what
 
-- **The server holds the session:** the steps done, the conductor, when each timer started, and the trail that undo walks back. It renders every pixel the terminal shows.
+- **The server holds the session:** the steps done, the conductor, when each timer started, and the trail that Back and undo walk. It renders every pixel the terminal shows.
 - **The terminal holds** running timers and the buzzer, the Move highlight, an outbox of presses not yet answered, and its last frame with that frame's metadata, all kept across deep sleep. It has no font of its own.
 
 ### Requests and replies
@@ -52,7 +52,8 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 - **A press means what the cook saw.** The server reads it against the frame it names. An action that is no longer possible, such as a step already done or a recipe no longer planned, changes nothing.
 
   Next with nothing picked on home means "open session start" for the plan as it is now, even when that home was drawn before the plan was set or replaced. Session start is where the cook sees the plan, and only Next there starts it: Next on a session start drawn for a recipe the plan no longer names starts nothing and answers home (added 2026-12-08, [#140](https://github.com/gariasf/evey/issues/140); amended 2026-12-20, [#193](https://github.com/gariasf/evey/pull/193): the plan was one recipe, and it answered that one's session start).
-- **Move never leaves the terminal.** Each frame lists its Move stops as rectangles, and Move inverts the next one with a partial refresh. A highlight is always an inverted rectangle.
+- **Move is Back on a frame with no Move stops.** The terminal sends it as `key=back` (added 2026-12-26, [#277](https://github.com/gariasf/evey/issues/277): such a Move was ignored).
+- **Move never leaves the terminal on a frame with Move stops.** Each frame lists its Move stops as rectangles, and Move inverts the next one with a partial refresh. A highlight is always an inverted rectangle.
 - **Long Move undoes.** A press still in the outbox is dropped there, with any timer it started. Otherwise the undo goes to the server.
 
 ### Timers and the buzzer
@@ -65,7 +66,7 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 ### When the server is unreachable
 
 - **Timers keep counting and ringing.** One started offline runs and rings, and appears in the strip once the server redraws the frame.
-- **One pending press at a time.** While a Next or Grid is unanswered, further ones are ignored. Move and undo still work.
+- **One pending press at a time.** While a Next, Grid or Back is unanswered, further ones are ignored. Move and undo still work.
 - **The "as of" stamp** ("as of Tue 14:02", the frame's time) is composed from the glyph strip in a fixed corner. It appears when a scheduled refresh fails or a press stays unanswered for about 3 s, and goes with the next frame.
 
 ### Waking and sleeping
@@ -94,7 +95,7 @@ The terminal is a thin client of the server. Each Next, Grid or long Move press 
 - **No auto light sleep.** Stock core 3.3.13 ships without `CONFIG_PM_ENABLE` (#21), so an awake session runs with power save off. Suppose [Current draw through a cooking session on the E1001](https://github.com/gariasf/evey/issues/40) finds that misses ADR 0005's week per charge. ADR 0005's fallback comes first: a cable or a larger battery. After that comes a core rebuilt with power management on, through pioarduino's hybrid compile or ESP-IDF with Arduino as a component. Neither was checked here.
 - **Feedback after a wake:**
   - **A Move that wakes the terminal** should answer in under a second, with no network involved (estimated from #21's stage times, not measured).
-  - **A Next or Grid that wakes it** waits for Wi-Fi: 3.1 s at the median from deep sleep to first frame on the owner's network, up to 16 s when the first fetch stalled (#21).
+  - **A Next, Grid or Back that wakes it** waits for Wi-Fi: 3.1 s at the median from deep sleep to first frame on the owner's network, up to 16 s when the first fetch stalled (#21).
   - **Once awake,** presses take about 0.47 s.
 - **Amended alongside this ADR:**
   - [ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md): the server holds the session.

@@ -1,7 +1,15 @@
 import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
-import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
+import type {
+  Opened,
+  PlanEntry,
+  Session,
+  SessionTimer,
+  Shown,
+  Store,
+  TrailEntry,
+} from "./store.ts";
 
 export function walkAwaySeconds(step: Step): number {
   return step.timer?.attention === "walk-away" ? Math.round(step.timer.minutes * 60) : 0;
@@ -31,6 +39,15 @@ function afterPress(session: Session, shown: Shown, at: Date): Session {
 function nextMarksDone([current, ...later]: Step[], roundsDone: number, multiplier: number) {
   if (roundsDone + 1 < roundCount(current, multiplier)) return "round";
   return later.length > 0 ? "step" : "session";
+}
+
+function startedBy(step: Step, roundsDone: number) {
+  return (timer: SessionTimer) =>
+    timer.stepId === step.id && (timer.roundsDone ?? 0) === roundsDone;
+}
+
+function timerSecondsNextStarts(step: Step, { timers = [], roundsDone }: Session): number {
+  return timers.some(startedBy(step, roundsDone)) ? 0 : walkAwaySeconds(step);
 }
 
 export function pressNext(
@@ -72,7 +89,7 @@ export function pressNext(
     const multiplier = planEntryFor(plan, session.recipeId)?.multiplier ?? 1;
     const marksDone = nextMarksDone(ahead, session.roundsDone, multiplier);
     if (marksDone !== "session") {
-      const timerSeconds = walkAwaySeconds(current);
+      const timerSeconds = timerSecondsNextStarts(current, session);
       const endsAtUnixSeconds = Math.floor(at.getTime() / 1000) + timerSeconds;
       const pressedSession = afterPress(session, shown, at);
       const timersBefore = pressedSession.timers ?? [];
@@ -90,12 +107,46 @@ export function pressNext(
         roundsDone: marksDone === "round" ? session.roundsDone + 1 : 0,
         idleFrom: new Date(Math.max(pressedSession.idleFrom.getTime(), endsAtUnixSeconds * 1000)),
         gridShowing: false,
-        timers: timerSeconds > 0 ? [...timers, { stepId: current.id, endsAtUnixSeconds }] : timers,
+        timers:
+          timerSeconds > 0
+            ? [...timers, { stepId: current.id, endsAtUnixSeconds, roundsDone: session.roundsDone }]
+            : timers,
       });
       return;
     }
   }
   return store.endSession(at, { cooked: true }) ? { screen: "session ended" } : undefined;
+}
+
+function stepBehind(store: Store, session: Session) {
+  const entry = store.lastTrailEntry();
+  return entry?.undoes === "step done" && entry.recipeId === session.recipeId ? entry : undefined;
+}
+
+// The timers running once a step is current again: those left, and those whose result it had taken.
+function timersOnceBackOn(step: Step | undefined, entry: TrailEntry, timersLeft: SessionTimer[]) {
+  return [...entry.timers.filter((timer) => step?.inputs.includes(timer.stepId)), ...timersLeft];
+}
+
+export function pressBack(store: Store, frameId: string, at: Date) {
+  const shown = store.shownByFrame(frameId);
+  const session = store.session(at);
+  if (session === undefined || shown?.recipeId !== session.recipeId) return;
+  const recipe = store.recipe(session.recipeId);
+  const entry = stepBehind(store, session);
+  if (recipe === undefined || entry === undefined) return;
+  const [current] = stepsAhead(recipe, session.stepsDone);
+  if (current?.id !== shown.stepId || shown.roundsDone !== session.roundsDone) return;
+  const [stepBefore] = stepsAhead(recipe, entry.stepsDone);
+  store.popTrail();
+  store.saveSession({
+    ...session,
+    stepsDone: entry.stepsDone,
+    roundsDone: entry.roundsDone,
+    idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
+    gridShowing: false,
+    timers: timersOnceBackOn(stepBefore, entry, session.timers ?? []),
+  });
 }
 
 export function pressUndo(store: Store, frameId: string, at: Date) {
@@ -114,16 +165,12 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
   if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
     const recipe = store.recipe(entry.recipeId);
     const [stepUndone] = recipe ? stepsAhead(recipe, entry.stepsDone) : [];
-    const timersLeft = session?.timers;
-    const timers = entry.timers.filter(
-      (timer) =>
-        timersLeft === undefined ||
-        stepUndone?.inputs.includes(timer.stepId) ||
-        timersLeft.some(
-          (left) =>
-            left.stepId === timer.stepId && left.endsAtUnixSeconds === timer.endsAtUnixSeconds,
-        ),
-    );
+    const timers =
+      entry.undoes === "session end"
+        ? entry.timers
+        : timersOnceBackOn(stepUndone, entry, session?.timers ?? []).filter(
+            (timer) => !stepUndone || !startedBy(stepUndone, entry.roundsDone)(timer),
+          );
     const timerEndsMs = timers.map((timer) => timer.endsAtUnixSeconds * 1000);
     session = {
       recipeId: entry.recipeId,
@@ -173,16 +220,32 @@ export async function currentScreen(
     const nextStartsTimerSeconds =
       nextMarksDone(ahead, session.roundsDone, multiplier) === "session"
         ? 0
-        : walkAwaySeconds(ahead[0]);
+        : timerSecondsNextStarts(ahead[0], session);
+    const canGoBack = stepBehind(store, session) !== undefined;
     if (session.gridShowing && timersDone.length === 0) {
       return {
-        screen: await gridScreen(recipe, session, multiplier, ahead[0], store.ingredient),
+        screen: await gridScreen(
+          recipe,
+          session,
+          multiplier,
+          ahead[0],
+          store.ingredient,
+          canGoBack,
+        ),
         shown: { ...shown, grid: true },
         nextStartsTimerSeconds,
       };
     }
     return {
-      screen: await stepScreen(recipe, session, multiplier, ahead, store.ingredient, timersDone),
+      screen: await stepScreen(
+        recipe,
+        session,
+        multiplier,
+        ahead,
+        store.ingredient,
+        timersDone,
+        canGoBack,
+      ),
       shown,
       nextStartsTimerSeconds,
     };
