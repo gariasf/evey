@@ -1079,7 +1079,7 @@ test("over a whole session with walk-away steps in rounds, its grids included, n
   assert.deepEqual(shownSteps, ["rinse 0", "soak 0", "cook 0", "cook 1", "fluff 0"]);
 });
 
-const detailsByStep = {
+const detailLinesByRecipe = {
   "fixture-chicken-cabbage-pancake": [
     "",
     "",
@@ -1107,7 +1107,7 @@ const detailsByStep = {
 };
 
 test("each step's screen gives its equipment, its minutes, a range as a range, and its done-cue, in that order, and leaves out what the step doesn't have", async () => {
-  for (const [recipeId, expectedLines] of Object.entries(detailsByStep)) {
+  for (const [recipeId, expectedLines] of Object.entries(detailLinesByRecipe)) {
     const terminal = freshTerminal();
     let response = await openFirstStep(terminal, recipeId);
     const lines: string[] = [];
