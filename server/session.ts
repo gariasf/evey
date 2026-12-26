@@ -1,15 +1,7 @@
 import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
-import type {
-  Opened,
-  PlanEntry,
-  Session,
-  SessionTimer,
-  Shown,
-  Store,
-  TrailEntry,
-} from "./store.ts";
+import type { Opened, PlanEntry, Session, SessionTimer, Shown, Store } from "./store.ts";
 
 export function walkAwaySeconds(step: Step): number {
   return step.timer?.attention === "walk-away" ? Math.round(step.timer.minutes * 60) : 0;
@@ -123,9 +115,12 @@ function stepBehind(store: Store, session: Session) {
   return entry?.undoes === "step done" && entry.recipeId === session.recipeId ? entry : undefined;
 }
 
-// The timers running once a step is current again: those left, and those whose result it had taken.
-function timersOnceBackOn(step: Step | undefined, entry: TrailEntry, timersLeft: SessionTimer[]) {
-  return [...entry.timers.filter((timer) => step?.inputs.includes(timer.stepId)), ...timersLeft];
+function timersWhenStepIsCurrentAgain(
+  step: Step | undefined,
+  timersBefore: SessionTimer[],
+  timersLeft: SessionTimer[],
+) {
+  return [...timersBefore.filter((timer) => step?.inputs.includes(timer.stepId)), ...timersLeft];
 }
 
 export function pressBack(store: Store, frameId: string, at: Date) {
@@ -145,7 +140,11 @@ export function pressBack(store: Store, frameId: string, at: Date) {
     roundsDone: entry.roundsDone,
     idleFrom: new Date(Math.max(session.idleFrom.getTime(), at.getTime())),
     gridShowing: false,
-    timers: timersOnceBackOn(stepBefore, entry, session.timers ?? []),
+    timers: timersWhenStepIsCurrentAgain(
+      stepBefore,
+      entry.timers.filter((timer) => timer.endsAtUnixSeconds * 1000 > at.getTime()),
+      session.timers ?? [],
+    ),
   });
 }
 
@@ -168,7 +167,7 @@ export function pressUndo(store: Store, frameId: string, at: Date) {
     const timers =
       entry.undoes === "session end"
         ? entry.timers
-        : timersOnceBackOn(stepUndone, entry, session?.timers ?? []).filter(
+        : timersWhenStepIsCurrentAgain(stepUndone, entry.timers, session?.timers ?? []).filter(
             (timer) => !stepUndone || !startedBy(stepUndone, entry.roundsDone)(timer),
           );
     const timerEndsMs = timers.map((timer) => timer.endsAtUnixSeconds * 1000);

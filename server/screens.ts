@@ -43,7 +43,7 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
 </script>`);
 }
 
-// Each label must span its key on the terminal's top edge, at about 452, 496 and 547 px across.
+// Each label must sit under the centre of its key on the terminal's top edge, at about 452, 496 and 547 px across.
 const keyLabelStyle = `.keys { position: absolute; top: 0; left: 388px; display: grid; grid-template-columns: repeat(3, 72px); }
 .keys b { height: 34px; border: 2px solid #000; border-top: none; background: #fff; text-align: center; font-size: 20px; line-height: 31px; }
 .keys b + b { margin-left: -2px; }
@@ -420,11 +420,12 @@ function sessionHead(
   { stepsDone, roundsDone }: Session,
   current: Step,
   multiplier: number,
-  leftAndMiddle: { left?: string; middle: string },
+  canGoBack: boolean,
+  middleLabel: string,
 ) {
   const rounds = roundCount(current, multiplier);
   return html`<div class="head"><b>${source.name.romaji}</b><span class="${rounds > 1 && "rounds"}">${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b><br>`}step ${stepsDone.length + 1} of ${source.steps.length}</span></div>
-${keyLabels({ ...leftAndMiddle, right: "Next" })}`;
+${keyLabels({ left: canGoBack ? "Back" : undefined, middle: middleLabel, right: "Next" })}`;
 }
 
 export function stepUnfitMessage(recipeId: string, stepId: string) {
@@ -478,7 +479,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 </style>
 </head>
 <body>
-${sessionHead(recipe, session, current, multiplier, { left: canGoBack ? "Back" : undefined, middle: "Grid" })}
+${sessionHead(recipe, session, current, multiplier, canGoBack, "Grid")}
 ${timerStrip(recipe, runningTimers, current)}
 ${banners}
 <div class="now">
@@ -523,7 +524,7 @@ ${raw(gridStyle)}
 </style>
 </head>
 <body>
-${sessionHead(recipe, session, current, multiplier, { left: canGoBack ? "Back" : undefined, middle: "Step" })}
+${sessionHead(recipe, session, current, multiplier, canGoBack, "Step")}
 ${timerStrip(recipe, session.timers ?? [], current)}
 <div class="grid-wrap">${grid}</div>
 ${fitGrid()}

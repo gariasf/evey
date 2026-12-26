@@ -1200,11 +1200,7 @@ test("each round of a walk-away step starts its full timer, a press time ahead o
       new Date((fixedUnixSeconds + 60) * 1000),
     ),
   );
-  const slotEnds = response.headers
-    .get(terminalHeaders.timerSlots)
-    ?.split(" ")
-    .map((slot) => slot.split(",")[4]);
-  assert.deepEqual(slotEnds, ["1796584140", "1796584200"]);
+  assert.deepEqual(timerEnds(response), [1796584140, 1796584200]);
   assert.equal(response.headers.get(terminalHeaders.nextStartsTimerSeconds), null);
   const secondRound = await back(terminal, response);
   assert.deepEqual(timerEnds(secondRound), [1796584140, 1796584200]);
@@ -1340,12 +1336,25 @@ test("a long Move after Back leaves a later step's timer running", async () => {
   assert.deepEqual(timerEnds(grate), timerEnds(season));
 });
 
-test("Back to a step that took a timer's result early brings that timer back", async () => {
-  const terminal = freshTerminal();
+test("Back to a step that took a timer's result early brings that timer back while it still runs", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
   const season = await openStep(terminal, "fixture-chicken-vegetable-curry", 5);
   const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
   assert.deepEqual(timerEnds(finish), []);
-  assert.deepEqual(timerEnds(await back(terminal, finish)), timerEnds(season));
+  const seasonAgain = await back(terminal, finish);
+  assert.deepEqual(timerEnds(seasonAgain), timerEnds(season));
+  const finishAgain = await terminal.post(
+    nextPress(seasonAgain.headers.get(terminalHeaders.frameId)),
+  );
+  now = new Date(fixedNow.getTime() + 25 * 60_000);
+  const seasonLater = await terminal.post(
+    backPress(finishAgain.headers.get(terminalHeaders.frameId), now),
+  );
+  assertMatchesGolden(
+    "step-fixture-chicken-vegetable-curry-5-no-timer",
+    await frameOf(seasonLater),
+  );
 });
 
 test("Back after a timer rang keeps its timer done banner, and Next on the step that started it starts no timer", async () => {

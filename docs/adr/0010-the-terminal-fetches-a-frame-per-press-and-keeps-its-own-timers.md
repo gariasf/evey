@@ -94,7 +94,7 @@ The terminal is a thin client of the server. Each Next, Grid, Back or long Move 
 
 - **No auto light sleep.** Stock core 3.3.13 ships without `CONFIG_PM_ENABLE` (#21), so an awake session runs with power save off. Suppose [Current draw through a cooking session on the E1001](https://github.com/gariasf/evey/issues/40) finds that misses ADR 0005's week per charge. ADR 0005's fallback comes first: a cable or a larger battery. After that comes a core rebuilt with power management on, through pioarduino's hybrid compile or ESP-IDF with Arduino as a component. Neither was checked here.
 - **Feedback after a wake:**
-  - **A Move that wakes the terminal** should answer in under a second, with no network involved (estimated from #21's stage times, not measured).
+  - **A Move that wakes the terminal on home** should answer in under a second, with no network involved (estimated from #21's stage times, not measured).
   - **A Next, Grid or Back that wakes it** waits for Wi-Fi: 3.1 s at the median from deep sleep to first frame on the owner's network, up to 16 s when the first fetch stalled (#21).
   - **Once awake,** presses take about 0.47 s.
 - **Amended alongside this ADR:**
