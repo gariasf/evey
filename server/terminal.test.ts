@@ -1049,7 +1049,10 @@ test("over a whole session with walk-away steps in rounds, its grids included, n
   const terminal = freshTerminal(() => now);
   const recipeId = importRiceWith(terminal, "fixture-two-round-rice", {
     cook: { roundCapacity: 1 },
-    fluff: { timer: { minutes: 5, attention: "walk-away" } },
+    fluff: {
+      timer: { minutes: 5, attention: "walk-away" },
+      doneCue: "until the grains come apart",
+    },
   });
   assert.equal(terminal.store.planRecipe(recipeId, fixedNow, 2), true);
   const nextOn = (response: Response) =>
@@ -1076,41 +1079,41 @@ test("over a whole session with walk-away steps in rounds, its grids included, n
   assert.deepEqual(shownSteps, ["rinse 0", "soak 0", "cook 0", "cook 1", "fluff 0"]);
 });
 
-const equipmentAndMinutesByStep = {
+const detailLinesByRecipe = {
   "fixture-chicken-cabbage-pancake": [
     "",
     "",
     "In: frying pan, medium heat · 2 min",
-    "In: frying pan, medium heat · 8–10 min",
+    "In: frying pan, medium heat · 8–10 min · until both sides are golden",
     "",
   ],
   "fixture-chicken-vegetable-curry": [
     "",
     "",
-    "In: pot, medium-high heat · 8–10 min",
-    "In: pot, low heat · 20 min",
+    "In: pot, medium-high heat · 8–10 min · until the onion turns translucent at the edges",
+    "In: pot, low heat · 20 min · until the carrot is tender",
     "In: pot, heat off",
     "In: pot, medium-low heat · 3 min",
   ],
   "fixture-cucumber-pickle": ["", "10 min"],
   "fixture-ginger-pork-bowl": [
     "",
-    "In: frying pan, high heat · 3–4 min",
-    "In: frying pan, medium heat · 1 min",
+    "In: frying pan, high heat · 3–4 min · until no pink remains",
+    "In: frying pan, medium heat · 1 min · until the sauce clings",
     "",
   ],
   "fixture-miso-soup": ["In: small pot, medium heat", ""],
-  "fixture-plain-rice": ["", "30 min", "In: rice cooker · 40 min", ""],
+  "fixture-plain-rice": ["until the water runs clear", "30 min", "In: rice cooker · 40 min", ""],
 };
 
-test("each timed step's screen gives its minutes after its equipment, a range as a range, and a step with no time gives none", async () => {
-  for (const [recipeId, expectedLines] of Object.entries(equipmentAndMinutesByStep)) {
+test("each step's screen gives its equipment, its minutes, a range as a range, and its done-cue, in that order, and leaves out what the step doesn't have", async () => {
+  for (const [recipeId, expectedLines] of Object.entries(detailLinesByRecipe)) {
     const terminal = freshTerminal();
     let response = await openFirstStep(terminal, recipeId);
     const lines: string[] = [];
     while (answersInSession(response)) {
       const { screen } = await currentScreen(terminal.store, fixedNow, undefined);
-      const [, line = ""] = screen.match(/<p class="equipment">(.*?)<\/p>/) ?? [];
+      const [, line = ""] = screen.match(/<p class="details">(.*?)<\/p>/) ?? [];
       lines.push(line.replaceAll(/<.*?>/g, ""));
       response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
     }
@@ -1786,7 +1789,11 @@ async function tightStepFrame(textRepeats: number) {
   const [cut, grate, ...laterSteps] = recipe.source.steps;
   const steps = [
     cut,
-    { ...grate, text: `Shave the ginger${", then the garlic".repeat(textRepeats)}` },
+    {
+      ...grate,
+      text: `Shave the ginger${", then the garlic".repeat(textRepeats)}`,
+      doneCue: "until you have a spoonful of each",
+    },
     ...laterSteps,
   ];
   const id = `fixture-tight-${textRepeats}`;
@@ -1805,10 +1812,10 @@ async function tightStepFrame(textRepeats: number) {
   return frameOf(await terminal.post());
 }
 
-test("a step that doesn't fit gives up its Then line, then its Next line", async (context: TestContext) => {
+test("a step that doesn't fit gives up its Then line, then its Next line, and keeps its done-cue", async (context: TestContext) => {
   for (const [textRepeats, gone] of [
-    [53, "then"],
-    [62, "next"],
+    [46, "then"],
+    [55, "next"],
   ] as const) {
     const frameName = `step-tight-without-${gone}`;
     const frame = await tightStepFrame(textRepeats);

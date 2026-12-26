@@ -19,12 +19,12 @@ after(async () => {
 
 test("the step sizes report prints the worst step and how many steps settled at each size", async () => {
   assert.deepEqual((await stepSizesReport(store, renderer)).split("\n"), [
-    "fixture-chicken-vegetable-curry  brown   20 px",
+    "fixture-chicken-vegetable-curry  brown   19 px",
     "fixture-chicken-vegetable-curry  season  30 px",
-    "worst: fixture-chicken-vegetable-curry brown 20 px",
+    "worst: fixture-chicken-vegetable-curry brown 19 px",
     "39 px: 21",
     "30 px: 1",
-    "20 px: 1",
+    "19 px: 1",
   ]);
 });
 
@@ -50,7 +50,7 @@ test("a step that doesn't fit at the smallest type is reported, and the steps af
     "worst: fixture-overflowing-step batter under 18 px",
     "39 px: 25",
     "30 px: 1",
-    "20 px: 1",
+    "19 px: 1",
     "under 18 px: 1",
   ]);
 });
@@ -67,8 +67,9 @@ async function unfitAmong(steps: Omit<Step, "inputs">[]) {
   return unfitSteps({ ...rice, source }, store.ingredient, renderer);
 }
 
-test("a step that fits until its minutes show is unfit", async () => {
+test("a step that fits until its minutes or its done-cue show is unfit", async () => {
   const long = { id: "long", text: "stir ".repeat(325) };
   assert.deepEqual(await unfitAmong([long]), []);
   assert.deepEqual(await unfitAmong([{ ...long, timer: { minutes: 5 } }]), ["long"]);
+  assert.deepEqual(await unfitAmong([{ ...long, doneCue: "until thick" }]), ["long"]);
 });

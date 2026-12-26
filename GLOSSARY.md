@@ -124,7 +124,7 @@ The terminal's screen before a session's first step: the dish, its source credit
 _Avoid_: recipe screen, overview
 
 **Step screen**:
-The terminal's screen during a session: the current step in large type with its quantities, its minutes when it takes time, and the conductor's next steps.
+The terminal's screen during a session: the current step in large type with its quantities, its minutes when it takes time, its done-cue when it has one, and the conductor's next steps.
 _Avoid_: cook screen, card
 
 **Back**:
