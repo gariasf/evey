@@ -149,6 +149,29 @@ test("a count keeps the focus on the button pressed, until there is none left to
   }
 });
 
+test("presses on a count made before the page is redrawn each count", async (testContext) => {
+  const { store, open } = await backofficeWith(testContext, {});
+  const kitchen = await open("/kitchen", 390);
+  await kitchen.click("#equipment summary");
+  const pressAtOnce = (...labels: string[]) =>
+    redrawAfter(kitchen, () =>
+      kitchen.evaluate((labelsPressed) => {
+        for (const label of labelsPressed) {
+          document
+            .querySelector<HTMLElement>(`#equipment li:nth-child(7) [aria-label="${label}"]`)
+            ?.click();
+        }
+      }, labels),
+    );
+  await pressAtOnce("One more", "One more");
+  assert.equal(store.counts().pot, 3);
+  await pressAtOnce("One more", "One fewer");
+  assert.equal(store.counts().pot, 3);
+  await pressAtOnce(...Array(5).fill("One fewer"));
+  assert.equal(store.counts().pot, 0);
+  assert.equal(await kitchen.$eval("h1", (heading) => heading.textContent), "Kitchen");
+});
+
 test("a line that leaves its list hands the focus to the line in its place, not to a control", async (testContext) => {
   const { open } = await backofficeWith(testContext, { [curry]: 1, [soup]: 1 });
   const kitchen = await open("/kitchen");

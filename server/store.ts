@@ -16,6 +16,7 @@ import {
 import {
   brokenRules,
   contentHash,
+  equipmentKindNamed,
   equipmentKinds,
   equipmentName,
   type Ingredient,
@@ -147,15 +148,15 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS not_owned (name TEXT PRIMARY KEY);
-    CREATE TABLE IF NOT EXISTS kitchen_counts (name TEXT PRIMARY KEY, count INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS kitchen_counts (counted TEXT PRIMARY KEY, count INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS cooked_sessions (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
     INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
-    INSERT OR IGNORE INTO kitchen_counts (name, count) VALUES ('burners', 4);
+    INSERT OR IGNORE INTO kitchen_counts (counted, count) VALUES ('burners', 4);
   `);
   // A kind an older evey marked not owned starts at 0.
   const addMissingCount = database.prepare(
-    "INSERT OR IGNORE INTO kitchen_counts (name, count) SELECT ?, NOT EXISTS (SELECT 1 FROM not_owned WHERE name = ?)",
+    "INSERT OR IGNORE INTO kitchen_counts (counted, count) SELECT ?, NOT EXISTS (SELECT 1 FROM not_owned WHERE name = ?)",
   );
   for (const kind of Object.keys(equipmentKinds)) addMissingCount.run(kind, equipmentName(kind));
   database.exec("BEGIN IMMEDIATE");
@@ -332,9 +333,11 @@ export function openStore(path: string) {
   const selectNotOwned = database.prepare("SELECT 1 FROM not_owned WHERE name = ?");
   const insertNotOwned = database.prepare("INSERT OR IGNORE INTO not_owned (name) VALUES (?)");
   const deleteNotOwned = database.prepare("DELETE FROM not_owned WHERE name = ?");
-  const selectCounts = database.prepare("SELECT name, count FROM kitchen_counts ORDER BY name");
+  const selectCounts = database.prepare(
+    "SELECT counted, count FROM kitchen_counts ORDER BY counted",
+  );
   const updateCount = database.prepare(
-    "UPDATE kitchen_counts SET count = ? WHERE name = ? AND count != ?",
+    "UPDATE kitchen_counts SET count = ? WHERE counted = ? AND count != ?",
   );
 
   function ingredient(key: string): Ingredient | undefined {
@@ -366,7 +369,7 @@ export function openStore(path: string) {
   // How many of each equipment kind the kitchen has, by kind, and how many "burners".
   function counts(): Record<string, number> {
     return Object.fromEntries(
-      selectCounts.all().map((row) => [row.name as string, Number(row.count)]),
+      selectCounts.all().map((row) => [row.counted as string, Number(row.count)]),
     );
   }
 
@@ -614,16 +617,16 @@ export function openStore(path: string) {
       deleteExcludedFood.run(food);
     },
     counts,
-    // Takes a name counts() has.
-    setCount(name: string, count: number, at: Date) {
+    // Takes a key of counts().
+    setCount(counted: string, count: number, at: Date) {
       inTransaction(() => {
-        const { changes } = updateCount.run(count, name, count);
+        const { changes } = updateCount.run(count, counted, count);
         if (changes > 0) insertInput.run("count changed", at.toISOString());
       });
     },
     // Takes the name of an equipment kind or a utensil, as Kitchen lists it.
     isOwned(name: string): boolean {
-      const kind = Object.keys(equipmentKinds).find((kind) => equipmentName(kind) === name);
+      const kind = equipmentKindNamed(name);
       return kind === undefined ? selectNotOwned.get(name) === undefined : counts()[kind] > 0;
     },
     // Takes a utensil's name: an equipment kind is owned by its count.

@@ -1,6 +1,5 @@
-// Kitchen: what is on hand and what is not, how many there are of each equipment kind and of burners,
-// and which utensils are owned, one tap to change each; a form per ingredient, the diet rules, the
-// shops and the defaults.
+// Kitchen: what is on hand, how much equipment and how many burners there are, and which utensils are
+// owned, one tap to change each; a form per ingredient, the diet rules, the shops and the defaults.
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { html } from "hono/html";
@@ -63,8 +62,8 @@ function shopsFrom(fields: Record<string, unknown>, held: Shop[]): Shop[] | unde
   return newName === "" ? shops : [...shops, { id: randomUUID(), name: newName }];
 }
 
-function countStepper(name: string, count: number) {
-  return html`<form method="post" action="/kitchen/counts" class="stepper"><input type="hidden" name="counted" value="${name}">
+function countStepper(counted: string, count: number) {
+  return html`<form method="post" action="/kitchen/counts" class="stepper"><input type="hidden" name="counted" value="${counted}">
 <button name="count" value="${count - 1}" aria-label="One fewer"${count === 0 && " disabled"}>−</button><output>${count}</output>
 <button name="count" value="${count + 1}" aria-label="One more">+</button></form>`;
 }
@@ -102,8 +101,8 @@ function kitchenPage(store: Store, now: Date) {
       ingredient,
       html`<span class="line-text"><span class="name">${ingredient.name}</span></span>`,
     );
-  const countLine = ([name, count]: [string, number]) =>
-    html`<li><span class="line-text"><span class="name">${equipmentName(name)}</span></span>${countStepper(name, count)}</li>`;
+  const countLine = ([counted, count]: [string, number]) =>
+    html`<li><span class="line-text"><span class="name">${equipmentName(counted)}</span></span>${countStepper(counted, count)}</li>`;
   const utensilLine = (name: string) => {
     const owned = store.isOwned(name);
     const tap = `${owned ? "not-owned" : "owned"} ${name}`;
@@ -199,7 +198,6 @@ function applyOwnedTap(tapText: string, store: Store, at: Date) {
   if (utensilNames(store).includes(name)) store.setOwned(name, change === "owned", at);
 }
 
-// A count as it was posted: digits and nothing else.
 function countFrom(countText: string): number | undefined {
   const count = Number(countText);
   return /^\d+$/.test(countText) && Number.isSafeInteger(count) ? count : undefined;
