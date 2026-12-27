@@ -1652,6 +1652,109 @@ test("a store from before cooked sessions were kept opens, and a long Move reope
   assert.equal(await cookedOnWeek(terminal, "Plain rice"), undefined);
 });
 
+// Rows as the release before sessions held several dishes wrote them.
+function openStoreOfOneDishSessions(rows: string) {
+  const { storePath } = freshTerminal();
+  execFileSync("sqlite3", [
+    storePath,
+    `DROP TABLE session;
+    CREATE TABLE session (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, steps_done TEXT NOT NULL, rounds_done INTEGER NOT NULL DEFAULT 0, idle_from TEXT, grid_showing INTEGER NOT NULL DEFAULT 0);
+    ${rows}`,
+  ]);
+  return freshTerminal(fixedClock, storePath);
+}
+
+test("a store saved in the middle of a step's rounds, before sessions held several dishes, opens at the same round; Next, Back and undo work", async () => {
+  const recipeId = "fixture-chicken-cabbage-pancake";
+  const terminal = openStoreOfOneDishSessions(`
+    INSERT INTO plan (recipe_id, multiplier, planned_at, first_planned_at) VALUES
+      ('${recipeId}', 2, '2026-12-06T18:30:00.000Z', '2026-12-06T18:30:00.000Z');
+    INSERT INTO session VALUES (1, '${recipeId}', '["batter","fold","heat"]', 1, '2026-12-06T18:30:00.000Z', 0);
+    INSERT INTO frames (id, shown) VALUES
+      ('drawn-before', '{"recipeId":"${recipeId}","stepId":"cook","roundsDone":1}');
+    INSERT INTO trail (entry) VALUES
+      ('{"undoes":"step done","recipeId":"${recipeId}","stepsDone":["batter","fold"],"roundsDone":0,"idleFrom":"2026-12-06T18:30:00.000Z"}'),
+      ('{"undoes":"step done","recipeId":"${recipeId}","stepsDone":["batter","fold","heat"],"roundsDone":0,"idleFrom":"2026-12-06T18:30:00.000Z"}');`);
+  const secondRound = `step-${recipeId}-x2-4-round-2`;
+  assertMatchesGolden(secondRound, await frameOf(await terminal.post()));
+  const finish = await terminal.post(nextPress("drawn-before"));
+  assertMatchesGolden(`step-${recipeId}-x2-5`, await frameOf(finish.clone()));
+  const secondRoundAgain = await back(terminal, finish);
+  assertMatchesGolden(secondRound, await frameOf(secondRoundAgain.clone()));
+  const firstRound = await undo(terminal, secondRoundAgain);
+  assertMatchesGolden(`step-${recipeId}-x2-4-round-1`, await frameOf(firstRound.clone()));
+  const secondRoundOnceMore = await terminal.post(
+    nextPress(firstRound.headers.get(terminalHeaders.frameId)),
+  );
+  assertMatchesGolden(secondRound, await frameOf(secondRoundOnceMore));
+});
+
+test("a store saved right after a last Next, before sessions held several dishes, reopens that session with a long Move", async () => {
+  const terminal = openStoreOfOneDishSessions(`
+    INSERT INTO opened (id, screen) VALUES (1, 'session ended');
+    INSERT INTO pantry (ingredient_key, put_on) VALUES ('soy-sauce', '2026-12-05');
+    INSERT INTO cooked_sessions VALUES (1, '${porkBowlId}', '2026-12-06T18:30:00.000Z');
+    INSERT INTO trail (entry) VALUES
+      ('{"undoes":"step done","recipeId":"${porkBowlId}","stepsDone":["grate"],"roundsDone":0,"idleFrom":"2026-12-06T18:30:00.000Z"}'),
+      ('{"undoes":"step done","recipeId":"${porkBowlId}","stepsDone":["grate","sear"],"roundsDone":0,"idleFrom":"2026-12-06T18:30:00.000Z"}'),
+      ('{"undoes":"session end","recipeId":"${porkBowlId}","stepsDone":["grate","sear","glaze"],"roundsDone":0,"multiplier":1,"plannedAt":"2026-12-06T18:30:00.000Z","firstPlannedAt":"2026-12-06T18:30:00.000Z","usedUp":[{"ingredientKey":"pork-shoulder","putOn":"2026-12-05"}],"cookedSessionId":1,"idleFrom":"2026-12-06T18:30:00.000Z"}');`);
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), "cooked once");
+  const reopened = await terminal.post(undoPress(null));
+  assertMatchesGolden(`step-${porkBowlId}-4`, await frameOf(reopened.clone()));
+  assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×1"]);
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), undefined);
+  assert.deepEqual(onHandOn(terminal), ["pork-shoulder", "soy-sauce"]);
+  assertMatchesGolden(`step-${porkBowlId}-3`, await frameOf(await undo(terminal, reopened)));
+});
+
+test("Next on a walk-away step starts its dish's wait, which a later hands-on step leaves as it is; Back takes it back", async () => {
+  const terminal = freshTerminal();
+  const waitBeganAt = () => terminal.store.session(fixedNow)?.waitBeganAt ?? undefined;
+  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
+  assert.equal(waitBeganAt(), undefined);
+  const pressedAt = new Date(fixedNow.getTime() - 60_000);
+  const season = await terminal.post(
+    nextPress(simmer.headers.get(terminalHeaders.frameId), "", pressedAt),
+  );
+  assert.equal(waitBeganAt(), pressedAt.toISOString());
+  const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
+  assert.equal(waitBeganAt(), pressedAt.toISOString());
+  await back(terminal, await back(terminal, finish));
+  assert.equal(waitBeganAt(), undefined);
+});
+
+test("a session of two dishes ended from the phone takes both off the plan; a long Move reopens it with both on the step it left", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-plain-rice", fixedNow, 2);
+  terminal.store.planRecipe(porkBowlId, new Date(fixedNow.getTime() + 60_000));
+  putPantryKeysOnHand(terminal);
+  terminal.store.saveSession({
+    recipeId: porkBowlId,
+    stepId: "sear",
+    stepsDone: ["grate"],
+    roundsDone: 0,
+    otherDishes: [
+      {
+        recipeId: "fixture-plain-rice",
+        stepsDone: ["rinse", "soak"],
+        roundsDone: 0,
+        waitBeganAt: "2026-12-06T18:30:00.000Z",
+      },
+    ],
+    idleFrom: fixedNow,
+  });
+  const saved = terminal.store.session(fixedNow);
+  assert.equal(saved?.otherDishes?.length, 1);
+  await terminal.postFromPhone("/session/end");
+  assert.deepEqual(await planOnPhone(terminal), []);
+  assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"]);
+  terminal.store.saveOpened({ screen: "session ended" });
+  await terminal.post(undoPress(null));
+  assert.deepEqual(terminal.store.session(fixedNow), saved);
+  assert.deepEqual(await planOnPhone(terminal), ["Plain rice ×2", "Ginger pork rice bowl ×1"]);
+  assert.deepEqual(onHandOn(terminal), pantryKeys);
+});
+
 test("the terminal is answered while a pasted recipe is still being measured", async () => {
   const { store: freshStore, post, postFromPhone } = freshTerminal();
   const answered: string[] = [];

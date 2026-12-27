@@ -30,7 +30,7 @@ import {
   shownIngredient,
   stepsInDisplayOrder,
 } from "../screens.ts";
-import type { Shop, Store } from "../store.ts";
+import { isBeingCooked, type Shop, type Store } from "../store.ts";
 import { chipMinutesFrom } from "../time-to-eating.ts";
 import { kindField, option, ownerHalfFrom, shopField, textIn } from "./ingredient-fields.ts";
 import {
@@ -64,17 +64,16 @@ ${nameFilter("recipes")}
 
 function deletePage(store: Store, now: Date, tickedIds: string[]) {
   const refusal = store.deletionRefusal(tickedIds, now);
-  const cookedRecipeId = store.session(now)?.recipeId;
+  const session = store.session(now);
   const plannedIds = store.plan(now).map(({ recipe }) => recipe.id);
   const lines = store
     .recipes()
     .toSorted(byEnglishName)
     .map((recipe) => {
       const { id, source } = recipe;
-      const keptFor =
-        id === cookedRecipeId
-          ? "being cooked"
-          : plannedIds.includes(id) && "planned: take it off the plan first";
+      const keptFor = isBeingCooked(session, id)
+        ? "being cooked"
+        : plannedIds.includes(id) && "planned: take it off the plan first";
       const state = keptFor ? " disabled" : tickedIds.includes(id) && " checked";
       return html`<li><label class="choice"><input type="checkbox" name="recipe" value="${id}"${state}><span class="line-text"><span class="name">${source.name.english}</span><span class="quiet">${keptFor || recipeDetail(recipe)}</span></span></label></li>`;
     });

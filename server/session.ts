@@ -1,7 +1,14 @@
 import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
-import type { Opened, PlanEntry, Session, Shown, Store } from "./store.ts";
+import {
+  type Opened,
+  type PlanEntry,
+  progressOf,
+  type Session,
+  type Shown,
+  type Store,
+} from "./store.ts";
 
 function walkAwayMs(step: Step): number {
   return step.timer?.attention === "walk-away" ? step.timer.minutes * 60_000 : 0;
@@ -12,6 +19,13 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   return displayOrder.flatMap((id) =>
     stepsDone.includes(id) ? [] : steps.filter((step) => step.id === id),
   );
+}
+
+// The current step first. A session saved without one is on the first in the recipe's own order.
+function stepsAheadOnScreen(recipe: RecipeDocument, { stepsDone, stepId }: Session): Step[] {
+  const ahead = stepsAhead(recipe, stepsDone);
+  const current = ahead.filter((step) => step.id === stepId);
+  return [...current, ...ahead.filter((step) => step.id !== stepId)];
 }
 
 function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntry | undefined {
@@ -59,8 +73,8 @@ export function pressNext(
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
-  const ahead = recipe ? stepsAhead(recipe, session.stepsDone) : [];
-  const [current] = ahead;
+  const ahead = recipe ? stepsAheadOnScreen(recipe, session) : [];
+  const [current, next] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
     const multiplier = planEntryFor(plan, session.recipeId)?.multiplier ?? 1;
@@ -68,15 +82,16 @@ export function pressNext(
     if (marksDone !== "session") {
       store.pushTrail({
         undoes: "step done",
-        recipeId: session.recipeId,
-        stepsDone: session.stepsDone,
-        roundsDone: session.roundsDone,
+        ...progressOf(session),
+        stepId: current.id,
         idleFrom: session.idleFrom.toISOString(),
       });
       store.saveSession({
         ...session,
         stepsDone: marksDone === "round" ? session.stepsDone : [...session.stepsDone, current.id],
         roundsDone: marksDone === "round" ? session.roundsDone + 1 : 0,
+        waitBeganAt: walkAwayMs(current) > 0 ? at.toISOString() : session.waitBeganAt,
+        stepId: marksDone === "round" ? current.id : next.id,
         idleFrom: laterOf(session.idleFrom, new Date(at.getTime() + walkAwayMs(current))),
         gridShowing: false,
       });
@@ -98,13 +113,13 @@ export function pressBack(store: Store, frameId: string, at: Date) {
   const recipe = store.recipe(session.recipeId);
   const entry = stepBehind(store, session);
   if (recipe === undefined || entry === undefined) return;
-  const [current] = stepsAhead(recipe, session.stepsDone);
+  const [current] = stepsAheadOnScreen(recipe, session);
   if (current?.id !== shown.stepId || shown.roundsDone !== session.roundsDone) return;
   store.popTrail();
   store.saveSession({
     ...session,
-    stepsDone: entry.stepsDone,
-    roundsDone: entry.roundsDone,
+    ...progressOf(entry),
+    stepId: entry.stepId,
     idleFrom: laterOf(session.idleFrom, at),
     gridShowing: false,
   });
@@ -124,10 +139,12 @@ export function pressUndo(store: Store, at: Date) {
   store.logInput("undo", at);
   store.saveOpened(undefined);
   if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
+    const otherDishes =
+      entry.undoes === "session end" ? entry.otherDishes?.map(progressOf) : session?.otherDishes;
     session = {
-      recipeId: entry.recipeId,
-      stepsDone: entry.stepsDone,
-      roundsDone: entry.roundsDone,
+      ...progressOf(entry),
+      stepId: entry.stepId,
+      otherDishes,
       idleFrom: entry.idleFrom ? new Date(entry.idleFrom) : (session?.idleFrom ?? at),
     };
   }
@@ -155,7 +172,7 @@ export async function currentScreen(
   const plan = store.plan(now);
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
-    const ahead = stepsAhead(recipe, session.stepsDone);
+    const ahead = stepsAheadOnScreen(recipe, session);
     const multiplier = planEntryFor(plan, recipe.id)?.multiplier ?? 1;
     const shown = {
       recipeId: recipe.id,

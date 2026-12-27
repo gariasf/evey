@@ -1583,6 +1583,51 @@ test("a planned recipe, the one being cooked, or one a staying recipe uses stops
   assert.equal(store.recipes().length, before.length - 1 - users.length);
 });
 
+test("a session's other dish is protected as the one on screen is: it stays planned past its 7 days, and can't be corrected or deleted", async () => {
+  let now = fixedNow;
+  const backofficeApp = freshBackoffice(() => now);
+  const { store, page } = backofficeApp;
+  const { approve } = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.notes = ["Slice it thinner."];
+  });
+  const planned = [cucumberId, porkId];
+  for (const id of planned) store.planRecipe(id, fixedNow);
+  now = new Date(fixedNow.getTime() + 8 * 24 * 60 * 60 * 1000);
+  store.saveSession({
+    recipeId: cucumberId,
+    stepsDone: [],
+    roundsDone: 0,
+    otherDishes: [{ recipeId: porkId, stepsDone: ["grate"], roundsDone: 0 }],
+    idleFrom: now,
+  });
+  assert.deepEqual(
+    store.plan(now).map(({ recipe }) => recipe.id),
+    planned,
+  );
+  const refused = await approve();
+  assert.ok((await refused.text()).includes("it is being cooked"));
+  await postDelete(backofficeApp, porkId);
+  assert.notEqual(store.recipe(porkId), undefined);
+  assert.match(
+    await page("/recipes/delete"),
+    new RegExp(`value="${porkId}" disabled>.*being cooked`),
+  );
+});
+
+test("a recipe deleted after its dish ended beside another leaves no session to undo", () => {
+  const { store } = freshBackoffice();
+  store.saveSession({
+    recipeId: cucumberId,
+    stepsDone: [],
+    roundsDone: 0,
+    otherDishes: [{ recipeId: porkId, stepsDone: ["grate"], roundsDone: 0 }],
+    idleFrom: fixedNow,
+  });
+  store.endSession(fixedNow);
+  assert.equal(store.deleteRecipes([porkId], fixedNow), true);
+  assert.equal(store.popTrail(), undefined);
+});
+
 test("a deleted recipe's steps and session end leave the undo trail", async () => {
   const backofficeApp = freshBackoffice();
   const { store } = backofficeApp;
