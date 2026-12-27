@@ -1,4 +1,5 @@
-// The conductor: which step comes next in a batch session, worked out from what was pressed so far.
+// The conductor: which recipes a batch session can take, and which step comes next in one, worked out
+// from what was pressed so far.
 // It keeps nothing between answers; session.ts makes the presses and holds the step on screen.
 import { equipmentKinds, type RecipeDocument, type Step, type Timer } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
@@ -71,7 +72,6 @@ function countOf(counts: Counts, name: string): number {
   return counts[name] || 1;
 }
 
-// The estimate for each step without a timer, at the dish's multiplier.
 export function untimedStepMinutes({ recipe, multiplier }: Dish): number {
   const { steps } = recipe.source;
   const handsOnTimerMinutes = steps.reduce(

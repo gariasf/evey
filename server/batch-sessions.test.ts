@@ -58,7 +58,7 @@ test("the batch sessions report prints the same totals twice, and no recipe name
 
 test("food counts as past its wait from the end of its range to its next step, whatever equipment that names", () => {
   const pasta = recipe("pasta", {
-    boil: { equipment: ["pot"], timer: walkAway(40, 42) },
+    boil: { inputs: ["penne"], equipment: ["pot"], timer: walkAway(40, 42) },
     drain: { inputs: ["boil"], timer: handsOn(5) },
   });
   const knead = (id: string) => recipe(id, { knead: { timer: handsOn(25) } });
@@ -69,10 +69,30 @@ test("food counts as past its wait from the end of its range to its next step, w
   ]);
 });
 
+test("a preheated oven that waits holds no food", () => {
+  const pie = recipe("pie", {
+    preheat: { equipment: ["oven"], timer: walkAway(40) },
+    bake: { inputs: ["preheat", "pastry"], equipment: ["oven"], timer: handsOn(5) },
+  });
+  const knead = (id: string) => recipe(id, { knead: { timer: handsOn(25) } });
+  assert.equal(
+    linesFor(pie, knead("bread"), knead("buns")).at(-1),
+    "food past its wait         0.0 / 0.0    0.0 / 0.0",
+  );
+});
+
+test("a session as short as its lower bound is 0 minutes over it, however its step times round", () => {
+  const salad = (id: string) => recipe(id, { slice: {}, dress: { inputs: ["slice"] } });
+  assert.equal(
+    linesFor(salad("cabbage"), salad("carrot"), salad("radish")).at(-2),
+    "over the lower bound       0.0 / 0.0    0.0 / 0.0",
+  );
+});
+
 test("a dish rated cook fresh or with a long wait is never drawn, and a last chill doesn't count in the session's length", () => {
   const dumplings = (id: string, lastStep: Record<string, Partial<Step>> = {}) =>
     recipe(id, {
-      boil: { equipment: ["pot"], timer: walkAway(10) },
+      boil: { inputs: [`${id} dumplings`], equipment: ["pot"], timer: walkAway(10) },
       drain: { inputs: ["boil"], timer: handsOn(5) },
       ...lastStep,
     });

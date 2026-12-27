@@ -20,7 +20,7 @@ const fewestDishes = 3;
 const mostDishes = 5;
 const fastestPace = 0.8;
 const slowestPace = 1.6;
-const stepNoise = 0.3;
+const stepNoiseSpread = 0.3;
 
 type Counts = BatchSession["counts"];
 // One of each equipment kind, as a kind with no count is one.
@@ -34,7 +34,7 @@ type DrawnStep = { recipeId: string; step: Step; parent?: DrawnStep; minutes: nu
 type DrawnSession = { dishes: Dish[]; steps: DrawnStep[] };
 // Minutes from the session's start, a wait included in its step.
 type Cooked = Map<DrawnStep, { startsAtMinutes: number; endsAtMinutes: number }>;
-type Cook = (session: DrawnSession, counts: Counts) => Cooked;
+type CookSession = (session: DrawnSession, counts: Counts) => Cooked;
 
 function normalFrom(random: Random): number {
   return Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
@@ -43,7 +43,7 @@ function normalFrom(random: Random): number {
 function drawSteps(dish: Dish, pace: number, random: Random): DrawnStep[] {
   const { id: recipeId, source } = dish.recipe;
   const drawn = source.steps.map((step): DrawnStep => {
-    const noise = Math.exp(stepNoise * normalFrom(random));
+    const noise = Math.exp(stepNoiseSpread * normalFrom(random));
     const minutes = step.timer?.minutes ?? untimedStepMinutes(dish) * pace * noise;
     return { recipeId, step, minutes };
   });
@@ -94,24 +94,26 @@ function minutesOverLowerBound({ steps }: DrawnSession, cooked: Cooked): number 
   const cookMinutes = steps
     .filter((drawnStep) => !isWalkAway(drawnStep))
     .reduce((sum, { minutes }) => sum + minutes, 0);
-  const lowerBound = Math.max(cookMinutes, ...steps.map(minutesToDishEnd));
-  return Math.max(...[...cooked.values()].map(({ endsAtMinutes }) => endsAtMinutes)) - lowerBound;
+  const lowerBoundMinutes = Math.max(cookMinutes, ...steps.map(minutesToDishEnd));
+  const endsAtMinutes = Math.max(...[...cooked.values()].map((step) => step.endsAtMinutes));
+  return Math.max(0, endsAtMinutes - lowerBoundMinutes);
 }
 
 // The longest that food sits in any equipment, from the end of its range to its next step.
 function minutesPastWait({ steps }: DrawnSession, cooked: Cooked): number {
-  const pastWait = steps.flatMap((drawnStep) => {
-    const { timer, equipment } = drawnStep.step;
+  const pastWaitMinutes = steps.flatMap((drawnStep) => {
+    const { timer, equipment, inputs } = drawnStep.step;
     const next = drawnStep.parent && cooked.get(drawnStep.parent);
     const wait = cooked.get(drawnStep);
-    if (!timer || !equipment?.length || !isWalkAway(drawnStep) || !next || !wait) return [];
+    const holdsFood = inputs.length > 0 && Boolean(equipment?.length);
+    if (!timer || !holdsFood || !isWalkAway(drawnStep) || !next || !wait) return [];
     return (
       next.startsAtMinutes -
       wait.endsAtMinutes -
       ((timer.upToMinutes ?? timer.minutes) - timer.minutes)
     );
   });
-  return Math.max(0, ...pastWait);
+  return Math.max(0, ...pastWaitMinutes);
 }
 
 function medianAndP90(values: number[]): string {
@@ -124,30 +126,30 @@ function medianAndP90(values: number[]): string {
 export function batchSessionsReport(
   store: Pick<Store, "recipes">,
   seed = 1,
-  cook: Cook = cookWithConductor,
+  cookSession: CookSession = cookWithConductor,
 ): string {
   const recipes = store.recipes();
   const joining = recipes.filter(canJoinBatchSession);
-  const joiningOfAll = `${joining.length} of ${recipes.length} recipes`;
+  const joiningLabel = `${joining.length} of ${recipes.length} recipes`;
   if (joining.length < fewestDishes) {
-    return `${joiningOfAll} can join, too few for a session of ${fewestDishes} dishes`;
+    return `${joiningLabel} can join, too few for a session of ${fewestDishes} dishes`;
   }
   const random = randomFrom(seed);
   const sessions = Array.from({ length: sessionCount }, () => drawSession(joining, random));
-  const cookedIn = Object.values(kitchens).map((counts) =>
-    sessions.map((session) => ({ session, cooked: cook(session, counts) })),
+  const cookedPerKitchen = Object.values(kitchens).map((counts) =>
+    sessions.map((session) => ({ session, cooked: cookSession(session, counts) })),
   );
   const row = (label: string, columns: string[]) =>
     [label.padEnd(25), ...columns.map((column) => column.padEnd(11))].join("  ").trimEnd();
   const figures = (label: string, minutesOf: (session: DrawnSession, cooked: Cooked) => number) =>
     row(
       label,
-      cookedIn.map((inKitchen) =>
+      cookedPerKitchen.map((inKitchen) =>
         medianAndP90(inKitchen.map(({ session, cooked }) => minutesOf(session, cooked))),
       ),
     );
   return [
-    `${sessionCount} sessions of ${fewestDishes} to ${mostDishes} dishes, from the ${joiningOfAll} that can join`,
+    `${sessionCount} sessions of ${fewestDishes} to ${mostDishes} dishes, from the ${joiningLabel} that can join`,
     row("minutes, median / p90", Object.keys(kitchens)),
     figures("over the lower bound", minutesOverLowerBound),
     figures("food past its wait", minutesPastWait),
