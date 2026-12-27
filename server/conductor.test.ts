@@ -110,7 +110,24 @@ test("a waiting dish is named with its minutes, and comes back at the first pres
   session.presses.push(...pressed(["salad slice", 42]));
   assert.equal(nowAt(session, 42), "salad dress");
   session.presses.push(...pressed(["salad dress", 43]));
+  assert.equal(nowAt(session, 43), "rice fluff");
   assert.deepEqual(conduct(session, at(43)).waiting, []);
+});
+
+test("a timer that doesn't say whether the cook stays is a wait", () => {
+  const pickle = dish("pickle", { press: { timer: { minutes: 10 } } });
+  const session = { dishes: [pickle], presses: pressed(["pickle press", 1]), counts: kitchen };
+  assert.deepEqual(conduct(session, at(1)).waiting[0]?.endsAt, at(11));
+});
+
+test("food left in a pot comes back before the pot is used again, though its next step doesn't name it", () => {
+  const pasta = dish("pasta", {
+    boil: { equipment: ["pot"], timer: walkAway(10) },
+    drain: { inputs: ["boil"], timer: handsOn(1) },
+  });
+  const presses = pressed(["pasta boil", 0]);
+  const session = { dishes: [soup(), pasta], presses, counts: kitchen };
+  assert.equal(nowAt(session, 10), "pasta drain");
 });
 
 const stew = () =>
@@ -200,6 +217,14 @@ test("while food waits in its pan, work that ends before the wait comes first, a
     simmer: { inputs: ["brown"], equipment: ["pot"], timer: walkAway(20) },
     season: { inputs: ["simmer", "chop"], equipment: ["pot"], timer: handsOn(2) },
   });
+  const marinating = dish("stew", {
+    marinate: { timer: walkAway(60) },
+    simmer: { equipment: ["pot"], timer: walkAway(20) },
+    season: { inputs: ["simmer", "marinate"], equipment: ["pot"], timer: handsOn(2) },
+  });
+  const marinated = pressed(["stew marinate", 5], ["stew simmer", 5]);
+  const beside = { dishes: [marinating, long], presses: marinated, counts: kitchen };
+  assert.equal(conduct(beside, at(22)).now?.follows, undefined);
   const prepLeft = conduct({ ...session, dishes: [unchopped, long] }, at(22)).now;
   assert.deepEqual([prepLeft?.stepId, prepLeft?.follows], ["chop", undefined]);
 });
@@ -266,6 +291,21 @@ test("a walk-away step in rounds waits after each round, and each round is a Nex
   assert.equal(nowAt(session, 13), "salad slice");
   session.dishes.pop();
   assert.equal(nowAt(session, 25), "buns serve");
+});
+
+test("the last minutes of a round's wait are kept free for its next round, whatever later steps still need", () => {
+  const buns = dish(
+    "buns",
+    {
+      steam: { equipment: ["pot"], timer: walkAway(10), roundCapacity: 1 },
+      mix: { timer: handsOn(12) },
+      glaze: { inputs: ["steam", "mix"], equipment: ["pot"], timer: walkAway(5) },
+    },
+    { multiplier: 2 },
+  );
+  const steamed = pressed(["buns steam", 0]);
+  const { now } = conduct({ dishes: [buns], presses: steamed, counts: kitchen }, at(8));
+  assert.deepEqual([now?.stepId, now?.round, now?.follows?.endsAt], ["steam", 2, at(10)]);
 });
 
 test("Next on the step after a wait ends that wait, however early", () => {
@@ -335,7 +375,7 @@ test("no step starts that would leave two dishes each holding what the other nee
   assert.equal(nowAt({ ...session, counts: { ...kitchen, microwave: 2 } }, 2), "second thaw");
 });
 
-test("a long wait starts before another pan's steps that its dish needs only after it", () => {
+test("an hour's simmer starts before another pan's steps that its dish needs only after it", () => {
   const braise = dish("braise", {
     sear: { equipment: ["frying-pan"], timer: handsOn(5) },
     glaze: { inputs: ["sear"], equipment: ["frying-pan"], timer: handsOn(5) },
@@ -366,14 +406,13 @@ test("counts lowered during a session never leave the cook without a step", () =
 
 type Random = () => number;
 
-// mulberry32
+const largestRandomState = 2 ** 31 - 1;
+
 function randomFrom(seed: number): Random {
-  let state = seed;
+  let state = (seed * 7919 + 1) % largestRandomState;
   return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+    state = (state * 48271) % largestRandomState;
+    return state / largestRandomState;
   };
 }
 
@@ -396,11 +435,11 @@ function randomEquipment(random: Random, inputs: StepSketch[]): string[] {
 
 function randomDish(random: Random, id: string): Dish {
   const sketches: Record<string, StepSketch> = {};
-  const loose: string[] = [];
+  const unusedStepIds: string[] = [];
   const stepCount = wholeBetween(random, 1, 9);
   for (let index = 1; index <= stepCount; index += 1) {
-    const inputCount = index === stepCount ? loose.length : wholeBetween(random, 0, 2);
-    const inputs = loose.splice(0, inputCount);
+    const inputCount = index === stepCount ? unusedStepIds.length : wholeBetween(random, 0, 2);
+    const inputs = unusedStepIds.splice(0, inputCount);
     const minutes = wholeBetween(random, 1, 40);
     const timer = { minutes, attention: oneOf(random, ["walk-away", "hands-on"] as const) };
     sketches[`step${index}`] = {
@@ -412,7 +451,7 @@ function randomDish(random: Random, id: string): Dish {
       timer: random() < 0.6 ? timer : undefined,
       roundCapacity: random() < 0.3 ? wholeBetween(random, 1, 2) : undefined,
     };
-    loose.splice(wholeBetween(random, 0, loose.length), 0, `step${index}`);
+    unusedStepIds.splice(wholeBetween(random, 0, unusedStepIds.length), 0, `step${index}`);
   }
   return dish(id, sketches, {
     multiplier: wholeBetween(random, 1, 4),
