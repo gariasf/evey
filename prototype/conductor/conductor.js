@@ -136,7 +136,7 @@
           const t = ready[0];
           status[t.key] = 'run'; s[t.key] = now; e[t.key] = now + est(t);
           for (const k of t.kinds) if (!t.chainNext[k]) take(k);
-          cookUntil = now + (t.kind === 'walk' ? Math.min(START_MIN, t.est) : est(t));
+          cookUntil = now + (t.kind === 'walk' ? Math.min(P.opt.startMin ?? START_MIN, t.est) : est(t));
           continue;
         }
       }
@@ -221,7 +221,7 @@
         if (x.kind === 'hands' && st.status[k] === 'done' && !x.before) { a += st.end[k] - st.start[k]; b += x.est; }
         if (P.hotSet.has(k) || P.afterHot.has(k) || st.status[k] === 'done') continue;
         if (st.status[k] === 'run') { if (x.kind !== 'walk') { any = true; left += Math.max(0, st.end[k] - st.t); } continue; }
-        any = true; left += x.kind === 'walk' ? Math.min(START_MIN, x.est) : x.est * (b > 5 ? a / b : 1);
+        any = true; left += x.kind === 'walk' ? Math.min(P.opt.startMin ?? START_MIN, x.est) : x.est * (b > 5 ? a / b : 1);
       }
       if (any && left > t.tail && !ctx.noRelief) return 'held: the hot finishes start once the prep is done';
       // fire: every hot chain aims at one end, the longest starting now
@@ -266,7 +266,7 @@
       for (const [key, t] of P.tasks) if (st.status[key] === 'run' && t.kind === 'walk' && t.kinds.some(k => ON_HOB.has(k) && t.chainNext[k]))
         due = Math.min(due, st.end[key] + (t.step.timer.max - t.step.timer.min));
       if (due === Infinity) return ranked[0];
-      const cookMin = k => { const t = P.tasks.get(k); return t.kind === 'walk' ? Math.min(START_MIN, t.est) : t.est; };
+      const cookMin = k => { const t = P.tasks.get(k); return t.kind === 'walk' ? Math.min(P.opt.startMin ?? START_MIN, t.est) : t.est; };
       return ranked.find(k => st.t + cookMin(k) <= due) || (due - st.t <= 3 ? null : ranked[0]);
     },
     // device-ui prototype's greedy conductor: start the longest walk-away timer first, then stay with the dish in hand.
@@ -283,7 +283,7 @@
     const t = P.tasks.get(key);
     st.status[key] = 'run'; st.start[key] = st.t; st.end[key] = st.t + (t.fridge ? 0 : dur);
     for (const k of t.kinds) if (isHead(t, k)) acquire(st, k);
-    const cook = t.kind === 'walk' ? Math.min(START_MIN, dur) : dur;
+    const cook = t.kind === 'walk' ? Math.min(P.opt.startMin ?? START_MIN, dur) : dur;
     st.cookUntil = st.t + cook; st.cookTask = key;
     st.log.push({ key, at: st.t, cook });
   }
