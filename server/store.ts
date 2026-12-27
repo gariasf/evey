@@ -36,10 +36,17 @@ const sessionAgeOutMs = 12 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
-export type Session = {
+// waitBeganAt is when Next was last pressed on one of the dish's walk-away steps, as an ISO time.
+export type DishProgress = {
   recipeId: string;
   stepsDone: string[];
   roundsDone: number;
+  waitBeganAt?: string | null;
+};
+// Its own progress is that of the dish on screen, and stepId that dish's current step.
+export type Session = DishProgress & {
+  stepId?: string | null;
+  otherDishes?: DishProgress[];
   idleFrom: Date;
   gridShowing?: boolean;
 };
@@ -53,21 +60,18 @@ export type Shown = {
   roundsDone?: number;
   grid?: boolean;
 };
-type SessionEndTrailEntry = {
-  undoes: "session end";
+type EndedDish = DishProgress & {
   multiplier: number;
   plannedAt?: string | null;
   firstPlannedAt?: string | null;
   usedUp?: { ingredientKey: string; putOn: string | null }[];
   cookedSessionId?: number;
-} & SessionProgress;
-type SessionProgress = {
-  recipeId: string;
-  stepsDone: string[];
-  roundsDone: number;
+};
+type SessionEnd = { undoes: "session end"; otherDishes?: EndedDish[] } & EndedDish;
+export type TrailEntry = (({ undoes: "step done" } & DishProgress) | SessionEnd) & {
+  stepId?: string | null;
   idleFrom?: string | null;
 };
-export type TrailEntry = ({ undoes: "step done" } & SessionProgress) | SessionEndTrailEntry;
 const trailLength = 5;
 // A kind nothing logs any more stays listed, so the usage report still counts its old rows.
 export const inputKinds = [
@@ -131,6 +135,19 @@ const emptyOwnerHalf = {
   shelfLifeDays: undefined,
 } satisfies Record<keyof OwnerHalf, unknown>;
 
+export function progressOf(dish: DishProgress): DishProgress {
+  const { recipeId, stepsDone, roundsDone, waitBeganAt } = dish;
+  return { recipeId, stepsDone, roundsDone, waitBeganAt };
+}
+
+function dishesOf(session: Omit<Session, "idleFrom">): DishProgress[] {
+  return [progressOf(session), ...(session.otherDishes ?? [])];
+}
+
+export function isBeingCooked(session: Session | undefined, recipeId: string): boolean {
+  return session !== undefined && dishesOf(session).some((dish) => dish.recipeId === recipeId);
+}
+
 export function openStore(path: string) {
   const database = new DatabaseSync(path, { timeout: lockWaitMs });
   database.exec(`
@@ -183,6 +200,9 @@ export function openStore(path: string) {
   addColumnIfMissing("session", "rounds_done", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
+  addColumnIfMissing("session", "step_id", "TEXT");
+  addColumnIfMissing("session", "wait_began_at", "TEXT");
+  addColumnIfMissing("session", "other_dishes", "TEXT NOT NULL DEFAULT '[]'");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
   database.exec(`
     DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
@@ -244,17 +264,20 @@ export function openStore(path: string) {
     "UPDATE plan SET planned_at = ? WHERE planned_at IS NULL",
   );
   const ageOutPlanEntries = database.prepare(
-    "DELETE FROM plan WHERE planned_at <= ? AND recipe_id NOT IN (SELECT recipe_id FROM session)",
+    `DELETE FROM plan WHERE planned_at <= ? AND recipe_id NOT IN (
+      SELECT recipe_id FROM session
+      UNION SELECT json_extract(value, '$.recipeId') FROM session, json_each(other_dishes)
+    )`,
   );
   // An older store's timers column must keep its value, so the row is never replaced whole.
   const upsertSession = database.prepare(
-    `INSERT INTO session (id, recipe_id, steps_done, rounds_done, idle_from, grid_showing) VALUES (1, ?, ?, ?, ?, ?)
+    `INSERT INTO session (id, recipe_id, steps_done, rounds_done, wait_began_at, step_id, other_dishes, idle_from, grid_showing)
+    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET recipe_id = excluded.recipe_id, steps_done = excluded.steps_done,
-      rounds_done = excluded.rounds_done, idle_from = excluded.idle_from, grid_showing = excluded.grid_showing`,
+      rounds_done = excluded.rounds_done, wait_began_at = excluded.wait_began_at, step_id = excluded.step_id,
+      other_dishes = excluded.other_dishes, idle_from = excluded.idle_from, grid_showing = excluded.grid_showing`,
   );
-  const selectSession = database.prepare(
-    "SELECT recipe_id, steps_done, rounds_done, idle_from, grid_showing FROM session",
-  );
+  const selectSession = database.prepare("SELECT * FROM session");
   const deleteSession = database.prepare("DELETE FROM session");
   const replaceOpened = database.prepare(
     "INSERT OR REPLACE INTO opened (id, screen, recipe_id) VALUES (1, ?, ?)",
@@ -295,7 +318,10 @@ export function openStore(path: string) {
   const deleteTrail = database.prepare("DELETE FROM trail");
   // Entries older than the recipe's go too, or undoing would skip to them.
   const deleteTrailToRecipe = database.prepare(
-    "DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.recipeId') = ?)",
+    `DELETE FROM trail WHERE id <= (
+      SELECT max(id) FROM trail WHERE json_extract(entry, '$.recipeId') = ?1
+        OR ?1 IN (SELECT json_extract(value, '$.recipeId') FROM json_each(entry, '$.otherDishes'))
+    )`,
   );
   const selectInputsSince = database.prepare(
     "SELECT kind, at FROM inputs WHERE at >= ? ORDER BY at, id",
@@ -391,66 +417,87 @@ export function openStore(path: string) {
     trimTrail.run(trailLength);
   }
 
+  function savedSession() {
+    const row = selectSession.get();
+    if (row === undefined) return undefined;
+    return {
+      recipeId: row.recipe_id as string,
+      stepsDone: JSON.parse(row.steps_done as string) as string[],
+      roundsDone: Number(row.rounds_done),
+      waitBeganAt: row.wait_began_at as string | null,
+      stepId: row.step_id as string | null,
+      otherDishes: JSON.parse(row.other_dishes as string) as DishProgress[],
+      idleFrom: row.idle_from as string | null,
+      gridShowing: row.grid_showing === 1,
+    };
+  }
+
+  function saveSession(session: Session) {
+    upsertSession.run(
+      session.recipeId,
+      JSON.stringify(session.stepsDone),
+      session.roundsDone,
+      session.waitBeganAt ?? null,
+      session.stepId ?? null,
+      JSON.stringify(session.otherDishes ?? []),
+      session.idleFrom.toISOString(),
+      session.gridShowing ? 1 : 0,
+    );
+  }
+
+  function endDish(dish: DishProgress, at: Date, cooked: boolean): EndedDish | undefined {
+    const recipe = selectRecipe.get(dish.recipeId);
+    if (recipe === undefined) return undefined;
+    const planEntry = selectPlanEntry.get(dish.recipeId);
+    deletePlanEntry.run(dish.recipeId);
+    const document: RecipeDocument = JSON.parse(recipe.document as string);
+    const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
+      if (selectLaterChange.get(ingredientKey, at.toISOString())) return [];
+      replaceLatestChange.run(ingredientKey, at.toISOString());
+      const pantryRow = deletePantryRow.get(ingredientKey);
+      return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
+    });
+    const cookedSessionId = cooked
+      ? Number(insertCookedSession.run(document.id, at.toISOString()).lastInsertRowid)
+      : undefined;
+    return {
+      ...dish,
+      multiplier: Number(planEntry?.multiplier ?? 1),
+      plannedAt: planEntry?.planned_at as string | null | undefined,
+      firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
+      usedUp,
+      cookedSessionId,
+    };
+  }
+
   // cooked says that the session was taken to its last step.
   function endSession(at: Date, { cooked = false } = {}): boolean {
     return inTransaction(() => {
-      const row = selectSession.get();
-      const recipe = row && selectRecipe.get(row.recipe_id as string);
+      const saved = savedSession();
+      if (saved === undefined) return false;
       deleteSession.run();
-      if (row === undefined || recipe === undefined) return false;
-      const planEntry = selectPlanEntry.get(row.recipe_id as string);
-      deletePlanEntry.run(row.recipe_id as string);
-      const document: RecipeDocument = JSON.parse(recipe.document as string);
-      const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
-        if (selectLaterChange.get(ingredientKey, at.toISOString())) return [];
-        replaceLatestChange.run(ingredientKey, at.toISOString());
-        const pantryRow = deletePantryRow.get(ingredientKey);
-        return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
-      });
-      const cookedSessionId = cooked
-        ? Number(insertCookedSession.run(document.id, at.toISOString()).lastInsertRowid)
-        : undefined;
-      pushTrail({
-        undoes: "session end",
-        recipeId: document.id,
-        stepsDone: JSON.parse(row.steps_done as string),
-        roundsDone: Number(row.rounds_done),
-        multiplier: Number(planEntry?.multiplier ?? 1),
-        plannedAt: planEntry?.planned_at as string | null | undefined,
-        firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
-        usedUp,
-        cookedSessionId,
-        idleFrom: row.idle_from as string | null,
-      });
+      const { stepId, idleFrom } = saved;
+      const [dishOnScreen, ...otherDishes] = dishesOf(saved)
+        .map((dish) => endDish(dish, at, cooked))
+        .filter((dish) => dish !== undefined);
+      if (dishOnScreen === undefined) return false;
+      pushTrail({ undoes: "session end", ...dishOnScreen, stepId, otherDishes, idleFrom });
       return true;
     });
   }
 
   function session(now: Date): Session | undefined {
-    const row = selectSession.get();
-    if (row === undefined) return undefined;
-    if (row.idle_from === null) {
-      upsertSession.run(
-        row.recipe_id,
-        row.steps_done,
-        row.rounds_done,
-        now.toISOString(),
-        row.grid_showing,
-      );
-    }
-    const idleFrom = row.idle_from === null ? now : new Date(row.idle_from as string);
+    const saved = savedSession();
+    if (saved === undefined) return undefined;
+    const idleFrom = saved.idleFrom === null ? now : new Date(saved.idleFrom);
+    const openSession = { ...saved, idleFrom };
+    if (saved.idleFrom === null) saveSession(openSession);
     const agesOutAt = new Date(idleFrom.getTime() + sessionAgeOutMs);
     if (now >= agesOutAt) {
       endSession(agesOutAt);
       return undefined;
     }
-    return {
-      recipeId: row.recipe_id as string,
-      stepsDone: JSON.parse(row.steps_done as string),
-      roundsDone: Number(row.rounds_done),
-      idleFrom,
-      gridShowing: row.grid_showing === 1,
-    };
+    return openSession;
   }
 
   function ageOutPlan(now: Date) {
@@ -502,13 +549,13 @@ export function openStore(path: string) {
   function deletionRefusal(ids: string[], at: Date): string | undefined {
     return inTransaction(() => {
       ageOutPlan(at);
-      const cookedRecipeId = session(at)?.recipeId;
+      const openSession = session(at);
       const held = recipes();
       const staying = held.filter(({ id }) => !ids.includes(id));
       for (const { id, source } of held) {
         if (!ids.includes(id)) continue;
         const name = source.name.english;
-        if (id === cookedRecipeId) return `${name} is being cooked`;
+        if (isBeingCooked(openSession, id)) return `${name} is being cooked`;
         if (selectPlanEntry.get(id) !== undefined) return `${name} is planned`;
         const user = staying.find((recipe) =>
           recipe.source.ingredients.some(({ subRecipeId }) => subRecipeId === id),
@@ -654,7 +701,7 @@ export function openStore(path: string) {
         if (heldRow !== undefined) {
           const held = JSON.parse(heldRow.document as string);
           if (replacedVersion === undefined || isDeepStrictEqual(held, document)) return;
-          if (session(at)?.recipeId === document.id) {
+          if (isBeingCooked(session(at), document.id)) {
             return "it is being cooked: review it again once the session ends";
           }
           if (contentHash(held) !== replacedVersion) {
@@ -720,8 +767,8 @@ export function openStore(path: string) {
         ageOutPlan(at);
         const openSession = session(at);
         if (selectPlanEntry.get(recipeId) === undefined) return;
-        if (openSession?.recipeId === recipeId) {
-          if (openSession.stepsDone.length > 0) endSession(at);
+        if (openSession && isBeingCooked(openSession, recipeId)) {
+          if (dishesOf(openSession).some(({ stepsDone }) => stepsDone.length > 0)) endSession(at);
           deleteSession.run();
           deleteTrail.run();
         }
@@ -737,15 +784,7 @@ export function openStore(path: string) {
       }));
     },
     session,
-    saveSession({ recipeId, stepsDone, roundsDone, idleFrom, gridShowing }: Session) {
-      upsertSession.run(
-        recipeId,
-        JSON.stringify(stepsDone),
-        roundsDone,
-        idleFrom.toISOString(),
-        gridShowing ? 1 : 0,
-      );
-    },
+    saveSession,
     endSession,
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
@@ -813,18 +852,14 @@ export function openStore(path: string) {
     clearTrail() {
       deleteTrail.run();
     },
-    undoSessionEnd({
-      recipeId,
-      multiplier,
-      plannedAt,
-      firstPlannedAt,
-      usedUp,
-      cookedSessionId,
-    }: SessionEndTrailEntry) {
-      if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
-      putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
-      for (const { ingredientKey, putOn } of usedUp ?? []) {
-        putBackPantryRow.run(ingredientKey, putOn);
+    undoSessionEnd({ otherDishes = [], ...dishOnScreen }: SessionEnd) {
+      for (const dish of [dishOnScreen, ...otherDishes]) {
+        const { recipeId, multiplier, plannedAt, firstPlannedAt, usedUp, cookedSessionId } = dish;
+        if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
+        putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
+        for (const { ingredientKey, putOn } of usedUp ?? []) {
+          putBackPantryRow.run(ingredientKey, putOn);
+        }
       }
     },
     mintToken(): string {
