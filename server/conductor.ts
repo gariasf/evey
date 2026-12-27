@@ -10,6 +10,7 @@ const extraMultipleShare = 0.5;
 const shortestEstimateMinutes = 1;
 const shortestChillAfterSessionMinutes = 30;
 const turnsShownAhead = 2;
+const shortestLongWaitMinutes = 120;
 
 export type Dish = { recipe: RecipeDocument; multiplier: number };
 // One Next: a step done, or one round of it.
@@ -47,8 +48,18 @@ type State = { tasks: Task[]; counts: Counts; progress: Progress; recipeInHand?:
 
 const isOnBurner = (kind: string) => equipmentKinds[kind].onBurner;
 
-function isWalkAway({ step }: Task): boolean {
+export function isWalkAway({ step }: { step: Step }): boolean {
   return step.timer !== undefined && step.timer.attention !== "hands-on";
+}
+
+export function canJoinBatchSession({ source, additions }: RecipeDocument): boolean {
+  const hasLongWait = source.steps.some(
+    (step) =>
+      isWalkAway({ step }) &&
+      (step.timer?.minutes ?? 0) >= shortestLongWaitMinutes &&
+      source.steps.some(({ inputs }) => inputs.includes(step.id)),
+  );
+  return additions.batchRating !== "cook fresh" && !hasLongWait;
 }
 
 function cookMinutes(task: Task): number {
@@ -60,7 +71,8 @@ function countOf(counts: Counts, name: string): number {
   return counts[name] || 1;
 }
 
-function untimedStepMinutes({ recipe, multiplier }: Dish): number {
+// The estimate for each step without a timer, at the dish's multiplier.
+export function untimedStepMinutes({ recipe, multiplier }: Dish): number {
   const { steps } = recipe.source;
   const handsOnTimerMinutes = steps.reduce(
     (sum, { timer }) => sum + (timer?.attention === "hands-on" ? timer.minutes : 0),
@@ -219,12 +231,13 @@ function canStart(state: State, task: Task, atMs: number): boolean {
   return canBeDoneInSomeOrder(stepsUntilNothingIsHeld(started), started, state.counts);
 }
 
-function runsAfterSession(task: Task): boolean {
+// A last chill in no equipment, which the session's length leaves out.
+export function runsAfterSession({ step, parent }: { step: Step; parent?: object }): boolean {
   return (
-    isWalkAway(task) &&
-    task.parent === undefined &&
-    task.kinds.length === 0 &&
-    task.roundMinutes >= shortestChillAfterSessionMinutes
+    isWalkAway({ step }) &&
+    parent === undefined &&
+    !step.equipment?.length &&
+    (step.timer?.minutes ?? 0) >= shortestChillAfterSessionMinutes
   );
 }
 
