@@ -252,6 +252,7 @@ test("a session with no press for 12 h ages out: the next frame is home, without
 
 function importOvernightRice(terminal: ReturnType<typeof freshTerminal>) {
   return importRiceWith(terminal, "fixture-overnight-rice", {
+    soak: { timer: { minutes: 30, attention: "hands-on" } },
     cook: { timer: { minutes: 13 * 60, attention: "walk-away" } },
   });
 }
@@ -273,6 +274,17 @@ test("a walk-away step longer than 12 h leaves the session open; it ages out 12 
   assert.equal(await inSessionAfter(25 * hourMs - 60_000), true);
   assert.equal(await inSessionAfter(25 * hourMs), false);
   assert.deepEqual(terminal.store.plan(now), []);
+});
+
+test("a timer that doesn't say whether the cook stays is a wait: the session ages out 12 h after its minutes are over", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await openStep(terminal, "fixture-plain-rice", 3);
+  const soakEndsMs = fixedNow.getTime() + 30 * 60_000;
+  now = new Date(soakEndsMs + 12 * hourMs - 60_000);
+  assert.equal(answersInSession(await terminal.post()), true);
+  now = new Date(soakEndsMs + 12 * hourMs);
+  assert.equal(answersInSession(await terminal.post()), false);
 });
 
 test("a long wait counts from the time its Next was pressed, not from when the press arrived", async () => {
@@ -842,17 +854,20 @@ test("a stop past home's last changes nothing", async () => {
   assertMatchesGolden("home-fixture-plain-rice", await frameOf(await pressStop(terminal, home, 1)));
 });
 
-test("home's Move stops are each planned recipe in the order planned; Next on a recipe's stop opens that recipe's session start, and Next there starts its session at its multiplier", async () => {
+test("home's Move stops are the batch row, then each planned recipe in the order planned; Next on a recipe's stop opens that recipe's session start, and Next there starts its session at its multiplier", async () => {
   const terminal = freshTerminal();
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   assert.equal(terminal.store.planRecipe("fixture-chicken-vegetable-curry", fixedNow, 2), true);
   const home = await terminal.post();
-  assert.equal(home.headers.get(terminalHeaders.moveStops), "24,46,752,76 24,125,752,34");
+  assert.equal(
+    home.headers.get(terminalHeaders.moveStops),
+    "0,175,800,61 24,46,752,76 24,125,752,34",
+  );
   assertMatchesGolden(
     "session-start-fixture-ginger-pork-bowl",
-    await frameOf(await pressStop(terminal, home, 0)),
+    await frameOf(await pressStop(terminal, home, 1)),
   );
-  const sessionStart = await pressStop(terminal, home, 1);
+  const sessionStart = await pressStop(terminal, home, 2);
   assertMatchesGolden(
     "session-start-fixture-chicken-vegetable-curry-x2",
     await frameOf(sessionStart.clone()),
@@ -869,7 +884,7 @@ test("Next on the stop of a recipe that left the plan after home was drawn start
   assert.equal(terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow), true);
   const home = await terminal.post();
   terminal.store.removeFromPlan("fixture-ginger-pork-bowl", fixedNow);
-  const response = await pressStop(terminal, home, 1);
+  const response = await pressStop(terminal, home, 2);
   assertMatchesGolden("home-fixture-plain-rice", await frameOf(response));
   assert.equal(terminal.store.session(fixedNow), undefined);
 });
@@ -883,12 +898,12 @@ test("home lists four planned recipes as the first large and three rows, and six
   plan("fixture-plain-rice");
   plan("fixture-chicken-vegetable-curry", 3);
   const fourPlanned = await terminal.post();
-  assert.equal(fourPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 4);
+  assert.equal(fourPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 5);
   assertMatchesGolden("home-four-planned", await frameOf(fourPlanned));
   plan("fixture-miso-soup");
   plan("fixture-cucumber-pickle", 2);
   const sixPlanned = await terminal.post();
-  assert.equal(sixPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 4);
+  assert.equal(sixPlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 5);
   assertMatchesGolden("home-six-planned", await frameOf(sixPlanned));
 });
 
@@ -1707,22 +1722,6 @@ test("a store saved right after a last Next, before sessions held several dishes
   assertMatchesGolden(`step-${porkBowlId}-3`, await frameOf(await undo(terminal, reopened)));
 });
 
-test("Next on a walk-away step starts its dish's wait, which a later hands-on step leaves as it is; Back takes it back", async () => {
-  const terminal = freshTerminal();
-  const waitBeganAt = () => terminal.store.session(fixedNow)?.waitBeganAt ?? undefined;
-  const simmer = await openStep(terminal, "fixture-chicken-vegetable-curry", 4);
-  assert.equal(waitBeganAt(), undefined);
-  const pressedAt = new Date(fixedNow.getTime() - 60_000);
-  const season = await terminal.post(
-    nextPress(simmer.headers.get(terminalHeaders.frameId), "", pressedAt),
-  );
-  assert.equal(waitBeganAt(), pressedAt.toISOString());
-  const finish = await terminal.post(nextPress(season.headers.get(terminalHeaders.frameId)));
-  assert.equal(waitBeganAt(), pressedAt.toISOString());
-  await back(terminal, await back(terminal, finish));
-  assert.equal(waitBeganAt(), undefined);
-});
-
 test("a session of two dishes ended from the phone takes both off the plan; a long Move reopens it with both on the step it left", async () => {
   const terminal = freshTerminal();
   terminal.store.planRecipe("fixture-plain-rice", fixedNow, 2);
@@ -1738,7 +1737,6 @@ test("a session of two dishes ended from the phone takes both off the plan; a lo
         recipeId: "fixture-plain-rice",
         stepsDone: ["rinse", "soak"],
         roundsDone: 0,
-        waitBeganAt: "2026-12-06T18:30:00.000Z",
       },
     ],
     idleFrom: fixedNow,
@@ -1963,5 +1961,310 @@ test("a step that doesn't fit gives up its Then line, then its Next line, and ke
     const frameName = `step-tight-without-${gone}`;
     const frame = await tightStepFrame(textRepeats);
     await context.test(frameName, () => assertMatchesGolden(frameName, frame));
+  }
+});
+
+const curryId = "fixture-chicken-vegetable-curry";
+const riceId = "fixture-plain-rice";
+const pickleId = "fixture-cucumber-pickle";
+
+async function planFromPhone(
+  terminal: ReturnType<typeof freshTerminal>,
+  ...dishes: [recipeId: string, multiplier: number][]
+) {
+  for (const [recipe, multiplier] of dishes) {
+    const planned = await terminal.postFromPhone("/plan", {
+      recipe,
+      multiplier: String(multiplier),
+    });
+    assert.equal(planned.status, 303);
+  }
+}
+
+test("with one dish planned home has no batch row; with more, the row is Move's first stop, and Next with nothing highlighted opens the first dish's session start", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1]);
+  const onePlanned = await terminal.post();
+  assertMatchesGolden(`home-${riceId}`, await frameOf(onePlanned.clone()));
+  assert.equal(onePlanned.headers.get(terminalHeaders.moveStops)?.split(" ").length, 1);
+  await planFromPhone(terminal, [curryId, 1], [pickleId, 1]);
+  const threePlanned = await terminal.post();
+  assertMatchesGolden("home-batch-row", await frameOf(threePlanned.clone()));
+  const [batchRow, ...dishes] =
+    threePlanned.headers.get(terminalHeaders.moveStops)?.split(" ") ?? [];
+  assert.equal(dishes.length, 3);
+  const topOf = (stop: string) => Number(stop.split(",")[1]);
+  assert.ok(topOf(batchRow) > Math.max(...dishes.map(topOf)), "drawn under the dishes");
+  const next = await terminal.post(nextPress(threePlanned.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden(`session-start-${riceId}`, await frameOf(next));
+  assertMatchesGolden(
+    `session-start-${curryId}`,
+    await frameOf(await pressStop(terminal, threePlanned, 2)),
+  );
+});
+
+async function openBatchStart(terminal: ReturnType<typeof freshTerminal>) {
+  return pressStop(terminal, await terminal.post(), 0);
+}
+
+test("Next on home's batch row opens the batch start, which a wake keeps and Back leaves for home", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 2], [pickleId, 1]);
+  const batchStart = await openBatchStart(terminal);
+  assertMatchesGolden("batch-start", await frameOf(batchStart.clone()));
+  assert.equal(batchStart.headers.get(terminalHeaders.moveStops), null);
+  assert.equal(answersInSession(batchStart), false);
+  assertMatchesGolden("batch-start", await frameOf(await terminal.post()));
+  const home = await back(terminal, batchStart);
+  assert.equal(home.headers.get(terminalHeaders.moveStops)?.split(" ").length, 4);
+});
+
+test("Next on a batch start drawn before a dish was added, removed, corrected or planned at another multiplier starts nothing and answers the batch start as it now is, or home with one dish left", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [porkBowlId, 1]);
+  let batchStart = await openBatchStart(terminal);
+  const changes: Record<string, () => unknown> = {
+    added: () => planFromPhone(terminal, [pickleId, 1]),
+    removed: () => terminal.postFromPhone("/plan/remove", { recipe: pickleId }),
+    "at another multiplier": () => planFromPhone(terminal, [riceId, 2]),
+    corrected: () => correctPork(terminal.store),
+  };
+  for (const [change, makeChange] of Object.entries(changes)) {
+    await makeChange();
+    const drawnNow = await terminal.post();
+    const answered = await terminal.post(
+      nextPress(batchStart.headers.get(terminalHeaders.frameId)),
+    );
+    assert.equal(answersInSession(answered), false, change);
+    assert.notDeepEqual(await frameOf(answered.clone()), await frameOf(batchStart), change);
+    assert.deepEqual(await frameOf(answered.clone()), await frameOf(drawnNow), change);
+    batchStart = answered;
+  }
+  await terminal.postFromPhone("/plan/remove", { recipe: porkBowlId });
+  const home = await terminal.post(nextPress(batchStart.headers.get(terminalHeaders.frameId)));
+  assert.equal(answersInSession(home), false);
+  assert.equal(home.headers.get(terminalHeaders.moveStops)?.split(" ").length, 1);
+  await planFromPhone(terminal, [pickleId, 1]);
+  const homeAgain = await terminal.post();
+  assert.equal(homeAgain.headers.get(terminalHeaders.moveStops)?.split(" ").length, 3);
+});
+
+async function startBatchSession(terminal: ReturnType<typeof freshTerminal>, pressedAt = fixedNow) {
+  const batchStart = await openBatchStart(terminal);
+  return terminal.post(nextPress(batchStart.headers.get(terminalHeaders.frameId), "", pressedAt));
+}
+
+const stepOnScreen = (terminal: ReturnType<typeof freshTerminal>, now = fixedNow) => {
+  const session = terminal.store.session(now);
+  return session && `${session.recipeId} ${session.stepId}`;
+};
+
+test("three dishes planned on the phone are cooked from home to the last Next in their number of steps, each round counting as one, plus 2 presses", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [porkBowlId, 3]);
+  const roundsOfSearing = 2;
+  const stepPresses = 4 + 6 + (3 + roundsOfSearing);
+  let response = await openBatchStart(terminal);
+  let pressCount = 1;
+  let lastStepFrame: Buffer | undefined;
+  const stepsShown: (string | undefined)[] = [];
+  do {
+    lastStepFrame = await frameOf(response.clone());
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+    pressCount++;
+    stepsShown.push(stepOnScreen(terminal));
+  } while (answersInSession(response) && pressCount < 100);
+  assert.equal(pressCount, stepPresses + 2);
+  assert.equal(stepsShown.pop(), undefined);
+  assert.equal(stepsShown.length, stepPresses);
+  const expectedSteps = [riceId, curryId, porkBowlId].flatMap(
+    (recipeId) =>
+      terminal.store.recipe(recipeId)?.source.steps.map(({ id }) => `${recipeId} ${id}`) ?? [],
+  );
+  assert.deepEqual(new Set(stepsShown), new Set(expectedSteps));
+  assertMatchesGolden("home-empty", await frameOf(response.clone()));
+  assert.deepEqual(
+    terminal.store.inputsSince(new Date(0)).map(({ kind }) => kind),
+    ["recipe planned", "recipe planned", "recipe planned", "batch session started"],
+  );
+  const reopened = await undo(terminal, response);
+  assert.deepEqual(await frameOf(reopened), lastStepFrame, "a long Move reopens the last step");
+  assert.equal(terminal.store.plan(fixedNow).length, 1);
+});
+
+async function pressNextUntil(
+  terminal: ReturnType<typeof freshTerminal>,
+  response: Response,
+  isReached: () => boolean,
+) {
+  let latest = response;
+  for (let pressCount = 0; !isReached(); pressCount++) {
+    assert.ok(pressCount < 50, "never reached");
+    latest = await terminal.post(nextPress(latest.headers.get(terminalHeaders.frameId)));
+  }
+  return latest;
+}
+
+test("a batch session's step names its dish, counts the whole session, says what an earlier step made in its own words, and names the dish of a next step that is another's; Grid shows that dish's grid", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  const simmer = await pressNextUntil(
+    terminal,
+    await startBatchSession(terminal),
+    () => stepOnScreen(terminal) === `${curryId} simmer`,
+  );
+  assertMatchesGolden("batch-step", await frameOf(simmer.clone()));
+  const grid = await terminal.post(gridPress(simmer.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("batch-grid", await frameOf(grid.clone()));
+  const stepAgain = await terminal.post(gridPress(grid.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("batch-step", await frameOf(stepAgain));
+});
+
+test("at a dish's last step it leaves the plan, counts as cooked and takes its fresh food out, while the others stay planned and the session goes on", async () => {
+  const terminal = freshTerminal();
+  putPantryKeysOnHand(terminal);
+  terminal.store.putOnHand("cucumber", new Date("2026-12-05T10:00:00"));
+  await planFromPhone(terminal, [porkBowlId, 1], [pickleId, 1], [riceId, 2]);
+  const lastStep = await pressNextUntil(
+    terminal,
+    await startBatchSession(terminal),
+    () => stepOnScreen(terminal) === `${porkBowlId} serve`,
+  );
+  const plannedBefore = await planOnPhone(terminal);
+  assert.ok(plannedBefore.includes("Ginger pork rice bowl ×1"));
+  assert.deepEqual(onHandOn(terminal), pantryKeys);
+  const cucumberBefore = terminal.store.onHand("cucumber", "2026-12-06");
+  const goesOn = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+  assert.equal(answersInSession(goesOn), true);
+  assert.deepEqual(
+    await planOnPhone(terminal),
+    plannedBefore.filter((dish) => dish !== "Ginger pork rice bowl ×1"),
+  );
+  assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), "cooked once");
+  assert.equal(await cookedOnWeek(terminal, "Plain rice"), undefined);
+  assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"]);
+  assert.equal(terminal.store.onHand("cucumber", "2026-12-06"), cucumberBefore);
+});
+
+test("a wake or a server restart mid-session answers the same frame, after a wait has ended and with other counts on Kitchen too", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  const afterCook = await pressNextUntil(
+    terminal,
+    await startBatchSession(terminal),
+    () => terminal.store.session(now)?.batch?.presses.at(-1)?.stepId === "simmer",
+  );
+  const frame = await frameOf(afterCook);
+  now = new Date(fixedNow.getTime() + 3 * hourMs);
+  terminal.store.setCount("pot", 0, now);
+  assert.deepEqual(await frameOf(await terminal.post()), frame, "a wake");
+  const restarted = freshTerminal(() => now, terminal.storePath);
+  assert.deepEqual(await frameOf(await restarted.post()), frame, "a restart");
+});
+
+test("a Next sent twice, or pressed twice on one frame, marks one step done, across a change of dish too", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  let response = await startBatchSession(terminal);
+  let dishChanges = 0;
+  for (let stepsDone = 1; stepsDone < 4 + 6 + 2; stepsDone++) {
+    const dishBefore = terminal.store.session(fixedNow)?.recipeId;
+    const pressed = nextPress(response.headers.get(terminalHeaders.frameId));
+    const pressedAgain = nextPress(response.headers.get(terminalHeaders.frameId));
+    const afterOne = await terminal.post(pressed);
+    const frame = await frameOf(afterOne.clone());
+    assert.deepEqual(await frameOf(await terminal.post(pressed)), frame, "replayed");
+    assert.deepEqual(await frameOf(await terminal.post(pressedAgain)), frame, "pressed again");
+    assert.equal(terminal.store.session(fixedNow)?.batch?.presses.length, stepsDone);
+    if (terminal.store.session(fixedNow)?.recipeId !== dishBefore) dishChanges++;
+    response = afterOne;
+  }
+  assert.ok(dishChanges > 0);
+});
+
+test("with 0 or 1 frying pans on Kitchen, two dishes that need one never hold it together", async () => {
+  for (const panCount of [0, 1]) {
+    const terminal = freshTerminal();
+    const porkBowl = terminal.store.recipe(porkBowlId);
+    assert.ok(porkBowl);
+    const secondId = "fixture-second-pork-bowl";
+    assert.deepEqual(terminal.store.importRecipe({ ...porkBowl, id: secondId }), []);
+    terminal.store.setCount("frying-pan", panCount, fixedNow);
+    await planFromPhone(terminal, [porkBowlId, 1], [secondId, 1]);
+    let response = await startBatchSession(terminal);
+    const panSteps: string[] = [];
+    while (answersInSession(response)) {
+      const step = stepOnScreen(terminal) ?? "";
+      if (/ (sear|glaze)$/.test(step)) panSteps.push(step);
+      response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+    }
+    const [firstId, otherId] = panSteps[0].startsWith(secondId)
+      ? [secondId, porkBowlId]
+      : [porkBowlId, secondId];
+    assert.deepEqual(
+      panSteps,
+      [firstId, otherId].flatMap((recipeId) => [`${recipeId} sear`, `${recipeId} glaze`]),
+      `${panCount} pans`,
+    );
+  }
+});
+
+test("Back and a long Move in a batch session take back the steps done since the last change of dish, and nothing before it", async () => {
+  for (const takeBack of [back, undo]) {
+    const terminal = freshTerminal();
+    await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+    let response = await startBatchSession(terminal);
+    const framesSinceChange = [await frameOf(response.clone())];
+    let dish = terminal.store.session(fixedNow)?.recipeId;
+    while (answersInSession(response)) {
+      let takenBack = response;
+      for (const earlierFrame of framesSinceChange.slice(-6, -1).reverse()) {
+        takenBack = await takeBack(terminal, takenBack);
+        assert.deepEqual(await frameOf(takenBack.clone()), earlierFrame, takeBack.name);
+      }
+      if (framesSinceChange.length <= 5) {
+        const unchanged = await takeBack(terminal, takenBack);
+        assert.deepEqual(await frameOf(unchanged), await frameOf(takenBack.clone()));
+      }
+      for (const laterFrame of framesSinceChange.slice(-6).slice(1)) {
+        takenBack = await terminal.post(nextPress(takenBack.headers.get(terminalHeaders.frameId)));
+        assert.deepEqual(await frameOf(takenBack.clone()), laterFrame, "Next goes on as before");
+      }
+      response = await terminal.post(nextPress(takenBack.headers.get(terminalHeaders.frameId)));
+      const dishAfter = terminal.store.session(fixedNow)?.recipeId;
+      if (dishAfter !== dish) framesSinceChange.length = 0;
+      framesSinceChange.push(await frameOf(response.clone()));
+      dish = dishAfter;
+    }
+    assert.deepEqual(terminal.store.plan(fixedNow), []);
+  }
+});
+
+test("a dish finished mid-session and then corrected or deleted leaves the others to be cooked to their last steps", async () => {
+  const changes: Record<string, (terminal: ReturnType<typeof freshTerminal>) => unknown> = {
+    corrected: ({ store }) => correctPork(store),
+    deleted: ({ store }) => assert.equal(store.deleteRecipes([porkBowlId], fixedNow), true),
+  };
+  for (const [change, makeChange] of Object.entries(changes)) {
+    const terminal = freshTerminal();
+    await planFromPhone(terminal, [porkBowlId, 1], [curryId, 1], [riceId, 1]);
+    let response = await pressNextUntil(
+      terminal,
+      await startBatchSession(terminal),
+      () => !terminal.store.plan(fixedNow).some(({ recipe }) => recipe.id === porkBowlId),
+    );
+    await makeChange(terminal);
+    const steps = new Set<string | undefined>();
+    response = await terminal.post();
+    while (answersInSession(response)) {
+      steps.add(stepOnScreen(terminal));
+      response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+    }
+    assert.ok(steps.size > 0, change);
+    assert.deepEqual(terminal.store.plan(fixedNow), [], change);
+    for (const name of ["Chicken and vegetable curry", "Plain rice"]) {
+      assert.equal(await cookedOnWeek(terminal, name), "cooked once", `${name}, ${change}`);
+    }
   }
 });
