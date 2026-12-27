@@ -1,4 +1,5 @@
-// The conductor: which step comes next in a batch session, worked out from what was pressed so far.
+// The conductor: which recipes a batch session can take, and which step comes next in one, worked out
+// from what was pressed so far.
 // It keeps nothing between answers; session.ts makes the presses and holds the step on screen.
 import { equipmentKinds, type RecipeDocument, type Step, type Timer } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
@@ -10,6 +11,7 @@ const extraMultipleShare = 0.5;
 const shortestEstimateMinutes = 1;
 const shortestChillAfterSessionMinutes = 30;
 const turnsShownAhead = 2;
+const shortestLongWaitMinutes = 120;
 
 export type Dish = { recipe: RecipeDocument; multiplier: number };
 // One Next: a step done, or one round of it.
@@ -47,8 +49,18 @@ type State = { tasks: Task[]; counts: Counts; progress: Progress; recipeInHand?:
 
 const isOnBurner = (kind: string) => equipmentKinds[kind].onBurner;
 
-function isWalkAway({ step }: Task): boolean {
+export function isWalkAway({ step }: { step: Step }): boolean {
   return step.timer !== undefined && step.timer.attention !== "hands-on";
+}
+
+export function canJoinBatchSession({ source, additions }: RecipeDocument): boolean {
+  const hasLongWait = source.steps.some(
+    (step) =>
+      isWalkAway({ step }) &&
+      (step.timer?.minutes ?? 0) >= shortestLongWaitMinutes &&
+      source.steps.some(({ inputs }) => inputs.includes(step.id)),
+  );
+  return additions.batchRating !== "cook fresh" && !hasLongWait;
 }
 
 function cookMinutes(task: Task): number {
@@ -60,7 +72,7 @@ function countOf(counts: Counts, name: string): number {
   return counts[name] || 1;
 }
 
-function untimedStepMinutes({ recipe, multiplier }: Dish): number {
+export function untimedStepMinutes({ recipe, multiplier }: Dish): number {
   const { steps } = recipe.source;
   const handsOnTimerMinutes = steps.reduce(
     (sum, { timer }) => sum + (timer?.attention === "hands-on" ? timer.minutes : 0),
@@ -219,12 +231,13 @@ function canStart(state: State, task: Task, atMs: number): boolean {
   return canBeDoneInSomeOrder(stepsUntilNothingIsHeld(started), started, state.counts);
 }
 
-function runsAfterSession(task: Task): boolean {
+// A last chill in no equipment, which the session's length leaves out.
+export function runsAfterSession({ step, parent }: { step: Step; parent?: object }): boolean {
   return (
-    isWalkAway(task) &&
-    task.parent === undefined &&
-    task.kinds.length === 0 &&
-    task.roundMinutes >= shortestChillAfterSessionMinutes
+    isWalkAway({ step }) &&
+    parent === undefined &&
+    !step.equipment?.length &&
+    (step.timer?.minutes ?? 0) >= shortestChillAfterSessionMinutes
   );
 }
 

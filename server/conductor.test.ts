@@ -9,6 +9,7 @@ import {
   type Turn,
 } from "./conductor.ts";
 import { equipmentKinds, type RecipeDocument, type Step } from "./recipe.ts";
+import { type Random, randomFrom, wholeBetween } from "./seeded-random.ts";
 
 const startMs = Date.parse("2026-12-06T10:00:00.000Z");
 const at = (minutes: number) => new Date(startMs + minutes * 60_000);
@@ -404,20 +405,6 @@ test("counts lowered during a session never leave the cook without a step", () =
   assert.equal(nowAt(session, 30), "stew season");
 });
 
-type Random = () => number;
-
-const largestRandomState = 2 ** 31 - 1;
-
-function randomFrom(seed: number): Random {
-  let state = (seed * 7919 + 1) % largestRandomState;
-  return () => {
-    state = (state * 48271) % largestRandomState;
-    return state / largestRandomState;
-  };
-}
-
-const wholeBetween = (random: Random, least: number, most: number) =>
-  least + Math.floor(random() * (most - least + 1));
 const oneOf = <Item>(random: Random, items: Item[]) =>
   items[wholeBetween(random, 0, items.length - 1)];
 
