@@ -67,13 +67,11 @@ type EndedDish = DishProgress & {
   usedUp?: { ingredientKey: string; putOn: string | null }[];
   cookedSessionId?: number;
 };
-// What the trail keeps of a session beside its dishes.
-type SessionBehind = { stepId?: string | null; idleFrom?: string | null };
-type SessionEndTrailEntry = { undoes: "session end"; otherDishes?: EndedDish[] } & EndedDish &
-  SessionBehind;
-export type TrailEntry =
-  | ({ undoes: "step done" } & DishProgress & SessionBehind)
-  | SessionEndTrailEntry;
+type SessionEnd = { undoes: "session end"; otherDishes?: EndedDish[] } & EndedDish;
+export type TrailEntry = (({ undoes: "step done" } & DishProgress) | SessionEnd) & {
+  stepId?: string | null;
+  idleFrom?: string | null;
+};
 const trailLength = 5;
 // A kind nothing logs any more stays listed, so the usage report still counts its old rows.
 export const inputKinds = [
@@ -142,7 +140,6 @@ export function progressOf(dish: DishProgress): DishProgress {
   return { recipeId, stepsDone, roundsDone, waitBeganAt };
 }
 
-// Every dish of the session, the one on screen first.
 function dishesOf(session: Omit<Session, "idleFrom">): DishProgress[] {
   return [progressOf(session), ...(session.otherDishes ?? [])];
 }
@@ -473,18 +470,18 @@ export function openStore(path: string) {
     };
   }
 
-  // Ends every dish of the session. cooked says that they were taken to their last step.
+  // cooked says that the session was taken to its last step.
   function endSession(at: Date, { cooked = false } = {}): boolean {
     return inTransaction(() => {
       const saved = savedSession();
       if (saved === undefined) return false;
       deleteSession.run();
       const { stepId, idleFrom } = saved;
-      const [onScreen, ...otherDishes] = dishesOf(saved)
+      const [dishOnScreen, ...otherDishes] = dishesOf(saved)
         .map((dish) => endDish(dish, at, cooked))
         .filter((dish) => dish !== undefined);
-      if (onScreen === undefined) return false;
-      pushTrail({ undoes: "session end", ...onScreen, stepId, otherDishes, idleFrom });
+      if (dishOnScreen === undefined) return false;
+      pushTrail({ undoes: "session end", ...dishOnScreen, stepId, otherDishes, idleFrom });
       return true;
     });
   }
@@ -855,8 +852,8 @@ export function openStore(path: string) {
     clearTrail() {
       deleteTrail.run();
     },
-    undoSessionEnd({ otherDishes = [], ...onScreen }: SessionEndTrailEntry) {
-      for (const dish of [onScreen, ...otherDishes]) {
+    undoSessionEnd({ otherDishes = [], ...dishOnScreen }: SessionEnd) {
+      for (const dish of [dishOnScreen, ...otherDishes]) {
         const { recipeId, multiplier, plannedAt, firstPlannedAt, usedUp, cookedSessionId } = dish;
         if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
         putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);

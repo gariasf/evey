@@ -21,8 +21,8 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
-// The current step first. A session saved without one is on the first in the recipe's own order.
-function stepsAheadOnScreen(recipe: RecipeDocument, { stepsDone, stepId }: Session): Step[] {
+// A session saved without a current step is on the first in the recipe's own order.
+function stepsAheadInSession(recipe: RecipeDocument, { stepsDone, stepId }: Session): Step[] {
   const ahead = stepsAhead(recipe, stepsDone);
   const current = ahead.filter((step) => step.id === stepId);
   return [...current, ...ahead.filter((step) => step.id !== stepId)];
@@ -73,7 +73,7 @@ export function pressNext(
   }
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
-  const ahead = recipe ? stepsAheadOnScreen(recipe, session) : [];
+  const ahead = recipe ? stepsAheadInSession(recipe, session) : [];
   const [current, next] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
@@ -113,7 +113,7 @@ export function pressBack(store: Store, frameId: string, at: Date) {
   const recipe = store.recipe(session.recipeId);
   const entry = stepBehind(store, session);
   if (recipe === undefined || entry === undefined) return;
-  const [current] = stepsAheadOnScreen(recipe, session);
+  const [current] = stepsAheadInSession(recipe, session);
   if (current?.id !== shown.stepId || shown.roundsDone !== session.roundsDone) return;
   store.popTrail();
   store.saveSession({
@@ -172,7 +172,7 @@ export async function currentScreen(
   const plan = store.plan(now);
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
-    const ahead = stepsAheadOnScreen(recipe, session);
+    const ahead = stepsAheadInSession(recipe, session);
     const multiplier = planEntryFor(plan, recipe.id)?.multiplier ?? 1;
     const shown = {
       recipeId: recipe.id,
