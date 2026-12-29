@@ -17,6 +17,7 @@ import { contentHash, type Step, type Timer } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { sessionStart } from "./screens.ts";
 import { currentScreen } from "./session.ts";
+import { unfitSteps } from "./step-sizes.ts";
 import { isBeingCooked, openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const goldenDirectory = new URL("../fixtures/golden/", import.meta.url);
@@ -2108,8 +2109,8 @@ async function pressNextUntil(
   return latest;
 }
 
-const textOnScreen = async ({ store }: ReturnType<typeof freshTerminal>) =>
-  (await currentScreen(store, fixedNow, store.opened())).screen
+const textOnScreen = async ({ store }: ReturnType<typeof freshTerminal>, now = fixedNow) =>
+  (await currentScreen(store, now, store.opened())).screen
     .replace(/<style>[\s\S]*<\/style>/, "")
     .replaceAll(/<.*?>/g, "");
 
@@ -2546,4 +2547,169 @@ test("a dish planned at another multiplier mid-session, or finished and then cor
     planFromPhone(terminal, [curryId, 3], [riceId, 3]),
   );
   assert.deepEqual(replanned, unchanged, "at another multiplier");
+});
+
+// Presses Next at each minute of a batch session of rice, curry and pickle, and answers the step each
+// press shows, with the wait it follows and the dishes waiting.
+async function stepsShownAt(minutes: number[], riceChanges: Record<string, Partial<Step>> = {}) {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  importRiceWith(terminal, riceId, riceChanges);
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  let response = await startBatchSession(terminal);
+  const shown: string[] = [];
+  for (const minute of minutes) {
+    now = new Date(fixedNow.getTime() + minute * 60_000);
+    response = await terminal.post(
+      nextPress(response.headers.get(terminalHeaders.frameId), "", now),
+    );
+    const waitLines = (await textOnScreen(terminal, now)).match(/^(After the wait|Waiting).*$/gm);
+    shown.push([stepOnScreen(terminal, now), ...(waitLines ?? [])].join(" | "));
+  }
+  return shown;
+}
+
+test("a step names the dishes waiting with their minutes, the soonest first; a press before a wait is over goes on with other work, and the first one after it brings the dish back, headed by the wait's minutes and its done-cue if it has one", async () => {
+  // The rice soaks from minute 3 to 33, the curry simmers from 31 to 51, the pickle chills from 34 to 44.
+  assert.deepEqual(await stepsShownAt([2, 3, 7, 11, 21, 31, 32, 34, 52]), [
+    `${riceId} soak`,
+    `${curryId} cut | Waiting: Gohan, 30 min`,
+    `${curryId} grate | Waiting: Gohan, 30 min`,
+    `${curryId} brown | Waiting: Gohan, 30 min`,
+    `${curryId} simmer | Waiting: Gohan, 30 min`,
+    `${pickleId} rub | Waiting: Gohan, 30 min · Chikin yasai karē, 20 min`,
+    `${pickleId} press | Waiting: Gohan, 30 min · Chikin yasai karē, 20 min`,
+    `${riceId} cook | After the wait: 30 min | Waiting: Kyūri no asazuke, 10 min · Chikin yasai karē, 20 min`,
+    `${curryId} season | After the wait: 20 min · until the carrot is tender | Waiting: Gohan, 40 min`,
+  ]);
+});
+
+test("a dish finished on a walk-away step is named as waiting until its minutes are over", async () => {
+  const lastStepsShown = async (minuteAfterItsLastNext: number) =>
+    (await stepsShownAt([2, 3, 7, 11, 21, 31, 32, 34, minuteAfterItsLastNext])).at(-1);
+  assert.match((await lastStepsShown(43)) ?? "", /Waiting: Kyūri no asazuke, 10 min/);
+  assert.doesNotMatch((await lastStepsShown(44)) ?? "", /Kyūri/);
+});
+
+test("a wait with a range shows it as a range, and its dish comes back from the low end", async () => {
+  const soak = { timer: { minutes: 20, upToMinutes: 30 }, doneCue: "until the grains are white" };
+  assert.deepEqual((await stepsShownAt([2, 3, 7, 11, 21, 22, 23], { soak })).slice(-2), [
+    `${pickleId} rub | Waiting: Gohan, 20–30 min · Chikin yasai karē, 20 min`,
+    `${riceId} cook | After the wait: 20–30 min · until the grains are white | Waiting: Chikin yasai karē, 20 min`,
+  ]);
+});
+
+test("when only waiting is left, the step after the soonest wait shows, headed by that wait", async () => {
+  // The curry simmers until minute 51, and the rice cooks until 85.
+  assert.deepEqual((await stepsShownAt([2, 3, 7, 11, 21, 31, 32, 34, 45, 46, 47])).slice(-3), [
+    `${curryId} season | After the wait: 20 min · until the carrot is tender | Waiting: Gohan, 40 min`,
+    `${curryId} finish | Waiting: Gohan, 40 min`,
+    `${riceId} fluff | After the wait: 40 min`,
+  ]);
+});
+
+test("a step that waited for another dish's equipment is headed by that wait, with the other dish's name", async () => {
+  const terminal = freshTerminal();
+  const keptWarm = {
+    fluff: {
+      equipment: ["rice-cooker"],
+      timer: { minutes: 60, attention: "walk-away" as const },
+      doneCue: "until everything else is on the table and everyone has sat down to eat",
+    },
+  };
+  for (const id of ["one", "other"]) {
+    await planFromPhone(terminal, [importRiceWith(terminal, id, keptWarm), 1]);
+  }
+  const afterFirstDish = await pressNextUntil(
+    terminal,
+    await startBatchSession(terminal),
+    () => terminal.store.plan(fixedNow).length === 1,
+  );
+  assert.equal(stepOnScreen(terminal), "other cook");
+  assert.match(await textOnScreen(terminal), /^After the wait · Gohan: 60 min · until everything/m);
+  assertMatchesGolden("batch-step-after-others-wait", await frameOf(afterFirstDish));
+});
+
+async function frameAfterSimmer(seasonText?: string) {
+  const terminal = freshTerminal();
+  const curry = terminal.store.recipe(curryId);
+  assert.ok(curry);
+  const steps = curry.source.steps.map((step) =>
+    step.id === "season" ? { ...step, text: seasonText ?? step.text } : step,
+  );
+  const refusals = terminal.store.importRecipe({ ...curry, source: { ...curry.source, steps } });
+  assert.deepEqual(refusals, []);
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  const season = await pressNextUntil(
+    terminal,
+    await startBatchSession(terminal),
+    () => stepOnScreen(terminal) === `${curryId} season`,
+  );
+  const lines = (await textOnScreen(terminal)).match(/^(After the wait|Next|Then|Waiting)/gm);
+  assert.deepEqual(lines, ["After the wait", "Next", "Then", "Waiting"]);
+  return frameOf(season);
+}
+
+test("a crowded step of a batch session gives up its Then line, then its Next line, both before its text gets smaller than they are, then the dishes waiting, and keeps its heading", async (context: TestContext) => {
+  const framesByName = {
+    "batch-step-after-wait": await frameAfterSimmer(),
+    "batch-step-tight-without-then": await frameAfterSimmer("Melt in the roux, then the honey"),
+    "batch-step-tight-without-waiting": await frameAfterSimmer(
+      `Melt in the roux${", then the honey".repeat(20)}`,
+    ),
+  };
+  for (const [frameName, frame] of Object.entries(framesByName)) {
+    await context.test(frameName, () => assertMatchesGolden(frameName, frame));
+  }
+});
+
+test("a step that import takes draws in a batch session after a wait, and one a word longer, which import refuses, would not", async (context) => {
+  context.mock.method(console, "error", () => {});
+  for (const [wordCount, fits] of [
+    [234, true],
+    [235, false],
+  ] as const) {
+    const terminal = freshTerminal();
+    importRiceWith(terminal, riceId, { fluff: { text: "stir ".repeat(wordCount) } });
+    const rice = terminal.store.recipe(riceId);
+    assert.ok(rice);
+    const unfit = await unfitSteps(rice, terminal.store.ingredient, renderer);
+    assert.deepEqual(unfit, fits ? [] : ["fluff"]);
+    await planFromPhone(terminal, [riceId, 1], [pickleId, 1]);
+    const fluff = await pressNextUntil(
+      terminal,
+      await startBatchSession(terminal),
+      () => stepOnScreen(terminal) === `${riceId} fluff`,
+    );
+    assert.equal(fluff.status, fits ? 200 : 500);
+  }
+});
+
+test("three dishes waiting are all named", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1], [porkBowlId, 1]);
+  let response = await startBatchSession(terminal);
+  const waitingCount = async () =>
+    (await textOnScreen(terminal)).match(/^Waiting.*$/m)?.[0].split(" · ").length ?? 0;
+  while (answersInSession(response) && (await waitingCount()) < 3) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  assertMatchesGolden("batch-step-three-waiting", await frameOf(response));
+});
+
+test("no frame of a batch session changes between presses, however long after a wait has ended", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  let response = await startBatchSession(terminal);
+  let framesWithWaits = 0;
+  while (answersInSession(response)) {
+    if (/^(After the wait|Waiting)/m.test(await textOnScreen(terminal, now))) framesWithWaits++;
+    now = new Date(now.getTime() + 3 * hourMs);
+    assert.equal(await frameHash(await terminal.post()), await frameHash(response));
+    response = await terminal.post(
+      nextPress(response.headers.get(terminalHeaders.frameId), "", now),
+    );
+  }
+  assert.ok(framesWithWaits > 0);
 });

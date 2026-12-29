@@ -68,8 +68,22 @@ async function unfitAmong(steps: Omit<Step, "inputs">[]) {
 }
 
 test("a step that fits until its minutes or its done-cue show is unfit", async () => {
-  const long = { id: "long", text: "stir ".repeat(325) };
+  const long = { id: "long", text: "stir ".repeat(270) };
   assert.deepEqual(await unfitAmong([long]), []);
   assert.deepEqual(await unfitAmong([{ ...long, timer: { minutes: 5 } }]), ["long"]);
   assert.deepEqual(await unfitAmong([{ ...long, doneCue: "until thick" }]), ["long"]);
+});
+
+test("a step is unfit when a batch session has no room for it between the heading of a wait and the line done last", async () => {
+  const stirTimes = (count: number) => ({ id: "stir", text: "stir ".repeat(count) });
+  assert.deepEqual(await unfitAmong([stirTimes(300)]), ["stir"]);
+  const soakUntil = (doneCue: string) => ({
+    id: "soak",
+    text: "soak",
+    timer: { minutes: 30 },
+    doneCue,
+  });
+  const twoLines = "until the grains are white all the way through and break when pressed";
+  assert.deepEqual(await unfitAmong([soakUntil("until white"), stirTimes(250)]), []);
+  assert.deepEqual(await unfitAmong([soakUntil(twoLines), stirTimes(250)]), ["stir"]);
 });

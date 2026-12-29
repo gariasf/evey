@@ -14,12 +14,14 @@ import type { PlanEntry } from "./store.ts";
 
 export const smallestFontPx = 18;
 export const largestStepPx = 39;
+const nextLinePx = 22;
 
 const frameStyle = `* { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 800px; height: 480px; overflow: hidden; background: #fff; color: #000; font-family: "DejaVu Sans"; }`;
 
-// Text that doesn't fit at its smallest gives up the box's [data-spare] elements, lowest number
-// first, and grows back into their room. droppedLines is then set.
+// Text that doesn't fit at its smallest gives up the page's [data-spare] elements, lowest number
+// first, and grows back into their room. One with data-keeps-text-px goes as soon as the text would be
+// smaller than that. droppedLines is then set.
 function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: string) {
   return raw(`<script>
 { // the renderer reuses one page, so a top-level const would already be declared on the next frame
@@ -27,8 +29,9 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
   const text = document.querySelector("${textSelector}");
   const largestPx = parseFloat(getComputedStyle(text).fontSize);
   const overflows = () => box.scrollHeight > box.clientHeight;
+  let sizePx;
   const settle = () => {
-    let sizePx = largestPx;
+    sizePx = largestPx;
     text.style.fontSize = sizePx + "px";
     for (; overflows() && sizePx > ${smallestFontPx}; sizePx--) {
       text.style.fontSize = (sizePx - 1) + "px";
@@ -36,9 +39,9 @@ function shrinkToFit(boxSelector: string, textSelector: string, unfitMessage?: s
     document.documentElement.dataset.settledPx = sizePx;
   };
   settle();
-  const spares = [...box.querySelectorAll("[data-spare]")]
+  const spares = [...document.querySelectorAll("[data-spare]")]
     .sort((first, second) => first.dataset.spare - second.dataset.spare);
-  while (overflows() && spares.length > 0) {
+  while (spares.length > 0 && (overflows() || sizePx < spares[0].dataset.keepsTextPx)) {
     spares.shift().remove();
     document.documentElement.dataset.droppedLines = "";
     settle();
@@ -481,6 +484,9 @@ export type StepView = {
   stepNumber: number;
   stepCount: number;
   upcoming: DishStep[];
+  // The walk-away steps under way, less the one that current follows.
+  waiting: DishStep[];
+  follows?: DishStep;
   lastDone?: DishStep;
   isBatchSession: boolean;
   canGoBack: boolean;
@@ -503,7 +509,7 @@ export async function stepScreen(
   view: StepView,
   ingredientByKey: (key: string) => Ingredient | undefined,
 ): Promise<string> {
-  const { multiplier, stepsDone, lastDone, isBatchSession } = view;
+  const { multiplier, stepsDone, waiting, follows, lastDone, isBatchSession } = view;
   const { recipe, step: current } = view.current;
   const [next, then] = view.upcoming;
   const { ingredients, steps } = recipe.source;
@@ -519,12 +525,12 @@ export async function stepScreen(
     const label = ingredientLabel(line, ingredientByKey, multiplier);
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
+  const minutesAndCue = ({ timer, doneCue }: Step) => [timer && minutesText(timer), doneCue];
+  const keepsTextLarge = isBatchSession && raw(`data-keeps-text-px="${nextLinePx}"`);
   const equipment = equipmentWithHeat(current);
-  const details = [
-    equipment && html`In: <i>${equipment}</i>`,
-    current.timer && minutesText(current.timer),
-    current.doneCue,
-  ].filter(Boolean);
+  const details = [equipment && html`In: <i>${equipment}</i>`, ...minutesAndCue(current)].filter(
+    Boolean,
+  );
   return String(
     await html`<!doctype html>
 <html>
@@ -535,24 +541,29 @@ ${raw(frameStyle)}
 body { display: flex; flex-direction: column; }
 ${raw(sessionHeadStyle)}
 .now { flex: 1; overflow: hidden; padding: 16px 16px 12px; }
+.after { margin-bottom: 10px; font-size: 22px; line-height: 1.3; }
 .text { font-size: ${largestStepPx}px; font-weight: bold; line-height: 1.15; }
 .details { margin-top: 10px; font-size: 22px; line-height: 1.3; }
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
-.next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
-.next, .done, .earlier { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next { margin-top: 16px; font-size: ${nextLinePx}px; line-height: 1.3; }
+.next, .done, .earlier, .others { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.waiting { flex: none; padding: 0 16px 10px; font-size: 22px; line-height: 1.3; }
+.waiting span { white-space: nowrap; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
 </style>
 </head>
 <body>
 ${sessionHead(view, "Grid")}
 <div class="now">
+${follows && html`<p class="after${follows.recipe.id !== recipe.id && " others"}"><b>${withItsDish("After the wait", follows)}:</b> ${minutesAndCue(follows.step).filter(Boolean).join(" · ")}</p>`}
 <div class="text">${current.text}</div>
 ${details.length > 0 && html`<p class="details">${details.map((detail, position) => html`${position > 0 && " · "}${detail}`)}</p>`}
 <ul>${listItems}</ul>
-${next && html`<p class="next" data-spare="2"><b>${withItsDish("Next", next)}:</b> ${next.step.text}</p>`}
-${then && html`<p class="next" data-spare="1"><b>${withItsDish("Then", then)}:</b> ${then.step.text}</p>`}
+${next && html`<p class="next" data-spare="2" ${keepsTextLarge}><b>${withItsDish("Next", next)}:</b> ${next.step.text}</p>`}
+${then && html`<p class="next" data-spare="1" ${keepsTextLarge}><b>${withItsDish("Then", then)}:</b> ${then.step.text}</p>`}
 </div>
+${waiting.length > 0 && html`<p class="waiting" data-spare="3"><b>Waiting:</b> ${waiting.map((dishStep, position) => html`${position > 0 && " · "}<span>${dishStep.recipe.source.name.romaji}${dishStep.step.timer && `, ${minutesText(dishStep.step.timer)}`}</span>`)}</p>`}
 ${lastDone && html`<div class="done">${withItsDish("Done", lastDone)}: ${lastDone.step.text}</div>`}
 ${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}
 </body>

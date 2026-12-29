@@ -44,11 +44,15 @@ export type DishProgress = {
 export type DishVersion = { recipeId: string; multiplier: number; recipeVersion: string };
 export type StepReference = { recipeId: string; stepId: string };
 // What only a batch session keeps: every dish as it was when the session started, each Next with its
-// ISO time, and the steps foreseen when the one on screen was chosen.
+// ISO time, and what the conductor answered when it chose the step on screen. A session saved before
+// waits were shown has no waiting.
 export type BatchSessionRecord = {
   dishes: PlanEntry[];
   presses: (StepReference & { at: string })[];
   upcoming: StepReference[];
+  waiting?: StepReference[];
+  // The walk-away step whose wait the one on screen comes after.
+  follows?: StepReference;
 };
 // Its own progress is that of the dish on screen, and stepId that dish's current step.
 export type SessionProgress = DishProgress & {
