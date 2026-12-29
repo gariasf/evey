@@ -2232,6 +2232,7 @@ test("at a dish's last step it leaves the plan, counts as cooked and takes its f
   const cucumberBefore = terminal.store.onHand("cucumber", "2026-12-06");
   const goesOn = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
   assert.equal(answersInSession(goesOn), true);
+  assertMatchesGolden("batch-step-after-dish-end", await frameOf(goesOn.clone()));
   assert.deepEqual(
     await planOnPhone(terminal),
     plannedBefore.filter((dish) => dish !== "Ginger pork rice bowl ×1"),
