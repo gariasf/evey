@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import type { Step } from "./recipe.ts";
+import type { RecipeDocument, Step, Timer } from "./recipe.ts";
 import { createRenderer } from "./renderer.ts";
 import { stepSizesReport, unfitSteps } from "./step-sizes.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
@@ -55,21 +55,58 @@ test("a step that doesn't fit at the smallest type is reported, and the steps af
   ]);
 });
 
-async function unfitAmong(steps: Omit<Step, "inputs">[]) {
+// The steps follow one another.
+async function unfitAmong(
+  steps: Omit<Step, "inputs">[],
+  batchRating: RecipeDocument["additions"]["batchRating"] = "batch hero",
+) {
   const rice = store.recipe("fixture-plain-rice");
   assert.ok(rice);
   const source = {
     ...rice.source,
     ingredients: [],
-    steps: steps.map((step) => ({ ...step, inputs: [] })),
+    steps: steps.map((step, index) => ({
+      ...step,
+      inputs: steps
+        .slice(0, index)
+        .slice(-1)
+        .map(({ id }) => id),
+    })),
     displayOrder: steps.map(({ id }) => id),
   };
-  return unfitSteps({ ...rice, source }, store.ingredient, renderer);
+  const additions = { ...rice.additions, batchRating };
+  return unfitSteps({ ...rice, source, additions }, store.ingredient, renderer);
 }
 
 test("a step that fits until its minutes or its done-cue show is unfit", async () => {
-  const long = { id: "long", text: "stir ".repeat(325) };
+  const long = { id: "long", text: "stir ".repeat(270) };
   assert.deepEqual(await unfitAmong([long]), []);
   assert.deepEqual(await unfitAmong([{ ...long, timer: { minutes: 5 } }]), ["long"]);
   assert.deepEqual(await unfitAmong([{ ...long, doneCue: "until thick" }]), ["long"]);
+});
+
+test("a step is unfit when a batch session has no room for it between the heading of any wait its recipe has and the line done last, unless the recipe stays out of batch sessions", async () => {
+  const stirTimes = (count: number) => ({ id: "stir", text: "stir ".repeat(count) });
+  const waitUntil = (id: string, timer: Timer, doneCue: string) => ({
+    id,
+    text: id,
+    timer,
+    doneCue,
+  });
+  assert.deepEqual(await unfitAmong([stirTimes(300)]), ["stir"]);
+  assert.deepEqual(await unfitAmong([stirTimes(300)], "cook fresh"), []);
+  const soakUntil = (doneCue: string) => waitUntil("soak", { minutes: 30 }, doneCue);
+  const twoLineCue = "until the grains are white all the way through and break when pressed";
+  assert.deepEqual(await unfitAmong([soakUntil("until white"), stirTimes(225)]), []);
+  assert.deepEqual(await unfitAmong([soakUntil(twoLineCue), stirTimes(225)]), ["stir"]);
+  // The second heading takes two lines, though its done-cue has fewer letters.
+  const waits = [
+    waitUntil("rest", { minutes: 5 }, "until it is still, silky, light, limp, tidy, filled, lit"),
+    waitUntil(
+      "simmer",
+      { minutes: 90, upToMinutes: 110 },
+      "until warm brown gooey mushrooms swim among foam",
+    ),
+  ];
+  assert.deepEqual(await unfitAmong([...waits, stirTimes(225)]), ["stir"]);
 });

@@ -1,8 +1,15 @@
 // How large each step's text settles on the step screen: a report over the corpus, and the steps of
-// one recipe that don't fit whole.
+// one recipe that don't fit.
+import { isWalkAway, reasonToStayOut } from "./conductor.ts";
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 import { createRenderer, type Renderer } from "./renderer.ts";
-import { largestStepPx, smallestFontPx, stepScreen, stepUnfitMessage } from "./screens.ts";
+import {
+  largestStepPx,
+  type StepView,
+  smallestFontPx,
+  stepScreen,
+  stepUnfitMessage,
+} from "./screens.ts";
 import { oneDishView, stepsAhead } from "./session.ts";
 import { multipliers, openLiveOrFixtureStore, type Store } from "./store.ts";
 
@@ -12,18 +19,36 @@ const sizeLabel = (sizePx: number) => (sizePx > 0 ? `${sizePx} px` : `under ${sm
 type StepSize = { recipeId: string; stepId: string; sizePx: number };
 type IngredientByKey = (key: string) => Ingredient | undefined;
 
+function viewCookedAlone(recipe: RecipeDocument, stepIndex: number, multiplier: number): StepView {
+  const stepsDone = stepsAhead(recipe, [])
+    .slice(0, stepIndex)
+    .map(({ id }) => id);
+  const progress = { recipeId: recipe.id, stepsDone, roundsDone: 0 };
+  return oneDishView(recipe, progress, multiplier, stepIndex > 0);
+}
+
+// The step with all that a batch session never gives up: after each wait the recipe has, or after
+// another dish's, which takes one line. None for a recipe that stays out of batch sessions.
+function crowdedViews(view: StepView): StepView[] {
+  const { recipe, step } = view.current;
+  if (reasonToStayOut(recipe) !== undefined) return [];
+  const othersWait = { ...step, timer: { minutes: 1 }, doneCue: undefined };
+  const waits = recipe.source.steps.filter((other) => isWalkAway({ step: other }));
+  return (waits.length > 0 ? waits : [othersWait]).map((wait) => ({
+    ...view,
+    upcoming: [],
+    lastDone: view.current,
+    follows: { recipe, step: wait },
+    isBatchSession: true,
+  }));
+}
+
 async function settledSizePx(
-  recipe: RecipeDocument,
-  stepIndex: number,
-  multiplier: number,
+  view: StepView,
   ingredientByKey: IngredientByKey,
   renderer: Renderer,
 ): Promise<number> {
-  const steps = stepsAhead(recipe, []);
-  const step = steps[stepIndex];
-  const stepsDone = steps.slice(0, stepIndex).map(({ id }) => id);
-  const progress = { recipeId: recipe.id, stepsDone, roundsDone: 0 };
-  const view = oneDishView(recipe, progress, multiplier, stepIndex > 0);
+  const { recipe, step } = view.current;
   const screen = await stepScreen(view, ingredientByKey);
   const settledPx = await renderer.render(screen).then(
     ({ dataset }) => (dataset.droppedLines === undefined ? dataset.settledPx : "0"),
@@ -38,7 +63,8 @@ async function settledSizePx(
   return Number(settledPx);
 }
 
-// The ids of the steps the terminal can't show whole at some multiplier.
+// The ids of the steps that don't fit at some multiplier: cooked alone, with "Next" and "Then"; in a
+// batch session, without what a crowded step gives up.
 export async function unfitSteps(
   recipe: RecipeDocument,
   ingredientByKey: IngredientByKey,
@@ -48,11 +74,17 @@ export async function unfitSteps(
   const largest = larger.pop() ?? smallest;
   const unfit: string[] = [];
   for (const [stepIndex, step] of stepsAhead(recipe, []).entries()) {
-    const sizePxAt = (multiplier: number) =>
-      settledSizePx(recipe, stepIndex, multiplier, ingredientByKey, renderer);
-    const sizesPx = [await sizePxAt(smallest), await sizePxAt(largest)];
+    const sizesPx: number[] = [];
+    const measureAt = async (multiplier: number) => {
+      const view = viewCookedAlone(recipe, stepIndex, multiplier);
+      for (const shown of [view, ...crowdedViews(view)]) {
+        sizesPx.push(await settledSizePx(shown, ingredientByKey, renderer));
+      }
+    };
+    await measureAt(smallest);
+    await measureAt(largest);
     if (Math.min(...sizesPx) < largestStepPx) {
-      for (const multiplier of larger) sizesPx.push(await sizePxAt(multiplier));
+      for (const multiplier of larger) await measureAt(multiplier);
     }
     if (sizesPx.includes(0)) unfit.push(step.id);
   }
@@ -63,7 +95,8 @@ export async function stepSizesReport(store: Store, renderer: Renderer): Promise
   const measured: StepSize[] = [];
   for (const recipe of store.recipes()) {
     for (const [stepIndex, step] of stepsAhead(recipe, []).entries()) {
-      const sizePx = await settledSizePx(recipe, stepIndex, 1, store.ingredient, renderer);
+      const view = viewCookedAlone(recipe, stepIndex, 1);
+      const sizePx = await settledSizePx(view, store.ingredient, renderer);
       measured.push({ recipeId: recipe.id, stepId: step.id, sizePx });
     }
   }

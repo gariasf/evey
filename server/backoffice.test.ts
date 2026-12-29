@@ -1288,7 +1288,7 @@ test("a step that fits for one batch and not for six, where its amounts are long
     }));
     const fry = {
       id: "fry",
-      text: wordsOfText(118),
+      text: wordsOfText(73),
       inputs: ingredientKeys,
       equipment: ["frying-pan"],
       heat: "medium",

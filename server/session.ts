@@ -73,6 +73,10 @@ function laterOf(first: Date, second: Date): Date {
   return first > second ? first : second;
 }
 
+function referenceTo({ recipeId, stepId }: StepReference): StepReference {
+  return { recipeId, stepId };
+}
+
 // The batch session on the step the conductor chooses at a press; undefined once none is left.
 function conducted(
   store: Store,
@@ -82,7 +86,7 @@ function conducted(
 ): SessionProgress | undefined {
   const { dishes } = batchSession;
   const presses = batchSession.presses.map((press) => ({ ...press, at: new Date(press.at) }));
-  const { now, upcoming } = conduct({ dishes, presses, counts: store.counts() }, at);
+  const { now, upcoming, waiting } = conduct({ dishes, presses, counts: store.counts() }, at);
   const onScreen = beingCooked.find(({ recipeId }) => recipeId === now?.recipeId);
   if (now === undefined || onScreen === undefined) return undefined;
   return {
@@ -92,7 +96,9 @@ function conducted(
     otherDishes: beingCooked.filter((dish) => dish !== onScreen),
     batchSession: {
       ...batchSession,
-      upcoming: upcoming.map(({ recipeId, stepId }) => ({ recipeId, stepId })),
+      upcoming: upcoming.map(referenceTo),
+      waiting: waiting.map(referenceTo),
+      follows: now.follows && referenceTo(now.follows),
     },
   };
 }
@@ -293,6 +299,7 @@ export function oneDishView(
     stepNumber: stepsDone.length + 1,
     stepCount: steps.length,
     upcoming,
+    waiting: [],
     lastDone: lastDone && { recipe, step: lastDone },
     isBatchSession: false,
     canGoBack,
@@ -301,13 +308,17 @@ export function oneDishView(
 
 // The view of the dish on screen, with the rest of its batch session.
 function batchView(session: Session, batchSession: BatchSessionRecord, view: StepView): StepView {
-  const { dishes, presses, upcoming } = batchSession;
+  const { dishes, presses, upcoming, waiting = [], follows } = batchSession;
   const dishStepsOf = (stepReferences: StepReference[]): DishStep[] =>
     stepReferences.flatMap(({ recipeId, stepId }) => {
       const recipe = planEntryFor(dishes, recipeId)?.recipe;
       const step = recipe?.source.steps.find(({ id }) => id === stepId);
       return recipe && step ? [{ recipe, step }] : [];
     });
+  const [followed] = dishStepsOf(follows ? [follows] : []);
+  const isBeforeCurrent = ({ recipe, step }: DishStep) =>
+    step === followed?.step ||
+    (recipe.id === session.recipeId && view.current.step.inputs.includes(step.id));
   const progressById = new Map(dishesOf(session).map((dish) => [dish.recipeId, dish]));
   const isDone = ({ recipeId, stepId }: StepReference) =>
     progressById.get(recipeId)?.stepsDone.includes(stepId) ?? true;
@@ -321,6 +332,8 @@ function batchView(session: Session, batchSession: BatchSessionRecord, view: Ste
     stepNumber: stepsDoneCount + 1,
     stepCount: dishes.reduce((sum, { recipe }) => sum + recipe.source.steps.length, 0),
     upcoming: dishStepsOf(upcoming),
+    waiting: dishStepsOf(waiting).filter((wait) => !isBeforeCurrent(wait)),
+    follows: followed,
     lastDone: dishStepsOf(presses.filter(isDone)).at(-1),
     isBatchSession: true,
   };
