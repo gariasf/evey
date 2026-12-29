@@ -1,17 +1,37 @@
+import { isDeepStrictEqual } from "node:util";
+import { conduct, isWalkAway } from "./conductor.ts";
 import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
-import { gridScreen, home, mostPlannedOnHome, sessionStart, stepScreen } from "./screens.ts";
 import {
+  batchStart,
+  type DishStep,
+  gridScreen,
+  home,
+  mostPlannedOnHome,
+  type StepView,
+  sessionStart,
+  stepScreen,
+} from "./screens.ts";
+import {
+  type BatchSessionRecord,
+  type DishProgress,
+  type DishVersion,
+  dishesOf,
+  isBeingCooked,
   type Opened,
   type PlanEntry,
   progressOf,
   type Session,
+  type SessionProgress,
   type Shown,
+  type StepReference,
   type Store,
 } from "./store.ts";
 
+const fewestDishesTogether = 2;
+
 function walkAwayMs(step: Step): number {
-  return step.timer?.attention === "walk-away" ? step.timer.minutes * 60_000 : 0;
+  return step.timer && isWalkAway({ step }) ? step.timer.minutes * 60_000 : 0;
 }
 
 export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] {
@@ -21,8 +41,10 @@ export function stepsAhead(recipe: RecipeDocument, stepsDone: string[]): Step[] 
   );
 }
 
+type OnScreen = DishProgress & Pick<Session, "stepId">;
+
 // A session saved without a current step is on the first in the recipe's own order.
-function stepsAheadInSession(recipe: RecipeDocument, { stepsDone, stepId }: Session): Step[] {
+function stepsAheadInSession(recipe: RecipeDocument, { stepsDone, stepId }: OnScreen): Step[] {
   const ahead = stepsAhead(recipe, stepsDone);
   const current = ahead.filter((step) => step.id === stepId);
   return [...current, ...ahead.filter((step) => step.id !== stepId)];
@@ -32,13 +54,87 @@ function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntr
   return plan.find((entry) => entry.recipe.id === recipeId);
 }
 
+// The dishes a batch session would cook, or none when there are too few for one.
+function dishesTogether(plan: PlanEntry[]): PlanEntry[] {
+  return plan.length >= fewestDishesTogether ? plan : [];
+}
+
+function versionOf({ recipe, multiplier }: PlanEntry): DishVersion {
+  return { recipeId: recipe.id, multiplier, recipeVersion: contentHash(recipe) };
+}
+
+// A batch session keeps the multipliers it started with, whatever the plan says since.
+function multiplierIn({ recipeId, batchSession }: Session, plan: PlanEntry[]): number {
+  return planEntryFor(batchSession?.dishes ?? plan, recipeId)?.multiplier ?? 1;
+}
+
 function laterOf(first: Date, second: Date): Date {
   return first > second ? first : second;
 }
 
-function nextMarksDone([current, ...later]: Step[], roundsDone: number, multiplier: number) {
-  if (roundsDone + 1 < roundCount(current, multiplier)) return "round";
-  return later.length > 0 ? "step" : "session";
+// The batch session on the step the conductor chooses at a press; undefined once none is left.
+function conducted(
+  store: Store,
+  batchSession: BatchSessionRecord,
+  beingCooked: DishProgress[],
+  at: Date,
+): SessionProgress | undefined {
+  const { dishes } = batchSession;
+  const presses = batchSession.presses.map((press) => ({ ...press, at: new Date(press.at) }));
+  const { now, upcoming } = conduct({ dishes, presses, counts: store.counts() }, at);
+  const onScreen = beingCooked.find(({ recipeId }) => recipeId === now?.recipeId);
+  if (now === undefined || onScreen === undefined) return undefined;
+  return {
+    ...onScreen,
+    stepId: now.stepId,
+    roundsDone: now.round - 1,
+    otherDishes: beingCooked.filter((dish) => dish !== onScreen),
+    batchSession: {
+      ...batchSession,
+      upcoming: upcoming.map(({ recipeId, stepId }) => ({ recipeId, stepId })),
+    },
+  };
+}
+
+// The session once its current step, or one round of it, is done; undefined after the last one.
+function afterNext(
+  store: Store,
+  session: Session,
+  [current, ...later]: Step[],
+  multiplier: number,
+  at: Date,
+): SessionProgress | undefined {
+  const { recipeId, stepsDone, roundsDone, otherDishes = [], batchSession } = session;
+  const hasRoundsLeft = roundsDone + 1 < roundCount(current, multiplier);
+  const isDishDone = !hasRoundsLeft && later.length === 0;
+  const dish = hasRoundsLeft
+    ? { recipeId, stepsDone, roundsDone: roundsDone + 1 }
+    : { recipeId, stepsDone: [...stepsDone, current.id], roundsDone: 0 };
+  if (batchSession) {
+    const press = { recipeId, stepId: current.id, at: at.toISOString() };
+    const pressed = { ...batchSession, presses: [...batchSession.presses, press] };
+    return conducted(store, pressed, isDishDone ? otherDishes : [dish, ...otherDishes], at);
+  }
+  if (isDishDone) return undefined;
+  return { ...dish, stepId: hasRoundsLeft ? current.id : later[0].id, otherDishes };
+}
+
+function pressNextOnBatchStart(
+  store: Store,
+  drawn: DishVersion[],
+  dishes: PlanEntry[],
+  at: Date,
+): Opened {
+  if (!isDeepStrictEqual(drawn, dishes.map(versionOf))) return { screen: "batch start" };
+  const unstarted = dishes.map(({ recipe }) => ({
+    recipeId: recipe.id,
+    stepsDone: [],
+    roundsDone: 0,
+  }));
+  const started = conducted(store, { dishes, presses: [], upcoming: [] }, unstarted, at);
+  if (started === undefined) return;
+  store.saveSession({ ...started, idleFrom: at });
+  store.logInput("batch session started", at);
 }
 
 export function pressNext(
@@ -51,8 +147,17 @@ export function pressNext(
   if (shown === undefined) return;
   const session = store.session(at);
   const plan = store.plan(at);
+  if (shown.batchStart || (shown.batchRow && stop === 0)) {
+    const dishes = dishesTogether(plan);
+    if (session !== undefined || dishes.length === 0) return;
+    if (shown.batchStart) return pressNextOnBatchStart(store, shown.batchStart, dishes, at);
+    return { screen: "batch start" };
+  }
   if (stop !== undefined) {
-    const pickedEntry = planEntryFor(plan, shown.plannedRecipeIds?.[stop]);
+    const pickedEntry = planEntryFor(
+      plan,
+      shown.plannedRecipeIds?.[stop - (shown.batchRow ? 1 : 0)],
+    );
     if (session !== undefined || pickedEntry === undefined) return;
     return { screen: "session start", recipeId: pickedEntry.recipe.id };
   }
@@ -74,26 +179,28 @@ export function pressNext(
   if (session === undefined || session.recipeId !== shown.recipeId) return;
   const recipe = store.recipe(session.recipeId);
   const ahead = recipe ? stepsAheadInSession(recipe, session) : [];
-  const [current, next] = ahead;
+  const [current] = ahead;
   if (current !== undefined) {
     if (current.id !== shown.stepId || (shown.roundsDone ?? 0) !== session.roundsDone) return;
-    const multiplier = planEntryFor(plan, session.recipeId)?.multiplier ?? 1;
-    const marksDone = nextMarksDone(ahead, session.roundsDone, multiplier);
-    if (marksDone !== "session") {
-      store.pushTrail({
-        undoes: "step done",
-        ...progressOf(session),
-        stepId: current.id,
-        idleFrom: session.idleFrom.toISOString(),
-      });
+    const after = afterNext(store, session, ahead, multiplierIn(session, plan), at);
+    if (after !== undefined) {
+      if (isBeingCooked(after, session.recipeId)) {
+        store.pushTrail({
+          undoes: "step done",
+          ...progressOf(session),
+          stepId: current.id,
+          otherDishes: session.otherDishes,
+          batchSession: session.batchSession,
+          idleFrom: session.idleFrom.toISOString(),
+        });
+      } else {
+        store.finishDish(session, at);
+        // Back and undo don't put a finished dish back in the plan, so they must not reach past its end.
+        store.clearTrail();
+      }
       store.saveSession({
-        ...session,
-        stepsDone: marksDone === "round" ? session.stepsDone : [...session.stepsDone, current.id],
-        roundsDone: marksDone === "round" ? session.roundsDone + 1 : 0,
-        waitBeganAt: walkAwayMs(current) > 0 ? at.toISOString() : session.waitBeganAt,
-        stepId: marksDone === "round" ? current.id : next.id,
+        ...after,
         idleFrom: laterOf(session.idleFrom, new Date(at.getTime() + walkAwayMs(current))),
-        gridShowing: false,
       });
       return;
     }
@@ -103,7 +210,9 @@ export function pressNext(
 
 function stepBehind(store: Store, session: Session) {
   const entry = store.lastTrailEntry();
-  return entry?.undoes === "step done" && entry.recipeId === session.recipeId ? entry : undefined;
+  return entry?.undoes === "step done" && isBeingCooked(session, entry.recipeId)
+    ? entry
+    : undefined;
 }
 
 export function pressBack(store: Store, frameId: string, at: Date) {
@@ -120,6 +229,8 @@ export function pressBack(store: Store, frameId: string, at: Date) {
     ...session,
     ...progressOf(entry),
     stepId: entry.stepId,
+    otherDishes: entry.otherDishes ?? session.otherDishes,
+    batchSession: entry.batchSession,
     idleFrom: laterOf(session.idleFrom, at),
     gridShowing: false,
   });
@@ -138,13 +249,12 @@ export function pressUndo(store: Store, at: Date) {
   }
   store.logInput("undo", at);
   store.saveOpened(undefined);
-  if (entry.undoes === "session end" || session?.recipeId === entry.recipeId) {
-    const otherDishes =
-      entry.undoes === "session end" ? entry.otherDishes?.map(progressOf) : session?.otherDishes;
+  if (entry.undoes === "session end" || isBeingCooked(session, entry.recipeId)) {
     session = {
       ...progressOf(entry),
       stepId: entry.stepId,
-      otherDishes,
+      otherDishes: entry.otherDishes?.map(progressOf) ?? session?.otherDishes,
+      batchSession: entry.batchSession,
       idleFrom: entry.idleFrom ? new Date(entry.idleFrom) : (session?.idleFrom ?? at),
     };
   }
@@ -163,6 +273,60 @@ export function pressGrid(store: Store, frameId: string, at: Date) {
   });
 }
 
+export function oneDishView(
+  recipe: RecipeDocument,
+  onScreen: OnScreen,
+  multiplier: number,
+  canGoBack: boolean,
+): StepView {
+  const { stepsDone, roundsDone } = onScreen;
+  const { steps } = recipe.source;
+  const [current, ...upcoming] = stepsAheadInSession(recipe, onScreen).map((step) => ({
+    recipe,
+    step,
+  }));
+  const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
+  return {
+    current,
+    multiplier,
+    stepsDone,
+    roundsDone,
+    stepNumber: stepsDone.length + 1,
+    stepCount: steps.length,
+    upcoming,
+    lastDone: lastDone && { recipe, step: lastDone },
+    isBatchSession: false,
+    canGoBack,
+  };
+}
+
+// The view of the dish on screen, with the rest of its batch session.
+function batchView(session: Session, batchSession: BatchSessionRecord, view: StepView): StepView {
+  const { dishes, presses, upcoming } = batchSession;
+  const dishStepsOf = (stepReferences: StepReference[]): DishStep[] =>
+    stepReferences.flatMap(({ recipeId, stepId }) => {
+      const recipe = planEntryFor(dishes, recipeId)?.recipe;
+      const step = recipe?.source.steps.find(({ id }) => id === stepId);
+      return recipe && step ? [{ recipe, step }] : [];
+    });
+  const progressById = new Map(dishesOf(session).map((dish) => [dish.recipeId, dish]));
+  const isDone = ({ recipeId, stepId }: StepReference) =>
+    progressById.get(recipeId)?.stepsDone.includes(stepId) ?? true;
+  const stepsDoneCount = dishes.reduce(
+    (sum, { recipe }) =>
+      sum + (progressById.get(recipe.id)?.stepsDone ?? recipe.source.steps).length,
+    0,
+  );
+  return {
+    ...view,
+    stepNumber: stepsDoneCount + 1,
+    stepCount: dishes.reduce((sum, { recipe }) => sum + recipe.source.steps.length, 0),
+    upcoming: dishStepsOf(upcoming),
+    lastDone: dishStepsOf(presses.filter(isDone)).at(-1),
+    isBatchSession: true,
+  };
+}
+
 export async function currentScreen(
   store: Store,
   now: Date,
@@ -172,48 +336,42 @@ export async function currentScreen(
   const plan = store.plan(now);
   const recipe = session && store.recipe(session.recipeId);
   if (session && recipe) {
-    const ahead = stepsAheadInSession(recipe, session);
-    const multiplier = planEntryFor(plan, recipe.id)?.multiplier ?? 1;
+    const canGoBack = stepBehind(store, session) !== undefined;
+    const dishView = oneDishView(recipe, session, multiplierIn(session, plan), canGoBack);
+    const view = session.batchSession
+      ? batchView(session, session.batchSession, dishView)
+      : dishView;
     const shown = {
       recipeId: recipe.id,
-      stepId: ahead[0]?.id,
+      stepId: view.current.step.id,
       roundsDone: session.roundsDone,
     };
-    const canGoBack = stepBehind(store, session) !== undefined;
-    if (session.gridShowing) {
-      return {
-        screen: await gridScreen(
-          recipe,
-          session,
-          multiplier,
-          ahead[0],
-          store.ingredient,
-          canGoBack,
-        ),
-        shown: { ...shown, grid: true },
-      };
-    }
-    return {
-      screen: await stepScreen(recipe, session, multiplier, ahead, store.ingredient, canGoBack),
-      shown,
-    };
+    return session.gridShowing
+      ? { screen: await gridScreen(view, store.ingredient), shown: { ...shown, grid: true } }
+      : { screen: await stepScreen(view, store.ingredient), shown };
   }
   const openedEntry = opened?.screen === "session start" && planEntryFor(plan, opened.recipeId);
   if (openedEntry) {
     return {
       screen: await sessionStart(openedEntry, store.ingredient),
-      shown: {
-        recipeId: openedEntry.recipe.id,
-        multiplier: openedEntry.multiplier,
-        recipeVersion: contentHash(openedEntry.recipe),
-      },
+      shown: versionOf(openedEntry),
     };
+  }
+  const dishes = dishesTogether(plan);
+  if (opened?.screen === "batch start" && dishes.length > 0) {
+    return { screen: await batchStart(dishes), shown: { batchStart: dishes.map(versionOf) } };
   }
   const plannedShown = plan.slice(0, mostPlannedOnHome);
   return {
-    screen: await home(plannedShown, plan.length - plannedShown.length, store.batteryLow()),
+    screen: await home(
+      plannedShown,
+      plan.length - plannedShown.length,
+      dishes.length,
+      store.batteryLow(),
+    ),
     shown: {
       home: true,
+      batchRow: dishes.length > 0,
       plannedRecipeIds: plannedShown.map(({ recipe }) => recipe.id),
     },
   };

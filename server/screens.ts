@@ -9,7 +9,7 @@ import {
 } from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
 import { quantityWithUnit, roundCount, scaledQuantity } from "./scaling.ts";
-import type { PlanEntry, Session } from "./store.ts";
+import type { PlanEntry } from "./store.ts";
 
 export const smallestFontPx = 18;
 export const largestStepPx = 39;
@@ -74,15 +74,22 @@ function multiplierBadge(multiplier: number) {
   return multiplier > 1 && html` <span class="multiplier">×${multiplier}</span>`;
 }
 
+function dishLabel({ recipe, multiplier }: PlanEntry) {
+  const { name } = recipe.source;
+  return html`<b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}`;
+}
+
+const cookTogetherLabel = (dishCount: number) => `Cook ${dishCount} together`;
+
+// batchDishCount is 0 when there is no batch session to offer. Move's stops follow the markup's order,
+// so the batch row comes first in it, and the style draws it last.
 export async function home(
   [firstPlanned, ...laterPlanned]: PlanEntry[],
   plannedHiddenCount: number,
+  batchDishCount: number,
   batteryLow: boolean,
 ): Promise<string> {
-  const plannedRows = laterPlanned.map(
-    ({ recipe, multiplier }) =>
-      html`<li data-stop><b>${recipe.source.name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(recipe.source.name) && ` · ${recipe.source.name.english}`}</li>`,
-  );
+  const plannedRows = laterPlanned.map((entry) => html`<li data-stop>${dishLabel(entry)}</li>`);
   return String(
     await html`<!doctype html>
 <html>
@@ -92,7 +99,8 @@ export async function home(
 ${raw(frameStyle)}
 ${raw(keyLabelStyle)}
 body { display: flex; flex-direction: column; }
-.plan { padding: 20px 24px 14px; border-bottom: 2px solid #000; }
+.plan { order: -1; padding: 20px 24px 14px; border-bottom: 2px solid #000; }
+.batch { padding: 12px 24px; border-bottom: 2px solid #000; font-size: 27px; font-weight: bold; line-height: 1.3; }
 .label { font-size: 20px; line-height: 1.3; }
 h1 { font-size: 39px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
@@ -106,6 +114,7 @@ li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
+${batchDishCount > 0 && html`<div class="batch" data-stop>${cookTogetherLabel(batchDishCount)}</div>`}
 <div class="plan">
 ${
   firstPlanned
@@ -242,14 +251,17 @@ function processGrid(
   return html`<table>${tableRows}</table>`;
 }
 
-// The names of a recipe's equipment and utensils, equipment first.
-export function itemsToGetOut({ source, additions }: RecipeDocument): string[] {
-  const equipment = stepsInDisplayOrder(source).flatMap((step) => step.equipment ?? []);
-  return [...new Set(equipment)].map(equipmentName).concat(additions.utensils ?? []);
+// The names of the recipes' equipment and utensils, equipment first.
+export function itemsToGetOut(...recipes: RecipeDocument[]): string[] {
+  const equipment = recipes
+    .flatMap(({ source }) => stepsInDisplayOrder(source))
+    .flatMap((step) => step.equipment ?? []);
+  const utensils = recipes.flatMap(({ additions }) => additions.utensils ?? []);
+  return [...new Set([...equipment.map(equipmentName), ...utensils])];
 }
 
-function getOutLine(recipe: RecipeDocument) {
-  const items = itemsToGetOut(recipe);
+function getOutLine(...recipes: RecipeDocument[]) {
+  const items = itemsToGetOut(...recipes);
   return items.length > 0 && html`Get out: <i>${items.join(" · ")}</i>`;
 }
 
@@ -362,6 +374,38 @@ ${shrinkToFit(".ingredients", ".ingredients")}
   );
 }
 
+export async function batchStart(dishes: PlanEntry[]): Promise<string> {
+  const getOut = getOutLine(...dishes.map(({ recipe }) => recipe));
+  return String(
+    await html`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+${raw(frameStyle)}
+${raw(keyLabelStyle)}
+body { display: flex; flex-direction: column; }
+.head { padding: 34px 24px 12px; border-bottom: 2px solid #000; }
+h1 { font-size: 39px; line-height: 1.15; }
+.multiplier { background: #000; color: #fff; padding: 0 8px; }
+.dishes { flex: 1; min-height: 0; overflow: hidden; padding: 12px 24px; font-size: 24px; line-height: 1.4; }
+ul { list-style: none; }
+li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.foot { padding: 10px 24px; border-top: 2px solid #000; font-size: 22px; line-height: 1.3; }
+</style>
+</head>
+<body>
+<div class="head"><h1>${cookTogetherLabel(dishes.length)}</h1></div>
+<div class="dishes"><ul>${dishes.map((entry) => html`<li>${dishLabel(entry)}</li>`)}</ul></div>
+${getOut && html`<div class="foot">${getOut}</div>`}
+${keyLabels({ left: "Back", right: "Start" })}
+${shrinkToFit(".dishes", ".dishes")}
+</body>
+</html>
+`,
+  );
+}
+
 const sessionHeadStyle = `${keyLabelStyle}
 .head { height: 40px; flex: none; display: grid; grid-template-columns: 360px 168px; justify-content: space-between; align-items: center; padding: 0 16px; border-bottom: 2px solid #000; font-size: 20px; white-space: nowrap; }
 .head > b { overflow: hidden; text-overflow: ellipsis; }
@@ -403,16 +447,27 @@ body { display: flex; align-items: flex-start; }
   );
 }
 
+export type DishStep = { recipe: RecipeDocument; step: Step };
+// stepsDone and roundsDone are the current dish's; stepNumber and stepCount are the whole session's.
+export type StepView = {
+  current: DishStep;
+  multiplier: number;
+  stepsDone: string[];
+  roundsDone: number;
+  stepNumber: number;
+  stepCount: number;
+  upcoming: DishStep[];
+  lastDone?: DishStep;
+  isBatchSession: boolean;
+  canGoBack: boolean;
+};
+
 function sessionHead(
-  { source }: RecipeDocument,
-  { stepsDone, roundsDone }: Session,
-  current: Step,
-  multiplier: number,
-  canGoBack: boolean,
+  { current, multiplier, roundsDone, stepNumber, stepCount, canGoBack }: StepView,
   middleLabel: string,
 ) {
-  const rounds = roundCount(current, multiplier);
-  return html`<div class="head"><b>${source.name.romaji}</b><span class="${rounds > 1 && "rounds"}">${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b><br>`}step ${stepsDone.length + 1} of ${source.steps.length}</span></div>
+  const rounds = roundCount(current.step, multiplier);
+  return html`<div class="head"><b>${current.recipe.source.name.romaji}</b><span class="${rounds > 1 && "rounds"}">${rounds > 1 && html`<b>Round ${roundsDone + 1} of ${rounds}</b><br>`}step ${stepNumber} of ${stepCount}</span></div>
 ${keyLabels({ left: canGoBack ? "Back" : undefined, middle: middleLabel, right: "Next" })}`;
 }
 
@@ -421,19 +476,22 @@ export function stepUnfitMessage(recipeId: string, stepId: string) {
 }
 
 export async function stepScreen(
-  recipe: RecipeDocument,
-  session: Session,
-  multiplier: number,
-  [current, next, then]: Step[],
+  view: StepView,
   ingredientByKey: (key: string) => Ingredient | undefined,
-  canGoBack: boolean,
 ): Promise<string> {
-  const { stepsDone } = session;
+  const { multiplier, stepsDone, lastDone, isBatchSession } = view;
+  const { recipe, step: current } = view.current;
+  const [next, then] = view.upcoming;
   const { ingredients, steps } = recipe.source;
-  const lastDone = steps.find((step) => step.id === stepsDone.at(-1));
+  const withItsDish = (word: string, dishStep: DishStep) =>
+    dishStep.recipe.id === recipe.id ? word : `${word} · ${dishStep.recipe.source.name.romaji}`;
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find(({ id }) => id === input);
-    if (line === undefined) return html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
+    if (line === undefined) {
+      return isBatchSession
+        ? html`<li class="earlier">from: ${steps.find(({ id }) => id === input)?.text}</li>`
+        : html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
+    }
     const label = ingredientLabel(line, ingredientByKey, multiplier);
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
@@ -458,20 +516,20 @@ ${raw(sessionHeadStyle)}
 ul { list-style: none; columns: 2; column-gap: 24px; margin-top: 12px; font-size: 22px; line-height: 1.3; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .next { margin-top: 16px; font-size: 22px; line-height: 1.3; }
-.next, .done { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next, .done, .earlier { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
 </style>
 </head>
 <body>
-${sessionHead(recipe, session, current, multiplier, canGoBack, "Grid")}
+${sessionHead(view, "Grid")}
 <div class="now">
 <div class="text">${current.text}</div>
 ${details.length > 0 && html`<p class="details">${details.map((detail, position) => html`${position > 0 && " · "}${detail}`)}</p>`}
 <ul>${listItems}</ul>
-${next && html`<p class="next" data-spare="2"><b>Next:</b> ${next.text}</p>`}
-${then && html`<p class="next" data-spare="1"><b>Then:</b> ${then.text}</p>`}
+${next && html`<p class="next" data-spare="2"><b>${withItsDish("Next", next)}:</b> ${next.step.text}</p>`}
+${then && html`<p class="next" data-spare="1"><b>${withItsDish("Then", then)}:</b> ${then.step.text}</p>`}
 </div>
-${lastDone && html`<div class="done">Done: ${lastDone.text}</div>`}
+${lastDone && html`<div class="done">${withItsDish("Done", lastDone)}: ${lastDone.step.text}</div>`}
 ${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}
 </body>
 </html>
@@ -480,17 +538,14 @@ ${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}
 }
 
 export async function gridScreen(
-  recipe: RecipeDocument,
-  session: Session,
-  multiplier: number,
-  current: Step,
+  view: StepView,
   ingredientByKey: (key: string) => Ingredient | undefined,
-  canGoBack: boolean,
 ): Promise<string> {
-  const grid = processGrid(recipe, ingredientByKey, {
+  const { current, multiplier, stepsDone } = view;
+  const grid = processGrid(current.recipe, ingredientByKey, {
     multiplier,
-    stepsDone: session.stepsDone,
-    currentStepId: current.id,
+    stepsDone,
+    currentStepId: current.step.id,
   });
   return String(
     await html`<!doctype html>
@@ -505,7 +560,7 @@ ${raw(gridStyle)}
 </style>
 </head>
 <body>
-${sessionHead(recipe, session, current, multiplier, canGoBack, "Step")}
+${sessionHead(view, "Step")}
 <div class="grid-wrap">${grid}</div>
 ${fitGrid()}
 </body>

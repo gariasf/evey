@@ -3,7 +3,7 @@
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 import { createRenderer, type Renderer } from "./renderer.ts";
 import { largestStepPx, smallestFontPx, stepScreen, stepUnfitMessage } from "./screens.ts";
-import { stepsAhead } from "./session.ts";
+import { oneDishView, stepsAhead } from "./session.ts";
 import { multipliers, openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const sizeLabel = (sizePx: number) => (sizePx > 0 ? `${sizePx} px` : `under ${smallestFontPx} px`);
@@ -21,21 +21,10 @@ async function settledSizePx(
 ): Promise<number> {
   const steps = stepsAhead(recipe, []);
   const step = steps[stepIndex];
-  const stepsBefore = steps.slice(0, stepIndex);
-  const session = {
-    recipeId: recipe.id,
-    stepsDone: stepsBefore.map((stepBefore) => stepBefore.id),
-    roundsDone: 0,
-    idleFrom: new Date(0),
-  };
-  const screen = await stepScreen(
-    recipe,
-    session,
-    multiplier,
-    steps.slice(stepIndex),
-    ingredientByKey,
-    stepIndex > 0,
-  );
+  const stepsDone = steps.slice(0, stepIndex).map(({ id }) => id);
+  const progress = { recipeId: recipe.id, stepsDone, roundsDone: 0 };
+  const view = oneDishView(recipe, progress, multiplier, stepIndex > 0);
+  const screen = await stepScreen(view, ingredientByKey);
   const settledPx = await renderer.render(screen).then(
     ({ dataset }) => (dataset.droppedLines === undefined ? dataset.settledPx : "0"),
     (error) => {

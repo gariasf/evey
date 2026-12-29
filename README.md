@@ -12,11 +12,11 @@ A 7.5″ e-paper screen, 800×480 in black and white, that reads from across the
 
 <table>
   <tr>
-    <td width="50%"><img src="fixtures/golden/home-four-planned.png" alt="Home, with four planned dishes, two of them at ×2 and ×3"></td>
+    <td width="50%"><img src="fixtures/golden/home-four-planned.png" alt="Home, with four planned dishes, two of them at ×2 and ×3, and a last row that cooks the four together"></td>
     <td width="50%"><img src="fixtures/golden/session-start-fixture-chicken-vegetable-curry.png" alt="A session's start, with the ingredients of a curry and what to get out"></td>
   </tr>
   <tr>
-    <td><b>Home</b> is the plan.</td>
+    <td><b>Home</b> is the plan. Its last row cooks the dishes together, in one session.</td>
     <td><b>Session start</b> says what to get out before you begin.</td>
   </tr>
   <tr>

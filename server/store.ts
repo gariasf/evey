@@ -36,23 +36,33 @@ const sessionAgeOutMs = 12 * 60 * 60 * 1000;
 const dayMs = 24 * 60 * 60 * 1000;
 
 export type Store = ReturnType<typeof openStore>;
-// waitBeganAt is when Next was last pressed on one of the dish's walk-away steps, as an ISO time.
 export type DishProgress = {
   recipeId: string;
   stepsDone: string[];
   roundsDone: number;
-  waitBeganAt?: string | null;
+};
+export type DishVersion = { recipeId: string; multiplier: number; recipeVersion: string };
+export type StepReference = { recipeId: string; stepId: string };
+// What only a batch session keeps: every dish as it was when the session started, each Next with its
+// ISO time, and the steps foreseen when the one on screen was chosen.
+export type BatchSessionRecord = {
+  dishes: PlanEntry[];
+  presses: (StepReference & { at: string })[];
+  upcoming: StepReference[];
 };
 // Its own progress is that of the dish on screen, and stepId that dish's current step.
-export type Session = DishProgress & {
+export type SessionProgress = DishProgress & {
   stepId?: string | null;
   otherDishes?: DishProgress[];
-  idleFrom: Date;
-  gridShowing?: boolean;
+  batchSession?: BatchSessionRecord;
 };
+export type Session = SessionProgress & { idleFrom: Date; gridShowing?: boolean };
 export type Shown = {
   home?: boolean;
+  // The batch row is Move's first stop, before the planned recipes.
+  batchRow?: boolean;
   plannedRecipeIds?: string[];
+  batchStart?: DishVersion[];
   recipeId?: string;
   multiplier?: number;
   recipeVersion?: string;
@@ -68,8 +78,10 @@ type EndedDish = DishProgress & {
   cookedSessionId?: number;
 };
 type SessionEnd = { undoes: "session end"; otherDishes?: EndedDish[] } & EndedDish;
-export type TrailEntry = (({ undoes: "step done" } & DishProgress) | SessionEnd) & {
+type StepDone = { undoes: "step done"; otherDishes?: DishProgress[] } & DishProgress;
+export type TrailEntry = (StepDone | SessionEnd) & {
   stepId?: string | null;
+  batchSession?: BatchSessionRecord;
   idleFrom?: string | null;
 };
 const trailLength = 5;
@@ -104,6 +116,7 @@ export const inputKinds = [
   "assistant flagged out",
   "assistant planned",
   "count changed",
+  "batch session started",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -121,6 +134,7 @@ export type Shop = { id: string; name: string };
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
 export type Opened =
   | { screen: "session start"; recipeId: string }
+  | { screen: "batch start" }
   | { screen: "session ended" }
   | undefined;
 export const multipliers = [1, 2, 3, 4, 5, 6];
@@ -136,15 +150,15 @@ const emptyOwnerHalf = {
 } satisfies Record<keyof OwnerHalf, unknown>;
 
 export function progressOf(dish: DishProgress): DishProgress {
-  const { recipeId, stepsDone, roundsDone, waitBeganAt } = dish;
-  return { recipeId, stepsDone, roundsDone, waitBeganAt };
+  const { recipeId, stepsDone, roundsDone } = dish;
+  return { recipeId, stepsDone, roundsDone };
 }
 
-function dishesOf(session: Omit<Session, "idleFrom">): DishProgress[] {
+export function dishesOf(session: SessionProgress): DishProgress[] {
   return [progressOf(session), ...(session.otherDishes ?? [])];
 }
 
-export function isBeingCooked(session: Session | undefined, recipeId: string): boolean {
+export function isBeingCooked(session: SessionProgress | undefined, recipeId: string): boolean {
   return session !== undefined && dishesOf(session).some((dish) => dish.recipeId === recipeId);
 }
 
@@ -201,8 +215,8 @@ export function openStore(path: string) {
   addColumnIfMissing("session", "idle_from", "TEXT");
   addColumnIfMissing("session", "grid_showing", "INTEGER NOT NULL DEFAULT 0");
   addColumnIfMissing("session", "step_id", "TEXT");
-  addColumnIfMissing("session", "wait_began_at", "TEXT");
   addColumnIfMissing("session", "other_dishes", "TEXT NOT NULL DEFAULT '[]'");
+  addColumnIfMissing("session", "batch_session", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
   database.exec(`
     DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
@@ -271,11 +285,11 @@ export function openStore(path: string) {
   );
   // An older store's timers column must keep its value, so the row is never replaced whole.
   const upsertSession = database.prepare(
-    `INSERT INTO session (id, recipe_id, steps_done, rounds_done, wait_began_at, step_id, other_dishes, idle_from, grid_showing)
+    `INSERT INTO session (id, recipe_id, steps_done, rounds_done, step_id, other_dishes, batch_session, idle_from, grid_showing)
     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (id) DO UPDATE SET recipe_id = excluded.recipe_id, steps_done = excluded.steps_done,
-      rounds_done = excluded.rounds_done, wait_began_at = excluded.wait_began_at, step_id = excluded.step_id,
-      other_dishes = excluded.other_dishes, idle_from = excluded.idle_from, grid_showing = excluded.grid_showing`,
+      rounds_done = excluded.rounds_done, step_id = excluded.step_id,
+      other_dishes = excluded.other_dishes, batch_session = excluded.batch_session, idle_from = excluded.idle_from, grid_showing = excluded.grid_showing`,
   );
   const selectSession = database.prepare("SELECT * FROM session");
   const deleteSession = database.prepare("DELETE FROM session");
@@ -424,9 +438,11 @@ export function openStore(path: string) {
       recipeId: row.recipe_id as string,
       stepsDone: JSON.parse(row.steps_done as string) as string[],
       roundsDone: Number(row.rounds_done),
-      waitBeganAt: row.wait_began_at as string | null,
       stepId: row.step_id as string | null,
       otherDishes: JSON.parse(row.other_dishes as string) as DishProgress[],
+      batchSession: row.batch_session
+        ? (JSON.parse(row.batch_session as string) as BatchSessionRecord)
+        : undefined,
       idleFrom: row.idle_from as string | null,
       gridShowing: row.grid_showing === 1,
     };
@@ -437,9 +453,9 @@ export function openStore(path: string) {
       session.recipeId,
       JSON.stringify(session.stepsDone),
       session.roundsDone,
-      session.waitBeganAt ?? null,
       session.stepId ?? null,
       JSON.stringify(session.otherDishes ?? []),
+      session.batchSession ? JSON.stringify(session.batchSession) : null,
       session.idleFrom.toISOString(),
       session.gridShowing ? 1 : 0,
     );
@@ -476,12 +492,19 @@ export function openStore(path: string) {
       const saved = savedSession();
       if (saved === undefined) return false;
       deleteSession.run();
-      const { stepId, idleFrom } = saved;
+      const { stepId, batchSession, idleFrom } = saved;
       const [dishOnScreen, ...otherDishes] = dishesOf(saved)
         .map((dish) => endDish(dish, at, cooked))
         .filter((dish) => dish !== undefined);
       if (dishOnScreen === undefined) return false;
-      pushTrail({ undoes: "session end", ...dishOnScreen, stepId, otherDishes, idleFrom });
+      pushTrail({
+        undoes: "session end",
+        ...dishOnScreen,
+        stepId,
+        otherDishes,
+        batchSession,
+        idleFrom,
+      });
       return true;
     });
   }
@@ -786,6 +809,10 @@ export function openStore(path: string) {
     session,
     saveSession,
     endSession,
+    // Ends one dish at its last step, in a session that goes on without it.
+    finishDish(dish: DishProgress, at: Date) {
+      endDish(dish, at, true);
+    },
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
         if (session(at) && endSession(at))
@@ -818,7 +845,7 @@ export function openStore(path: string) {
           ? undefined
           : { screen: "session start", recipeId: row.recipe_id as string };
       }
-      return { screen: "session ended" };
+      return { screen: row.screen === "batch start" ? "batch start" : "session ended" };
     },
     saveOpened(opened: Opened) {
       if (opened === undefined) deleteOpened.run();

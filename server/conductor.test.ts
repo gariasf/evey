@@ -325,6 +325,26 @@ test("the next two steps are the ones an average cook would be given", () => {
   assert.deepEqual([now, ...upcoming].map(named), ["rice rinse", "rice cook", "salad slice"]);
 });
 
+test("a step in rounds is one of the next two steps once, and not one while its own round is on", () => {
+  const cutlets = dish(
+    "cutlets",
+    {
+      bread: { timer: handsOn(5) },
+      fry: { inputs: ["bread"], equipment: ["frying-pan"], timer: handsOn(3), roundCapacity: 1 },
+      drain: { inputs: ["fry"], timer: handsOn(1) },
+      serve: { inputs: ["drain"], timer: handsOn(1) },
+    },
+    { multiplier: 3 },
+  );
+  const upcomingAfter = (...presses: [string, number][]) =>
+    conduct(
+      { dishes: [cutlets], presses: pressed(...presses), counts: kitchen },
+      at(10),
+    ).upcoming.map(({ stepId }) => stepId);
+  assert.deepEqual(upcomingAfter(), ["fry", "drain"]);
+  assert.deepEqual(upcomingAfter(["cutlets bread", 5]), ["drain", "serve"]);
+});
+
 test("the session's length is its estimates cooked to the end, and more at a higher multiplier", () => {
   const curry = (multiplier: number) =>
     dish(
