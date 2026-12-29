@@ -68,7 +68,7 @@ A recipe is one document: a step tree with stable ids, its source part and its l
 
 The server runs at home on the owner's Umbrel as one Linux container; the backoffice answers on the home network only (ADR 0004). The owner's assistant reaches one path, `/mcp`, from the internet with a key (ADR 0011).
 
-The private store is one SQLite file on the server's data volume, the server its only writer, backed up nightly as a text dump to a private repo; recipes change only through import with review and leave only when the owner deletes them (ADR 0008).
+The private store is one SQLite file on the server's data volume, the server its only writer, backed up nightly as a text dump to a private repo; recipes change only through import with review, except that the owner's assistant can add new ones, and leave only when the owner deletes them (ADR 0008, ADR 0011).
 
 ## Public code, private data
 

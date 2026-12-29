@@ -44,7 +44,7 @@ Web pages for the phone, on the home network only.
   <tr valign="top">
     <td><b>Week</b> plans dishes, each with a multiplier, from what can be cooked now, what is one item away, and the rest.</td>
     <td><b>Shopping</b> is what the plan still needs, by shop. It opens and keeps its ticks with no signal, and a tick puts the food on hand.</td>
-    <td><b>A recipe</b> has its amounts at the planned multiplier, and what is on hand. New ones join by pasting them and approving them in review.</td>
+    <td><b>A recipe</b> has its amounts at the planned multiplier, and what is on hand. New ones join by pasting them and approving them in review, or from your AI assistant.</td>
   </tr>
 </table>
 
@@ -73,7 +73,7 @@ flowchart TD
 
 - **Server:** TypeScript on Node 24 with Hono. Headless Chromium draws the terminal's screens.
 - **Terminal:** a [Seeed reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) running evey's own firmware, in `firmware/`.
-- **Assistant:** can say and change what is on hand, say what can be cooked, and plan a recipe. Nothing else is reachable from the internet.
+- **Assistant:** can say and change what is on hand, say what can be cooked, plan a recipe, and add new ones. Nothing else is reachable from the internet.
 
 ## Try it
 

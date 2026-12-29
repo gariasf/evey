@@ -188,6 +188,6 @@ export function createApp(
   return {
     terminal,
     backoffice: createBackoffice(store, clock, lastBackup, renderer),
-    mcp: createMcp(store, clock),
+    mcp: createMcp(store, clock, renderer),
   };
 }

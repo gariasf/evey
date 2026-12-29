@@ -1,16 +1,25 @@
-// What the assistant asks of recipes: which can be cooked, in Week's groups and order, and planning
-// one. Its answers hold only what ADR 0011 lets the key read.
+// What the assistant asks of recipes: which can be cooked, in Week's groups and order, planning one,
+// and importing new ones. Its answers hold only what ADR 0011 lets the key read.
+import { isDeepStrictEqual } from "node:util";
 import { type CookGroup, cookOptions } from "./can-cook.ts";
 import type { RecipeDocument } from "./recipe.ts";
+import { fitProblems, readPastedRecipe } from "./recipe-import.ts";
+import type { Renderer } from "./renderer.ts";
 import { multipliers, plainText, type Store } from "./store.ts";
 
 type CookLimit = { withinMinutes?: number };
 type RecipeToPlan = { recipe: string; multiplier?: number };
+type RecipesToImport = { recipes: object[] };
+
+export const mostRecipesPerImport = 5;
 
 const isWholeFrom1 = (value: unknown) => Number.isInteger(value) && Number(value) >= 1;
 
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 function holdsOnly(given: unknown, isValidByField: Record<string, (value: unknown) => boolean>) {
-  if (typeof given !== "object" || given === null || Array.isArray(given)) return false;
+  if (!isObject(given)) return false;
   return Object.entries(given).every(
     ([field, value]) => Object.hasOwn(isValidByField, field) && isValidByField[field](value),
   );
@@ -77,4 +86,69 @@ export function planByNameOrId(
   return multiplierBefore === undefined
     ? { planned: { name, multiplier } }
     : { alreadyPlanned: { name, multiplier: multiplierBefore } };
+}
+
+export function areRecipesToImport(given: unknown): given is RecipesToImport {
+  return (
+    holdsOnly(given, {
+      recipes: (value) =>
+        Array.isArray(value) &&
+        value.length >= 1 &&
+        value.length <= mostRecipesPerImport &&
+        value.every(isObject),
+    }) && Object.hasOwn(Object(given), "recipes")
+  );
+}
+
+async function importDocument(store: Store, now: Date, document: object, renderer: Renderer) {
+  const read = readPastedRecipe(JSON.stringify(document), store);
+  if ("problems" in read) return { notImported: read.problems };
+  const { recipe, newIngredients, replaces } = read;
+  if (replaces !== undefined && !isDeepStrictEqual(replaces, recipe)) {
+    const refusal =
+      "evey holds a recipe with this id, and only the owner can correct it, on Recipes";
+    return { notImported: [refusal] };
+  }
+  const named = ({ id, source }: RecipeDocument) => ({ name: source.name.english, id });
+  const held = store.recipe(recipe.id);
+  if (held !== undefined) return { alreadyHeld: named(held) };
+  const problems = await fitProblems(read, store, renderer);
+  if (problems.length > 0) return { notImported: problems };
+  // The owner may have approved the same document during the fit check.
+  if (!store.importForAssistant(read, now)) return { alreadyHeld: named(recipe) };
+  return {
+    imported: { ...named(recipe), newIngredients: newIngredients.map(({ name }) => name) },
+  };
+}
+
+const notFinished =
+  "evey couldn't finish checking this one, and nothing of it joined: send it again on its own";
+const stillChecking =
+  "evey is still checking the recipes sent before: send this one again after that";
+
+let importUnderWay = false;
+
+// One import at a time, since each one running slows the terminal's frames, and one document after
+// another, so that each finds the ingredients the ones before it brought.
+export async function importRecipes(
+  store: Store,
+  now: Date,
+  { recipes }: RecipesToImport,
+  renderer: Renderer,
+) {
+  if (importUnderWay) return { outcomes: recipes.map(() => ({ notImported: [stillChecking] })) };
+  importUnderWay = true;
+  try {
+    const outcomes = [];
+    for (const document of recipes) {
+      outcomes.push(
+        await importDocument(store, now, document, renderer).catch(() => ({
+          notImported: [notFinished],
+        })),
+      );
+    }
+    return { outcomes };
+  } finally {
+    importUnderWay = false;
+  }
 }

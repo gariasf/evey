@@ -1,5 +1,5 @@
-// The prompt the owner gives an assistant outside evey to turn a source into a recipe document.
-// It says the rules in words; recipe-import.ts checks them.
+// What an assistant outside evey is told so that it turns a source into a recipe document, as a prompt
+// the owner copies or as rules it asks for. It says them in words; recipe-import.ts checks them.
 import { readFileSync } from "node:fs";
 import { equipmentKinds, schemaVersion } from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
@@ -23,7 +23,24 @@ const { id: _id, ...example } = JSON.parse(
 
 const heatedKinds = Object.keys(equipmentKinds).filter((kind) => equipmentKinds[kind].needsHeat);
 
-export function recipePrompt(store: Pick<Store, "excludedFoods" | "ingredients">): string {
+type FoodStore = Pick<Store, "excludedFoods" | "ingredients">;
+
+export const recipePrompt = (
+  store: FoodStore,
+) => `Turn the recipe I give you into one JSON document. Answer with the JSON document and nothing else. If I haven't given you a recipe, or you can't open its link, say so and stop: never fill in a recipe from memory.
+
+${documentRules(store)}
+
+THE RECIPE
+`;
+
+export const rulesForAssistant = (
+  store: FoodStore,
+) => `Turn each recipe the owner gives you into one JSON document, and send the documents with import_recipes. If you have been given no recipe, or can't open its link, say so and stop: never fill in a recipe from memory. In the rules below, "I" is the owner.
+
+${documentRules(store)}`;
+
+function documentRules(store: FoodStore): string {
   const ingredients = store.ingredients().map(({ key, name }) => `${key}: ${name}`);
   const excludedFoods = store.excludedFoods();
   const dietRules =
@@ -34,9 +51,7 @@ ${excludedFoods.join(", ")}.
 If the recipe uses one, or something made from one, leave it out or swap it. The ingredient lines, their notes and the steps must no longer name it; the adaptation does. This is the one change to the source's part you make without being asked.
 `
       : "";
-  return `Turn the recipe I give you into one JSON document. Answer with the JSON document and nothing else. If I haven't given you a recipe, or you can't open its link, say so and stop: never fill in a recipe from memory.
-
-THE SOURCE'S PART ("source")
+  return `THE SOURCE'S PART ("source")
 - Transcribe, don't improve. Keep the source's words, amounts and order. Translate into English if needed.
 - reference holds the author or site, and the link I gave you. If I gave no link, ask me for it and stop. Leave link out only when I say there is none, and never make one up. Give series and day only when the source is a numbered series.
 - name.romaji is the dish's own name in Latin letters. When it has none, repeat the English name.
@@ -79,8 +94,5 @@ schemaVersion is ${schemaVersion}. Leave out the recipe's own id, unless the rec
 ${documentTypes}
 
 AN EXAMPLE
-${JSON.stringify(example, null, 2)}
-
-THE RECIPE
-`;
+${JSON.stringify(example, null, 2)}`;
 }
