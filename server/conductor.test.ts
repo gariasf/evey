@@ -325,6 +325,21 @@ test("the next two steps are the ones an average cook would be given", () => {
   assert.deepEqual([now, ...upcoming].map(named), ["rice rinse", "rice cook", "salad slice"]);
 });
 
+test("given the current step, the next two steps are those after that one, whichever would be chosen now", () => {
+  const session = {
+    dishes: [rice(), salad()],
+    presses: pressed(["rice rinse", 0]),
+    counts: kitchen,
+  };
+  const stepsAt = (current?: { recipeId: string; stepId: string }) => {
+    const { now, upcoming } = conduct(session, at(0), current);
+    return [now, ...upcoming].map((turn) => `${turn?.recipeId} ${turn?.stepId}`);
+  };
+  assert.deepEqual(stepsAt(), ["rice cook", "salad slice", "salad dress"]);
+  const slice = { recipeId: "salad", stepId: "slice" };
+  assert.deepEqual(stepsAt(slice), ["salad slice", "rice cook", "salad dress"]);
+});
+
 test("a step in rounds is one of the next two steps once, and not one while its own round is on", () => {
   const cutlets = dish(
     "cutlets",

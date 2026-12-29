@@ -2641,12 +2641,12 @@ test("a long Move right after End session on the phone reopens the session with 
   assert.equal(terminal.store.onHand("carrot", "2026-12-06"), true);
   assert.equal(await cookedOnWeek(terminal, "Quick cucumber pickle"), "cooked once");
 
-  const oneRecipe = freshTerminal();
-  const soak = await openStep(oneRecipe, riceId, 2);
-  await oneRecipe.postFromPhone("/session/end");
-  assert.deepEqual(await planOnPhone(oneRecipe), []);
-  assert.equal(await frameHash(await undo(oneRecipe, soak)), await frameHash(soak));
-  assert.deepEqual(await planOnPhone(oneRecipe), ["Plain rice ×1"]);
+  const oneRecipeTerminal = freshTerminal();
+  const soak = await openStep(oneRecipeTerminal, riceId, 2);
+  await oneRecipeTerminal.postFromPhone("/session/end");
+  assert.deepEqual(await planOnPhone(oneRecipeTerminal), []);
+  assert.equal(await frameHash(await undo(oneRecipeTerminal, soak)), await frameHash(soak));
+  assert.deepEqual(await planOnPhone(oneRecipeTerminal), ["Plain rice ×1"]);
 });
 
 test("a dish that stayed planned when its session ended and was removed since is never brought back", async () => {
@@ -2670,6 +2670,14 @@ async function openSessionOnTheCurry(terminal: ReturnType<typeof freshTerminal>)
     () => stepOnScreen(terminal) === `${curryId} brown`,
   );
 }
+
+const cookingOnWeek = async (terminal: ReturnType<typeof freshTerminal>) =>
+  (await (await terminal.backoffice.request("/week")).text())
+    .match(/class="cooking">.*?<\/form>/)?.[0]
+    .replaceAll(/<.*?>/g, "|")
+    .split("|")
+    .filter((text) => text !== "")
+    .slice(1);
 
 test("removing the dish on screen gives another dish's step at the next frame, takes its fresh food out uncooked, and undo then changes nothing", async () => {
   let now = fixedNow;
@@ -2713,7 +2721,10 @@ test("removing another dish leaves the step on screen, no longer names that dish
     assert.equal(stepOnScreen(terminal), `${curryId} brown`, removedId);
     const text = await textOnScreen(terminal);
     assert.ok(!text.includes(removedName), removedId);
-    assert.match(text, /^Next: /m, removedId);
+    const curry = terminal.store.recipe(curryId);
+    const simmerText = curry?.source.steps.find(({ id }) => id === "simmer")?.text;
+    assert.ok(text.includes(`\nNext: ${simmerText}\n`), removedId);
+    assert.deepEqual(await cookingOnWeek(terminal), ["Cooking now", "2 dishes", "End session"]);
     assert.equal(terminal.store.onHand("cucumber", "2026-12-06"), true, removedId);
     assert.equal(await frameHash(await undo(terminal, goesOn)), await frameHash(goesOn));
     const simmer = await terminal.post(nextPress(goesOn.headers.get(terminalHeaders.frameId)));
@@ -2737,6 +2748,27 @@ test("removing the dish of both next steps names the next step of a dish that is
   await terminal.postFromPhone("/plan/remove", removeCurry);
   assert.equal(stepOnScreen(terminal), `${riceId} soak`);
   assert.match(await textOnScreen(terminal), /^Next · Kyūri no asazuke: /m);
+});
+
+test("after a removal the next step is the one that comes once the step on screen has taken its minutes", async () => {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1], [porkBowlId, 1]);
+  let response = await startBatchSession(terminal);
+  const pressNextAt = async (minute: number) => {
+    now = new Date(fixedNow.getTime() + minute * 60_000);
+    response = await terminal.post(
+      nextPress(response.headers.get(terminalHeaders.frameId), "", now),
+    );
+  };
+  // The soak's Next is at minute 3, so its 30 minutes end while the ginger is grated.
+  for (const minute of [2, 3, 9, 15, 23, 24, 28, 29]) await pressNextAt(minute);
+  assert.equal(stepOnScreen(terminal, now), `${porkBowlId} grate`);
+  await terminal.postFromPhone("/plan/remove", removeCurry);
+  assert.match(await textOnScreen(terminal, now), /^Next · Gohan: /m);
+  response = await terminal.post();
+  await pressNextAt(35);
+  assert.equal(stepOnScreen(terminal, now), `${riceId} cook`);
 });
 
 test("removing dishes until one is left goes on with that one to its last Next, and removing the last one ends the session", async () => {
@@ -2780,25 +2812,18 @@ test("a dish planned mid-session is on Week and in no step, and is on home once 
 
 test("Week says how many dishes are being cooked, one fewer once a dish has ended, and names a dish alone", async () => {
   const terminal = freshTerminal();
-  const cookingOnWeek = async () =>
-    (await (await terminal.backoffice.request("/week")).text())
-      .match(/class="cooking">.*?<\/form>/)?.[0]
-      .replaceAll(/<.*?>/g, "|")
-      .split("|")
-      .filter((text) => text !== "")
-      .slice(1);
   await openSessionOnTheCurry(terminal);
-  assert.deepEqual(await cookingOnWeek(), ["Cooking now", "3 dishes", "End session"]);
+  assert.deepEqual(await cookingOnWeek(terminal), ["Cooking now", "3 dishes", "End session"]);
   await pressNextUntil(terminal, await terminal.post(), () =>
     terminal.store.plan(fixedNow).every(({ recipe }) => recipe.id !== pickleId),
   );
-  assert.deepEqual(await cookingOnWeek(), ["Cooking now", "2 dishes", "End session"]);
+  assert.deepEqual(await cookingOnWeek(terminal), ["Cooking now", "2 dishes", "End session"]);
   await terminal.postFromPhone("/plan/remove", removeCurry);
-  assert.deepEqual(await cookingOnWeek(), ["Cooking now", "Plain rice", "End session"]);
+  assert.deepEqual(await cookingOnWeek(terminal), ["Cooking now", "Plain rice", "End session"]);
   await terminal.postFromPhone("/session/end");
-  assert.equal(await cookingOnWeek(), undefined);
+  assert.equal(await cookingOnWeek(terminal), undefined);
   await openFirstStep(terminal, riceId);
-  assert.deepEqual(await cookingOnWeek(), ["Cooking now", "Plain rice", "End session"]);
+  assert.deepEqual(await cookingOnWeek(terminal), ["Cooking now", "Plain rice", "End session"]);
 });
 
 // Presses Next at each minute of a batch session of rice, curry and pickle, and answers the step each

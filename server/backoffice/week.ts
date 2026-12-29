@@ -71,7 +71,7 @@ function weekPage(
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
   const session = store.session(now);
   const dishCount = session ? dishesOf(session).length : 0;
-  const cooking =
+  const cookingLabel =
     dishCount > 1
       ? `${dishCount} dishes`
       : store.recipe(session?.recipeId ?? "")?.source.name.english;
@@ -111,7 +111,7 @@ ${lines.length > 0 ? html`<ul class="lines">${lines}</ul>` : emptyFirstGroup}</s
     html`<h1>Week</h1>
 ${store.batteryLow() && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
 ${backupDay === undefined ? html`<p role="alert"><b>No backup yet.</b></p>` : backupStale && html`<p role="alert"><b>Backup stale:</b> last pushed ${backupDay}.</p>`}
-${cooking && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cooking}</b></span><button>End session</button></form>`}
+${cookingLabel && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cookingLabel}</b></span><button>End session</button></form>`}
 <div class="columns"><section class="keeps-in-view">
 <h2>Plan ${plan.length > 0 && html`<span class="count">${plan.length} ${plan.length === 1 ? "dish" : "dishes"}</span>`}</h2>
 ${plan.length > 0 ? html`<ol class="lines" id="plan">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
