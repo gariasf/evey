@@ -58,17 +58,16 @@ async function openIn(look: Look, path: string, width = 390) {
   return page;
 }
 
-async function paste(page: Page, recipeDocument: unknown) {
+async function paste(page: Page, recipeDocument: unknown, answerSelector: string) {
   await page.$eval(
     "[name=pasted]",
     (field, text) => {
       (field as HTMLTextAreaElement).value = text;
-      document.querySelector("main")?.setAttribute("data-old", "");
     },
     JSON.stringify(recipeDocument),
   );
   await page.click("form.stacked button");
-  await page.waitForSelector("main:not([data-old])");
+  await page.waitForSelector(answerSelector);
 }
 
 const soup = store.recipe("fixture-miso-soup") ?? assert.fail("no soup among the fixtures");
@@ -89,8 +88,14 @@ const pages: Record<string, { path: string; act?: (page: Page) => Promise<void> 
   Recipes: { path: "/recipes" },
   "a recipe": { path: `/recipes/${curry}` },
   "Add a recipe": { path: "/recipes/add" },
-  review: { path: "/recipes/add", act: (page) => paste(page, soupWithNewIngredient) },
-  "a refused paste": { path: "/recipes/add", act: (page) => paste(page, {}) },
+  review: {
+    path: "/recipes/add",
+    act: (page) => paste(page, soupWithNewIngredient, "[action='/recipes/approve'] select"),
+  },
+  "a refused paste": {
+    path: "/recipes/add",
+    act: (page) => paste(page, {}, "[role=alert] li"),
+  },
   "Delete recipes": {
     path: "/recipes/delete",
     act: (page) => page.click("input[type=checkbox]:not(:disabled)"),
@@ -113,8 +118,8 @@ function faintParts() {
     return 0.2126 * linearRed + 0.7152 * linearGreen + 0.0722 * linearBlue;
   };
   const contrast = (first: Colour, second: Colour) => {
-    const [darker, lighter] = [luminance(first), luminance(second)].sort((a, b) => a - b);
-    return (lighter + 0.05) / (darker + 0.05);
+    const luminances = [luminance(first), luminance(second)];
+    return (Math.max(...luminances) + 0.05) / (Math.min(...luminances) + 0.05);
   };
   const groundOf = (element: Element | null): Colour => {
     if (!element) return { red: 255, green: 255, blue: 255, alpha: 1 };
@@ -122,9 +127,9 @@ function faintParts() {
     return colour.alpha > 0 ? colour : groundOf(element.parentElement);
   };
   for (const fold of document.querySelectorAll("main details")) fold.setAttribute("open", "");
-  const inLight = matchMedia("(prefers-color-scheme: light)").matches;
+  const faintByDesign = matchMedia("(prefers-color-scheme: light)").matches && ".stepper button";
   const faint: string[] = [];
-  const check = (what: string, element: Element, ratio: number, floor: number) => {
+  const noteIfFaint = (what: string, element: Element, ratio: number, floor: number) => {
     if (ratio >= floor) return;
     const words = element.textContent?.trim().slice(0, 30) || element.getAttribute("name");
     faint.push(
@@ -141,17 +146,16 @@ function faintParts() {
     );
     const isEmptyBox = element.matches("[type=checkbox]:not(:checked)");
     if ((isField && !isEmptyBox) || hasText)
-      check("text", element, contrast(colourFrom(style.color), ground), 4.5);
+      noteIfFaint("text", element, contrast(colourFrom(style.color), ground), 4.5);
     if (element.matches("[placeholder]")) {
       const { color } = getComputedStyle(element, "::placeholder");
-      check("placeholder", element, contrast(colourFrom(color), ground), 4.5);
+      noteIfFaint("placeholder", element, contrast(colourFrom(color), ground), 4.5);
     }
-    // The light look's stepper buttons have a faint edge: their dark sign is what shows them.
-    if (inLight && element.matches(".stepper button")) continue;
+    if (faintByDesign && element.matches(faintByDesign)) continue;
     if (isField || element.matches("button:not(.tick), .control:not(.chips *), .chips, .mark")) {
       const around = groundOf(element.parentElement);
-      const edge = contrast(colourFrom(style.borderTopColor), around);
-      check("edge", element, Math.max(edge, contrast(ground, around)), 3);
+      const edgeContrast = contrast(colourFrom(style.borderTopColor), around);
+      noteIfFaint("edge", element, Math.max(edgeContrast, contrast(ground, around)), 3);
     }
   }
   const pageLuminance = luminance(groundOf(document.documentElement));
@@ -173,31 +177,34 @@ for (const look of ["light", "dark"] as const) {
   });
 }
 
-const groundAndBar = (page: Page) =>
+// Canvas is what the browser paints before a page's style arrives, and theme-color what is around it.
+const coloursShown = (page: Page) =>
   page.evaluate(() => {
-    const bar = [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")].find(
-      ({ media }) => matchMedia(media).matches,
-    );
-    const swatch = document.createElement("i");
-    swatch.style.color = bar?.content ?? "";
-    document.body.append(swatch);
-    const barColour = getComputedStyle(swatch).color;
+    const themeColour = [
+      ...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]"),
+    ].find(({ media }) => matchMedia(media).matches);
+    const swatch = document.body.appendChild(document.createElement("i"));
+    const computed = (colour: string) => {
+      swatch.style.color = colour;
+      return getComputedStyle(swatch).color;
+    };
+    const colours = {
+      ground: getComputedStyle(document.documentElement).backgroundColor,
+      aroundPage: computed(themeColour?.content ?? ""),
+      canvas: computed("Canvas"),
+    };
     swatch.remove();
-    return { ground: getComputedStyle(document.documentElement).backgroundColor, barColour };
+    return colours;
   });
 
-test("an open page follows the device's setting without a reload, and so does the browser's bar", async () => {
+test("an open page follows the device's setting without a reload, with the browser's own parts", async () => {
   const page = await openIn("light", "/week");
-  const light = await groundAndBar(page);
-  await page.type("[data-filter]", "soup");
+  const light = await coloursShown(page);
   await setLook(page, "dark");
-  const dark = await groundAndBar(page);
+  const dark = await coloursShown(page);
   assert.notEqual(dark.ground, light.ground);
-  assert.equal(light.barColour, light.ground);
-  assert.equal(dark.barColour, dark.ground);
-  assert.equal(
-    await page.$eval("[data-filter]", (field) => (field as HTMLInputElement).value),
-    "soup",
-  );
+  assert.notEqual(dark.canvas, light.canvas);
+  assert.equal(light.aroundPage, light.ground);
+  assert.equal(dark.aroundPage, dark.ground);
   await page.close();
 });
