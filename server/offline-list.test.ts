@@ -101,6 +101,18 @@ test("a list opened at home opens again away from home, and says when it is from
   assert.match(await away.$eval("main", (main) => main.textContent ?? ""), /ginger/);
 });
 
+test("a list opened away from home follows the phone's dark mode", async (testContext) => {
+  const { leaveHome, open, openListAtHome } = await phoneAtHome(testContext);
+  await (await openListAtHome()).close();
+  await leaveHome();
+  const away = await open("/shopping");
+  const groundIn = async (look: "light" | "dark") => {
+    await away.emulateMediaFeatures([{ name: "prefers-color-scheme", value: look }]);
+    return away.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  };
+  assert.notEqual(await groundIn("dark"), await groundIn("light"));
+});
+
 const tickedLine = 'main form:not([action="/kitchen/equipment"]) [aria-pressed="true"]';
 const linesTicked = (page: Page) =>
   page.$$eval(`${tickedLine} .name`, (names) => names.map((name) => name.textContent));
