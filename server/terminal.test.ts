@@ -17,7 +17,7 @@ import { contentHash, type Step, type Timer } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { sessionStart } from "./screens.ts";
 import { currentScreen } from "./session.ts";
-import { openLiveOrFixtureStore, type Store } from "./store.ts";
+import { isBeingCooked, openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const goldenDirectory = new URL("../fixtures/golden/", import.meta.url);
 const diffDirectory = new URL("../fixtures/diffs/", import.meta.url);
@@ -2381,8 +2381,8 @@ test("Back or a long Move on the step after a dish's last one puts the dish back
   }
 });
 
-const hasCookedPorkBowl = ({ store }: ReturnType<typeof freshTerminal>) =>
-  !store.plan(fixedNow).some(({ recipe }) => recipe.id === porkBowlId);
+const isPorkBowlPlanned = ({ store }: ReturnType<typeof freshTerminal>) =>
+  store.plan(fixedNow).some(({ recipe }) => recipe.id === porkBowlId);
 
 test("with a dish's end among them, five presses go back and a sixth changes nothing", async () => {
   for (const takeBack of [back, undo]) {
@@ -2394,14 +2394,14 @@ test("with a dish's end among them, five presses go back and a sixth changes not
       response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
       stepsShown.push(stepOnScreen(terminal));
     };
-    while (!hasCookedPorkBowl(terminal)) await pressNextOnce();
+    while (isPorkBowlPlanned(terminal)) await pressNextOnce();
     for (let pressCount = 0; pressCount < 2; pressCount++) await pressNextOnce();
     assert.ok(stepsShown.length > 6, "more presses made than the trail holds");
     for (const stepBefore of stepsShown.slice(-6, -1).reverse()) {
       response = await takeBack(terminal, response);
       assert.equal(stepOnScreen(terminal), stepBefore, takeBack.name);
     }
-    assert.equal(hasCookedPorkBowl(terminal), false);
+    assert.equal(isPorkBowlPlanned(terminal), true);
     const unchanged = await takeBack(terminal, response);
     assert.equal(await frameHash(unchanged), await frameHash(response), "a sixth");
   }
@@ -2436,7 +2436,7 @@ test("Back or a long Move over a walk-away step takes back its wait: its dish is
     const waitingSteps = () => {
       const batchSession = terminal.store.session(fixedNow)?.batchSession;
       assert.ok(batchSession);
-      const presses = batchSession.presses.map((made) => ({ ...made, at: new Date(made.at) }));
+      const presses = batchSession.presses.map((next) => ({ ...next, at: new Date(next.at) }));
       const { dishes } = batchSession;
       return conduct({ dishes, presses, counts: terminal.store.counts() }, fixedNow).waiting.map(
         ({ recipeId, stepId }) => `${recipeId} ${stepId}`,
@@ -2465,18 +2465,49 @@ test("a dish that ended mid-session and was corrected or deleted since is never 
     for (const takeBack of [back, undo]) {
       const terminal = freshTerminal();
       await planFromPhone(terminal, [porkBowlId, 1], [curryId, 1], [riceId, 1]);
-      const afterEnd = await pressNextUntil(terminal, await startBatchSession(terminal), () =>
-        hasCookedPorkBowl(terminal),
+      const afterEnd = await pressNextUntil(
+        terminal,
+        await startBatchSession(terminal),
+        () => !isPorkBowlPlanned(terminal),
       );
       const stepAfterEnd = stepOnScreen(terminal);
-      const oneOn = await terminal.post(nextPress(afterEnd.headers.get(terminalHeaders.frameId)));
+      const afterNextStep = await terminal.post(
+        nextPress(afterEnd.headers.get(terminalHeaders.frameId)),
+      );
       makeChange(terminal.store);
-      let response = await takeBack(terminal, oneOn);
+      let response = await takeBack(terminal, afterNextStep);
       assert.equal(stepOnScreen(terminal), stepAfterEnd, `${change}, ${takeBack.name}`);
       const frame = await frameHash(response);
       response = await takeBack(terminal, response);
       assert.equal(await frameHash(response), frame, `${change}, ${takeBack.name} again`);
-      assert.equal(hasCookedPorkBowl(terminal), true);
+      assert.equal(isPorkBowlPlanned(terminal), false);
+      assert.equal(isBeingCooked(terminal.store.session(fixedNow), porkBowlId), false);
+    }
+  }
+});
+
+test("a dish that ended mid-session and was planned again since, on the phone or by the assistant, is never brought back, and that new plan outlives the session", async () => {
+  const waysToPlan: Record<string, (terminal: ReturnType<typeof freshTerminal>) => unknown> = {
+    phone: (terminal) => planFromPhone(terminal, [porkBowlId, 3]),
+    assistant: ({ store }) => store.planForAssistant(porkBowlId, fixedNow, 3),
+  };
+  for (const [way, planAgain] of Object.entries(waysToPlan)) {
+    for (const takeBack of [back, undo]) {
+      const terminal = freshTerminal();
+      await planFromPhone(terminal, [porkBowlId, 2], [curryId, 1], [riceId, 1]);
+      let response = await pressNextUntil(
+        terminal,
+        await startBatchSession(terminal),
+        () => !isPorkBowlPlanned(terminal),
+      );
+      await planAgain(terminal);
+      response = await takeBack(terminal, response);
+      const isPorkBack = isBeingCooked(terminal.store.session(fixedNow), porkBowlId);
+      assert.equal(isPorkBack, false, `${way}, ${takeBack.name}`);
+      while (answersInSession(response)) {
+        response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+      }
+      assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×3"]);
     }
   }
 });
@@ -2485,8 +2516,10 @@ test("a dish planned at another multiplier mid-session, or finished and then cor
   const framesOf = async (change?: (terminal: ReturnType<typeof freshTerminal>) => unknown) => {
     const terminal = freshTerminal();
     await planFromPhone(terminal, [porkBowlId, 1], [curryId, 1], [riceId, 1]);
-    let response = await pressNextUntil(terminal, await startBatchSession(terminal), () =>
-      hasCookedPorkBowl(terminal),
+    let response = await pressNextUntil(
+      terminal,
+      await startBatchSession(terminal),
+      () => !isPorkBowlPlanned(terminal),
     );
     // One step on, so that Back has a step to go back to whether or not that dish can come back.
     response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));

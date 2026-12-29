@@ -531,6 +531,12 @@ export function openStore(path: string) {
     ageOutPlanEntries.run(new Date(now.getTime() - planAgeMs).toISOString());
   }
 
+  function putOnPlan(recipeId: string, multiplier: number, at: Date) {
+    // Bringing back a dish that ended would take over its new plan entry, and its next end remove it.
+    if (selectPlanEntry.get(recipeId) === undefined) deleteTrailToRecipe.run(recipeId);
+    upsertPlanEntry.run(recipeId, multiplier, at.toISOString());
+  }
+
   function onHand(ingredientKey: string, today: string): boolean {
     return isOnHand(
       ingredient(ingredientKey),
@@ -769,7 +775,7 @@ export function openStore(path: string) {
       }
       inTransaction(() => {
         ageOutPlan(at);
-        upsertPlanEntry.run(recipeId, multiplier, at.toISOString());
+        putOnPlan(recipeId, multiplier, at);
         insertInput.run("recipe planned", at.toISOString());
       });
       return true;
@@ -783,7 +789,7 @@ export function openStore(path: string) {
         session(at);
         const planned = selectPlanEntry.get(recipeId);
         if (planned !== undefined) return Number(planned.multiplier);
-        upsertPlanEntry.run(recipeId, multiplier, at.toISOString());
+        putOnPlan(recipeId, multiplier, at);
         insertInput.run("assistant planned", at.toISOString());
       });
     },
@@ -811,7 +817,8 @@ export function openStore(path: string) {
     session,
     saveSession,
     endSession,
-    // Ends the dish on screen at its last step, in a session that goes on without it.
+    // Ends the dish on screen at its last step, in a session that goes on without it, and puts that on
+    // the trail.
     finishDish(session: Session, at: Date) {
       const dish = endDish(progressOf(session), at, true);
       if (dish === undefined) return;
