@@ -53,14 +53,19 @@ export function isWalkAway({ step }: { step: Step }): boolean {
   return step.timer !== undefined && step.timer.attention !== "hands-on";
 }
 
-export function canJoinBatchSession({ source, additions }: RecipeDocument): boolean {
+// Undefined for a recipe that can join a batch session.
+export function reasonToStayOut({
+  source,
+  additions,
+}: RecipeDocument): "cook fresh" | "long wait" | undefined {
+  if (additions.batchRating === "cook fresh") return "cook fresh";
   const hasLongWait = source.steps.some(
     (step) =>
       isWalkAway({ step }) &&
       (step.timer?.minutes ?? 0) >= shortestLongWaitMinutes &&
       source.steps.some(({ inputs }) => inputs.includes(step.id)),
   );
-  return additions.batchRating !== "cook fresh" && !hasLongWait;
+  return hasLongWait ? "long wait" : undefined;
 }
 
 function cookMinutes(task: Task): number {

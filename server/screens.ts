@@ -1,4 +1,5 @@
 import { html, raw } from "hono/html";
+import { reasonToStayOut } from "./conductor.ts";
 import {
   equipmentName,
   type Ingredient,
@@ -374,8 +375,25 @@ ${shrinkToFit(".ingredients", ".ingredients")}
   );
 }
 
-export async function batchStart(dishes: PlanEntry[]): Promise<string> {
+function durationText(estimatedMinutes: number) {
+  const totalMinutes = Math.ceil(Math.round(estimatedMinutes) / 5) * 5;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return [hours > 0 && `${hours} h`, (minutes > 0 || hours === 0) && `${minutes}${minutesUnit}`]
+    .filter(Boolean)
+    .join(" ");
+}
+
+export async function batchStart(
+  dishes: PlanEntry[],
+  leftOut: PlanEntry[],
+  { minutes, handsOnMinutes }: { minutes: number; handsOnMinutes: number },
+): Promise<string> {
   const getOut = getOutLine(...dishes.map(({ recipe }) => recipe));
+  const leftOutLabels = leftOut.map(
+    ({ recipe }, position) =>
+      html`${position > 0 && ", "}${recipe.source.name.romaji} <span class="reason">(${reasonToStayOut(recipe)})</span>`,
+  );
   return String(
     await html`<!doctype html>
 <html>
@@ -384,22 +402,28 @@ export async function batchStart(dishes: PlanEntry[]): Promise<string> {
 <style>
 ${raw(frameStyle)}
 ${raw(keyLabelStyle)}
-body { display: flex; flex-direction: column; }
+body { display: flex; flex-direction: column; font-size: 24px; }
 .head { padding: 34px 24px 12px; border-bottom: 2px solid #000; }
 h1 { font-size: 39px; line-height: 1.15; }
+.length { font-size: 24px; line-height: 1.3; }
 .multiplier { background: #000; color: #fff; padding: 0 8px; }
-.dishes { flex: 1; min-height: 0; overflow: hidden; padding: 12px 24px; font-size: 24px; line-height: 1.4; }
+.dishes { flex: 1; min-height: 0; overflow: hidden; padding: 12px 24px; line-height: 1.4; }
+.reason { white-space: nowrap; }
 ul { list-style: none; }
 li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.foot { padding: 10px 24px; border-top: 2px solid #000; font-size: 22px; line-height: 1.3; }
+.foot { padding: 10px 24px; border-top: 2px solid #000; font-size: max(${smallestFontPx}px, calc(22em / 24)); line-height: 1.3; }
 </style>
 </head>
 <body>
-<div class="head"><h1>${cookTogetherLabel(dishes.length)}</h1></div>
-<div class="dishes"><ul>${dishes.map((entry) => html`<li>${dishLabel(entry)}</li>`)}</ul></div>
+<div class="head">
+<h1>${cookTogetherLabel(dishes.length)}</h1>
+<div class="length">about ${durationText(minutes)} · ${durationText(handsOnMinutes)} hands-on</div>
+</div>
+<div class="dishes"><ul>${dishes.map((entry) => html`<li>${dishLabel(entry)}</li>`)}</ul>
+${leftOutLabels.length > 0 && html`<p>Stays planned: ${leftOutLabels}</p>`}</div>
 ${getOut && html`<div class="foot">${getOut}</div>`}
 ${keyLabels({ left: "Back", right: "Start" })}
-${shrinkToFit(".dishes", ".dishes")}
+${shrinkToFit(".dishes", "body")}
 </body>
 </html>
 `,
