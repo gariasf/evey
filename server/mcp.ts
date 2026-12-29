@@ -167,7 +167,11 @@ const tools: Tool[] = [
             properties: {
               key: { type: "string", description: "The ingredientKey the documents use." },
               kind: { type: "string", enum: ["staple", "fresh"] },
-              shop: { type: "string", description: "The name of one of the owner's shops." },
+              shop: {
+                type: "string",
+                description:
+                  "The name of one of the owner's shops. Needed when the rules name any.",
+              },
             },
             required: ["key", "kind"],
             additionalProperties: false,

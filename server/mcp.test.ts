@@ -827,6 +827,10 @@ test("a recipe the assistant imports is held as sent, can be cooked and planned,
     staple: true,
     shop: "asian-grocer",
   });
+  const onKitchen = await apps.backoffice.request("/kitchen/ingredients/sesame-dressing");
+  const form = await onKitchen.text();
+  assert.match(form, /value="staple" selected/);
+  assert.match(form, /value="asian-grocer" selected>The asian-grocer</);
   assert.ok((await onHandAnswer(apps)).notOnHand.includes("sesame dressing"));
   await changeAnswer(apps, { putOnHand: ["cabbage", "sesame dressing"] });
   const { canCookNow } = await toolAnswer(apps, "what_can_be_cooked");
@@ -911,11 +915,13 @@ test("a recipe the owner approves while the assistant's import measures it joins
 test("an ingredient that joins while an import that brings it is measured stays as it is", async () => {
   const apps = freshApps();
   const { store, drawing } = apps;
-  const owner = { staple: true, shop: store.shops()[1].id };
+  const owner = { staple: false, shop: "market" };
   const dressing = { key: "sesame-dressing", name: "goma dressing", owner };
   drawing.before = () => store.putIngredient(dressing);
   const [{ imported }] = await importOutcomes(apps, saladDocument());
-  assert.equal(imported.name, "Cabbage salad");
+  assert.deepEqual(imported.newIngredients, [
+    { name: "goma dressing", kind: "fresh", shop: "market" },
+  ]);
   assert.deepEqual(store.ingredient("sesame-dressing"), dressing);
 });
 
@@ -1094,17 +1100,23 @@ test("a choice for an ingredient evey holds changes nothing", async () => {
 
 test("with no shops on Kitchen, a new ingredient joins with none, and the rules name none", async () => {
   const apps = freshApps(openStore(join(temporaryDirectory, "no-shops.sqlite")));
-  const kinds = ["cabbage", "sesame-dressing"].map((key) => ({ key, kind: "fresh" }));
+  const keys = ["cabbage", "sesame-dressing"];
+  const { outcomes: undecided } = await toolAnswer(apps, "import_recipes", {
+    recipes: [saladDocument()],
+  });
+  assert.deepEqual(undecided, [
+    { notImported: keys.map((key) => `new ingredient ${key}: give its kind in newIngredients`) },
+  ]);
   const { outcomes } = await toolAnswer(apps, "import_recipes", {
     recipes: [saladDocument()],
-    newIngredients: kinds,
+    newIngredients: keys.map((key) => ({ key, kind: "fresh" })),
   });
   assert.deepEqual(outcomes[0].imported.newIngredients, [
     { name: "cabbage", kind: "fresh" },
     { name: "sesame dressing", kind: "fresh" },
   ]);
   assert.deepEqual(apps.store.ingredient("cabbage")?.owner, { staple: false });
-  assert.doesNotMatch(await rulesTold(apps), /shop is one of/);
+  assert.doesNotMatch((await rulesTold(apps)).split("THE SOURCE'S PART")[0], /shop/);
 });
 
 test("the usage report counts recipes the assistant imported apart from the owner's, and only those that joined", async () => {
@@ -1147,10 +1159,10 @@ test("the rules follow a new ingredient and a food allowed again, and name the s
   const rules = await rulesTold(apps);
   assert.doesNotMatch(rules, /FOODS I DON'T EAT/);
   const shopNames = apps.store.shops().map(({ name }) => name);
-  assert.ok(rules.includes(`shop is one of ${shopNames.join(", ")}`));
+  assert.ok(rules.includes(`shop, always needed, is one of ${shopNames.join(", ")}`));
   const [first, ...others] = apps.store.shops();
   apps.store.saveShops([{ ...first, name: "Corner shop" }, ...others]);
-  assert.match(await rulesTold(apps), /shop is one of Corner shop, /);
+  assert.match(await rulesTold(apps), /shop, always needed, is one of Corner shop, /);
 });
 
 test("the example in the rules can be imported", async () => {

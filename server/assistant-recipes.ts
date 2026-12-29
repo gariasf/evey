@@ -122,7 +122,7 @@ export function areRecipesToImport(given: unknown): given is RecipesToImport {
   );
 }
 
-// Undefined while the assistant has yet to choose a kind, and a shop when the owner has any.
+// Undefined without a choice, or when the owner has shops and the choice names none of them.
 function chosenOwnerHalf(
   choice: IngredientChoice | undefined,
   shops: Shop[],
@@ -172,11 +172,12 @@ async function importDocument(
   if (!store.importForAssistant({ recipe, newIngredients: joining }, now)) {
     return { alreadyHeld: named(recipe) };
   }
-  const joined = joining.map(({ name, owner }) => ({
-    name,
-    kind: owner?.staple ? "staple" : "fresh",
-    shop: shops.find(({ id }) => id === owner?.shop)?.name,
-  }));
+  // Read back, since one that joined during the fit check stays as it is.
+  const joined = joining.map((chosen) => {
+    const { name, owner } = store.ingredient(chosen.key) ?? chosen;
+    const shop = shops.find(({ id }) => id === owner?.shop)?.name;
+    return { name, kind: owner?.staple ? "staple" : "fresh", shop };
+  });
   return { imported: { ...named(recipe), newIngredients: joined } };
 }
 
