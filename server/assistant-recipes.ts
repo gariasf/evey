@@ -2,14 +2,15 @@
 // and importing new ones. Its answers hold only what ADR 0011 lets the key read.
 import { isDeepStrictEqual } from "node:util";
 import { type CookGroup, cookOptions } from "./can-cook.ts";
-import type { RecipeDocument } from "./recipe.ts";
+import type { OwnerHalf, RecipeDocument } from "./recipe.ts";
 import { fitProblems, readPastedRecipe } from "./recipe-import.ts";
 import type { Renderer } from "./renderer.ts";
-import { multipliers, plainText, type Store } from "./store.ts";
+import { multipliers, plainText, type Shop, type Store } from "./store.ts";
 
 type CookLimit = { withinMinutes?: number };
 type RecipeToPlan = { recipe: string; multiplier?: number };
-type RecipesToImport = { recipes: object[] };
+type IngredientChoice = { key: string; kind: "staple" | "fresh"; shop?: string };
+type RecipesToImport = { recipes: object[]; newIngredients?: IngredientChoice[] };
 
 export const mostRecipesPerImport = 5;
 
@@ -18,10 +19,19 @@ const isWholeFrom1 = (value: unknown) => Number.isInteger(value) && Number(value
 const isObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-function holdsOnly(given: unknown, isValidByField: Record<string, (value: unknown) => boolean>) {
+const isText = (value: unknown) => typeof value === "string";
+
+function holdsOnly(
+  given: unknown,
+  isValidByField: Record<string, (value: unknown) => boolean>,
+  neededFields: string[] = [],
+) {
   if (!isObject(given)) return false;
-  return Object.entries(given).every(
-    ([field, value]) => Object.hasOwn(isValidByField, field) && isValidByField[field](value),
+  return (
+    neededFields.every((field) => Object.hasOwn(given, field)) &&
+    Object.entries(given).every(
+      ([field, value]) => Object.hasOwn(isValidByField, field) && isValidByField[field](value),
+    )
   );
 }
 
@@ -51,11 +61,13 @@ export function whatCanBeCooked(store: Store, now: Date, { withinMinutes }: Cook
 }
 
 export function isRecipeToPlan(given: unknown): given is RecipeToPlan {
-  return (
-    holdsOnly(given, {
-      recipe: (value) => typeof value === "string",
+  return holdsOnly(
+    given,
+    {
+      recipe: isText,
       multiplier: (value) => multipliers.some((multiplier) => multiplier === value),
-    }) && Object.hasOwn(Object(given), "recipe")
+    },
+    ["recipe"],
   );
 }
 
@@ -88,19 +100,47 @@ export function planByNameOrId(
     : { alreadyPlanned: { name, multiplier: multiplierBefore } };
 }
 
+const isIngredientChoice = (value: unknown) =>
+  holdsOnly(
+    value,
+    { key: isText, kind: (kind) => kind === "staple" || kind === "fresh", shop: isText },
+    ["key", "kind"],
+  );
+
 export function areRecipesToImport(given: unknown): given is RecipesToImport {
-  return (
-    holdsOnly(given, {
+  return holdsOnly(
+    given,
+    {
       recipes: (value) =>
         Array.isArray(value) &&
         value.length >= 1 &&
         value.length <= mostRecipesPerImport &&
         value.every(isObject),
-    }) && Object.hasOwn(Object(given), "recipes")
+      newIngredients: (value) => Array.isArray(value) && value.every(isIngredientChoice),
+    },
+    ["recipes"],
   );
 }
 
-async function importDocument(store: Store, now: Date, document: object, renderer: Renderer) {
+// Undefined while the assistant has yet to choose a kind, and a shop when the owner has any.
+function chosenOwnerHalf(
+  choice: IngredientChoice | undefined,
+  shops: Shop[],
+): OwnerHalf | undefined {
+  if (choice === undefined) return undefined;
+  const staple = choice.kind === "staple";
+  if (shops.length === 0) return { staple };
+  const shop = shops.find(({ name }) => plainText(name) === plainText(choice.shop ?? ""));
+  return shop && { staple, shop: shop.id };
+}
+
+async function importDocument(
+  store: Store,
+  now: Date,
+  document: object,
+  choices: IngredientChoice[],
+  renderer: Renderer,
+) {
   const read = readPastedRecipe(JSON.stringify(document), store);
   if ("problems" in read) return { notImported: read.problems };
   const { recipe, newIngredients, replaces } = read;
@@ -112,13 +152,32 @@ async function importDocument(store: Store, now: Date, document: object, rendere
   const named = ({ id, source }: RecipeDocument) => ({ name: source.name.english, id });
   const held = store.recipe(recipe.id);
   if (held !== undefined) return { alreadyHeld: named(held) };
+  const shops = store.shops();
+  const joining = newIngredients.map((ingredient) => {
+    const choice = choices.find(({ key }) => key.normalize("NFC") === ingredient.key);
+    return { ...ingredient, owner: chosenOwnerHalf(choice, shops) };
+  });
+  const undecided = joining.filter(({ owner }) => owner === undefined);
+  if (undecided.length > 0) {
+    const shopNames = shops.map(({ name }) => name).join(", ");
+    const needed =
+      shops.length > 0
+        ? `give its kind and shop in newIngredients, the shop one of ${shopNames}`
+        : "give its kind in newIngredients";
+    return { notImported: undecided.map(({ key }) => `new ingredient ${key}: ${needed}`) };
+  }
   const problems = await fitProblems(read, store, renderer);
   if (problems.length > 0) return { notImported: problems };
   // The owner may have approved the same document during the fit check.
-  if (!store.importForAssistant(read, now)) return { alreadyHeld: named(recipe) };
-  return {
-    imported: { ...named(recipe), newIngredients: newIngredients.map(({ name }) => name) },
-  };
+  if (!store.importForAssistant({ recipe, newIngredients: joining }, now)) {
+    return { alreadyHeld: named(recipe) };
+  }
+  const joined = joining.map(({ name, owner }) => ({
+    name,
+    kind: owner?.staple ? "staple" : "fresh",
+    shop: shops.find(({ id }) => id === owner?.shop)?.name,
+  }));
+  return { imported: { ...named(recipe), newIngredients: joined } };
 }
 
 const notFinished =
@@ -133,7 +192,7 @@ let importUnderWay = false;
 export async function importRecipes(
   store: Store,
   now: Date,
-  { recipes }: RecipesToImport,
+  { recipes, newIngredients = [] }: RecipesToImport,
   renderer: Renderer,
 ) {
   if (importUnderWay) return { outcomes: recipes.map(() => ({ notImported: [stillChecking] })) };
@@ -142,7 +201,7 @@ export async function importRecipes(
     const outcomes = [];
     for (const document of recipes) {
       outcomes.push(
-        await importDocument(store, now, document, renderer).catch(() => ({
+        await importDocument(store, now, document, newIngredients, renderer).catch(() => ({
           notImported: [notFinished],
         })),
       );
