@@ -19,7 +19,7 @@ The backoffice section where the owner says what is in the kitchen: the ingredie
 _Avoid_: pantry page, inventory
 
 **Assistant**:
-The AI assistant the owner already talks to, outside evey. It tells evey what is on hand, asks what can be cooked now, and plans a recipe.
+The AI assistant the owner already talks to, outside evey. It tells evey what is on hand, asks what can be cooked now, plans a recipe, and imports new ones.
 _Avoid_: agent (that builds evey), bot, chatbot
 
 **Server**:
@@ -92,11 +92,11 @@ A labelled change to a recipe so that it keeps a diet rule.
 A food the owner's diet excludes, listed on Kitchen. A recipe that names one breaks the rule, and is dropped or adapted.
 
 **Import**:
-How a recipe joins the corpus or replaces one there: a recipe document is pasted on Recipes, checked, and approved in review.
+How a recipe joins the corpus or replaces one there: a recipe document is pasted on Recipes, checked, and approved in review. A new one can also come from the assistant: it is checked the same way, and joins with no review.
 _Avoid_: upload, sync
 
 **Review**:
-The page an import stops at, showing the recipe as evey read it and what is still to settle. Nothing joins the corpus until the owner approves it there.
+The page an import stops at, showing the recipe as evey read it and what is still to settle. Nothing pasted joins the corpus until the owner approves it there.
 _Avoid_: preview, draft
 
 **Batch rating**:

@@ -7,6 +7,8 @@ const servedTools = [
   "change_what_is_on_hand",
   "what_can_be_cooked",
   "plan_a_recipe",
+  "how_to_write_a_recipe",
+  "import_recipes",
 ];
 
 // Each is read with GET, which changes nothing should the address turn out to serve them.

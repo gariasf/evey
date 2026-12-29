@@ -121,6 +121,7 @@ export const inputKinds = [
   "assistant took out",
   "assistant flagged out",
   "assistant planned",
+  "assistant imported",
   "count changed",
   "batch session started",
 ] as const;
@@ -402,6 +403,12 @@ export function openStore(path: string) {
     }
     if (broken.length === 0) insertRecipe.run(document.id, JSON.stringify(document));
     return broken;
+  }
+
+  function joinCorpus(document: RecipeDocument, newIngredients: Ingredient[]) {
+    newIngredients.forEach(putIngredient);
+    const broken = importRecipe(document);
+    if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
   }
 
   function recipes(): RecipeDocument[] {
@@ -744,11 +751,21 @@ export function openStore(path: string) {
           }
           deleteTrailToRecipe.run(document.id);
         }
-        newIngredients.forEach(putIngredient);
-        const broken = importRecipe(document);
-        if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
+        joinCorpus(document, newIngredients);
         const kind = heldRow === undefined ? "recipe imported" : "recipe corrected";
         insertInput.run(kind, at.toISOString());
+      });
+    },
+    // Adds a recipe the assistant sends, or answers false for an id evey holds, which stays as it is.
+    importForAssistant(
+      { recipe: document, newIngredients }: Omit<ReadRecipe, "replaces">,
+      at: Date,
+    ): boolean {
+      return inTransaction(() => {
+        if (selectRecipe.get(document.id) !== undefined) return false;
+        joinCorpus(document, newIngredients);
+        insertInput.run("assistant imported", at.toISOString());
+        return true;
       });
     },
     recipe(id: string): RecipeDocument | undefined {

@@ -5,19 +5,24 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { areNamesToChange, changeWhatIsOnHand, nameableIngredients } from "./assistant-changes.ts";
 import {
+  areRecipesToImport,
+  howToWriteARecipe,
+  importRecipes,
   isCookLimit,
   isRecipeToPlan,
+  mostRecipesPerImport,
   planByNameOrId,
   whatCanBeCooked,
 } from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
+import type { Renderer } from "./renderer.ts";
 import { multipliers, type Store } from "./store.ts";
 
 export const requestLimits = {
   requestsPerMinuteWithKey: 60,
   requestsPerMinuteWithoutKey: 30,
-  requestBytes: 16 * 1024,
+  requestBytes: 64 * 1024,
 };
 
 // The latest first: it answers an initialize that asks for a version not listed here.
@@ -32,7 +37,12 @@ type Tool = {
   annotations: object;
   takes: string;
   // Undefined when the arguments given are not what the tool takes.
-  answer: (store: Store, now: Date, given: unknown) => object | undefined;
+  answer: (
+    store: Store,
+    now: Date,
+    given: unknown,
+    renderer: Renderer,
+  ) => object | undefined | Promise<object | undefined>;
 };
 
 const nameList = (description: string) => ({
@@ -125,6 +135,39 @@ const tools: Tool[] = [
     answer: (store, now, given) =>
       isRecipeToPlan(given) ? planByNameOrId(store, now, given) : undefined,
   },
+  {
+    name: "how_to_write_a_recipe",
+    description:
+      "Gives the rules for writing a recipe as a document import_recipes takes, with the ingredients evey knows and the foods the owner doesn't eat. Read them before writing one.",
+    inputSchema: { type: "object", additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    takes: "no arguments",
+    answer: (store, _now, given) =>
+      isDeepStrictEqual(given, {}) ? howToWriteARecipe(store) : undefined,
+  },
+  {
+    name: "import_recipes",
+    description:
+      "Adds new recipes to the owner's, at once. Import only the ones the owner asks for, each written by the rules how_to_write_a_recipe gives. The answer has one outcome for each document, in the order sent: imported, with its id and the ingredients evey didn't know until now; alreadyHeld, for a document evey holds; or notImported, with what to fix before sending it again. This can't correct or delete a recipe: only the owner can. A changed document with the id of a recipe evey holds is not imported, and without the id it joins as another recipe, even under the same name.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recipes: {
+          type: "array",
+          items: { type: "object" },
+          minItems: 1,
+          maxItems: mostRecipesPerImport,
+          description: "The recipe documents, as objects.",
+        },
+      },
+      required: ["recipes"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+    takes: `a list of 1 to ${mostRecipesPerImport} recipe documents, recipes`,
+    answer: (store, now, given, renderer) =>
+      areRecipesToImport(given) ? importRecipes(store, now, given, renderer) : undefined,
+  },
 ];
 
 type McpEnv = { Variables: { tool?: string; refused?: boolean } };
@@ -163,11 +206,12 @@ function minuteAllowance(requestsPerMinute: number, clock: Clock) {
   };
 }
 
-function answerRequest(
+async function answerRequest(
   context: Context<McpEnv>,
   { id, method, params }: Message,
   store: Store,
   now: Date,
+  renderer: Renderer,
 ) {
   const answer = (result: object) => context.json({ jsonrpc: "2.0", id, result });
   const refuse = (code: number, message: string) => {
@@ -195,7 +239,7 @@ function answerRequest(
       const tool = tools.find(({ name }) => name === params?.name);
       context.set("tool", tool?.name ?? "unknown");
       if (tool === undefined) return refuse(jsonRpcErrors.invalidParams, "Unknown tool");
-      const answered = tool.answer(store, now, params?.arguments ?? {});
+      const answered = await tool.answer(store, now, params?.arguments ?? {}, renderer);
       if (answered === undefined) {
         context.set("refused", true);
         const text = `${tool.name} takes ${tool.takes}`;
@@ -209,7 +253,7 @@ function answerRequest(
   }
 }
 
-export function createMcp(store: Store, clock: Clock) {
+export function createMcp(store: Store, clock: Clock, renderer: Renderer) {
   const allowedWithKey = minuteAllowance(requestLimits.requestsPerMinuteWithKey, clock);
   const allowedWithoutKey = minuteAllowance(requestLimits.requestsPerMinuteWithoutKey, clock);
   return (
@@ -249,7 +293,7 @@ export function createMcp(store: Store, clock: Clock) {
           if (message === undefined) return context.body(null, 400);
           const isRequest = message.id !== undefined && message.method !== undefined;
           if (!isRequest) return context.body(null, 202);
-          return answerRequest(context, message, store, clock());
+          return answerRequest(context, message, store, clock(), renderer);
         },
       )
       .all("/mcp", (context) => context.body(null, 405, { Allow: "POST" }))
