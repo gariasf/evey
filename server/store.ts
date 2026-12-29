@@ -43,9 +43,9 @@ export type DishProgress = {
 };
 export type DishVersion = { recipeId: string; multiplier: number; recipeVersion: string };
 export type StepReference = { recipeId: string; stepId: string };
-// What only a batch session keeps: every dish as it was when the session started, each Next with its
-// ISO time, and what the conductor answered when it chose the step on screen. An older session has no
-// waiting.
+// What only a batch session keeps: every dish not removed since, as it was when the session started,
+// each Next with its ISO time, and what the conductor answered when it chose the step on screen. An
+// older session has no waiting.
 export type BatchSessionRecord = {
   dishes: PlanEntry[];
   presses: (StepReference & { at: string })[];
@@ -167,6 +167,10 @@ export function dishesOf(session: SessionProgress): DishProgress[] {
 
 export function isBeingCooked(session: SessionProgress | undefined, recipeId: string): boolean {
   return session !== undefined && dishesOf(session).some((dish) => dish.recipeId === recipeId);
+}
+
+function hasStarted({ stepsDone, roundsDone }: DishProgress): boolean {
+  return stepsDone.length > 0 || roundsDone > 0;
 }
 
 export function openStore(path: string) {
@@ -475,10 +479,20 @@ export function openStore(path: string) {
     );
   }
 
+  function withPlanEntry(dish: DishProgress): EndedDish {
+    const planEntry = selectPlanEntry.get(dish.recipeId);
+    return {
+      ...dish,
+      multiplier: Number(planEntry?.multiplier ?? 1),
+      plannedAt: planEntry?.planned_at as string | null | undefined,
+      firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
+    };
+  }
+
   function endDish(dish: DishProgress, at: Date, cooked: boolean): EndedDish | undefined {
     const recipe = selectRecipe.get(dish.recipeId);
     if (recipe === undefined) return undefined;
-    const planEntry = selectPlanEntry.get(dish.recipeId);
+    const plannedDish = withPlanEntry(dish);
     deletePlanEntry.run(dish.recipeId);
     const document: RecipeDocument = JSON.parse(recipe.document as string);
     const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
@@ -490,17 +504,11 @@ export function openStore(path: string) {
     const cookedSessionId = cooked
       ? Number(insertCookedSession.run(document.id, at.toISOString()).lastInsertRowid)
       : undefined;
-    return {
-      ...dish,
-      multiplier: Number(planEntry?.multiplier ?? 1),
-      plannedAt: planEntry?.planned_at as string | null | undefined,
-      firstPlannedAt: planEntry?.first_planned_at as string | null | undefined,
-      usedUp,
-      cookedSessionId,
-    };
+    return { ...plannedDish, usedUp, cookedSessionId };
   }
 
-  // cooked says that the session was taken to its last step.
+  // cooked says that the session was taken to its last step. Otherwise a batch session's dish that was
+  // not started stays planned.
   function endSession(at: Date, { cooked = false } = {}): boolean {
     return inTransaction(() => {
       const saved = savedSession();
@@ -508,7 +516,11 @@ export function openStore(path: string) {
       deleteSession.run();
       const { stepId, batchSession, idleFrom } = saved;
       const [dishOnScreen, ...otherDishes] = dishesOf(saved)
-        .map((dish) => endDish(dish, at, cooked))
+        .map((dish) =>
+          batchSession && !cooked && !hasStarted(dish)
+            ? withPlanEntry(dish)
+            : endDish(dish, at, cooked),
+        )
         .filter((dish) => dish !== undefined);
       if (dishOnScreen === undefined) return false;
       pushTrail({
@@ -609,6 +621,7 @@ export function openStore(path: string) {
   }
 
   return {
+    inTransaction,
     putIngredient,
     ingredient,
     editIngredient(key: string, owner: OwnerHalf, at: Date) {
@@ -815,16 +828,20 @@ export function openStore(path: string) {
         insertInput.run("assistant planned", at.toISOString());
       });
     },
+    // Drops the whole session the recipe is cooked in, and leaves that session's other dishes planned.
     removeFromPlan(recipeId: string, at: Date) {
       inTransaction(() => {
         ageOutPlan(at);
         const openSession = session(at);
         if (selectPlanEntry.get(recipeId) === undefined) return;
-        if (openSession && isBeingCooked(openSession, recipeId)) {
-          if (dishesOf(openSession).some(({ stepsDone }) => stepsDone.length > 0)) endSession(at);
+        const dish =
+          openSession && dishesOf(openSession).find((cooking) => cooking.recipeId === recipeId);
+        if (dish) {
+          if (hasStarted(dish)) endDish(dish, at, false);
           deleteSession.run();
-          deleteTrail.run();
         }
+        // Undo would bring back a session with this dish in it.
+        deleteTrailToRecipe.run(recipeId);
         deletePlanEntry.run(recipeId);
         insertInput.run("recipe removed", at.toISOString());
       });
@@ -856,8 +873,9 @@ export function openStore(path: string) {
     },
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
-        if (session(at) && endSession(at))
-          insertInput.run("session ended from the phone", at.toISOString());
+        if (!session(at) || !endSession(at)) return;
+        replaceOpened.run("session ended", null);
+        insertInput.run("session ended from the phone", at.toISOString());
       });
     },
     defaults(): Defaults {

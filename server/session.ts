@@ -77,16 +77,24 @@ function referenceTo({ recipeId, stepId }: StepReference): StepReference {
   return { recipeId, stepId };
 }
 
-// The batch session on the step the conductor chooses at a press; undefined once none is left.
+function askConductor(
+  store: Store,
+  { dishes, presses }: BatchSessionRecord,
+  at: Date,
+  current?: SessionProgress,
+) {
+  const pressesMade = presses.map((press) => ({ ...press, at: new Date(press.at) }));
+  return conduct({ dishes, presses: pressesMade, counts: store.counts() }, at, current);
+}
+
+// The batch session on the step the conductor chooses at this moment; undefined once none is left.
 function conducted(
   store: Store,
   batchSession: BatchSessionRecord,
   beingCooked: DishProgress[],
   at: Date,
 ): SessionProgress | undefined {
-  const { dishes } = batchSession;
-  const presses = batchSession.presses.map((press) => ({ ...press, at: new Date(press.at) }));
-  const { now, upcoming, waiting } = conduct({ dishes, presses, counts: store.counts() }, at);
+  const { now, upcoming, waiting } = askConductor(store, batchSession, at);
   const onScreen = beingCooked.find(({ recipeId }) => recipeId === now?.recipeId);
   if (now === undefined || onScreen === undefined) return undefined;
   return {
@@ -275,6 +283,30 @@ export function pressGrid(store: Store, frameId: string, at: Date) {
     ...session,
     idleFrom: laterOf(session.idleFrom, at),
     gridShowing: !shown.grid,
+  });
+}
+
+// Takes a recipe off the plan. The batch session it is cooked in goes on with its other dishes.
+export function removeDish(store: Store, recipeId: string, at: Date) {
+  store.inTransaction(() => {
+    const session = store.session(at);
+    store.removeFromPlan(recipeId, at);
+    if (session?.batchSession === undefined || !isBeingCooked(session, recipeId)) return;
+    // Its presses and waits stay in the record: what reads them skips a dish that isn't there.
+    const dishes = session.batchSession.dishes.filter(({ recipe }) => recipe.id !== recipeId);
+    const batchSession = { ...session.batchSession, dishes };
+    const { idleFrom, otherDishes = [] } = session;
+    if (session.recipeId === recipeId) {
+      const goesOn = conducted(store, batchSession, otherDishes, at);
+      if (goesOn) store.saveSession({ ...goesOn, idleFrom });
+      return;
+    }
+    const { upcoming } = askConductor(store, batchSession, at, session);
+    store.saveSession({
+      ...session,
+      otherDishes: otherDishes.filter((dish) => dish.recipeId !== recipeId),
+      batchSession: { ...batchSession, upcoming: upcoming.map(referenceTo) },
+    });
   });
 }
 

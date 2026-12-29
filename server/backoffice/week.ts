@@ -5,7 +5,8 @@ import { html } from "hono/html";
 import { type CookGroup, type CookOption, cookGroups, cookOptions } from "../can-cook.ts";
 import type { Clock } from "../clock.ts";
 import { needsLabel } from "../owned.ts";
-import type { Store } from "../store.ts";
+import { removeDish } from "../session.ts";
+import { dishesOf, type Store } from "../store.ts";
 import { chipMinutes, chipMinutesFrom, timeToEatingLabel } from "../time-to-eating.ts";
 import {
   filterableNames,
@@ -68,7 +69,12 @@ function weekPage(
   const backupDay = lastBackup?.toISOString().slice(0, 10);
   const backupStale =
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
-  const cookedRecipe = store.recipe(store.session(now)?.recipeId ?? "");
+  const session = store.session(now);
+  const dishCount = session ? dishesOf(session).length : 0;
+  const cookingLabel =
+    dishCount > 1
+      ? `${dishCount} dishes`
+      : store.recipe(session?.recipeId ?? "")?.source.name.english;
   const recipePath = (recipeId: string) =>
     `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
   const optionsById = new Map(cookOptions(store, now).map((option) => [option.recipe.id, option]));
@@ -105,7 +111,7 @@ ${lines.length > 0 ? html`<ul class="lines">${lines}</ul>` : emptyFirstGroup}</s
     html`<h1>Week</h1>
 ${store.batteryLow() && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
 ${backupDay === undefined ? html`<p role="alert"><b>No backup yet.</b></p>` : backupStale && html`<p role="alert"><b>Backup stale:</b> last pushed ${backupDay}.</p>`}
-${cookedRecipe && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cookedRecipe.source.name.english}</b></span><button>End session</button></form>`}
+${cookingLabel && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cookingLabel}</b></span><button>End session</button></form>`}
 <div class="columns"><section class="keeps-in-view">
 <h2>Plan ${plan.length > 0 && html`<span class="count">${plan.length} ${plan.length === 1 ? "dish" : "dishes"}</span>`}</h2>
 ${plan.length > 0 ? html`<ol class="lines" id="plan">${planLines}</ol>` : html`<p class="quiet">Nothing planned. Pick below.</p>`}
@@ -141,7 +147,7 @@ export function week(store: Store, clock: Clock, lastBackup: () => Date | undefi
     })
     .post("/plan/remove", async (context) => {
       const { recipe } = await context.req.parseBody();
-      store.removeFromPlan(String(recipe), clock());
+      removeDish(store, String(recipe), clock());
       return context.redirect("/week", 303);
     })
     .post("/session/end", (context) => {

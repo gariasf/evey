@@ -299,8 +299,12 @@ function mostUrgent(state: State, startable: Task[], atMs: number): Task | undef
 }
 
 // startsAtMs is later than atMs, at a wait's end, when only waiting is left.
-function pick(state: State, atMs: number): { task: Task; startsAtMs: number } | undefined {
-  const left = state.tasks.filter((task) => roundsLeftOf(state, task) > 0);
+function pick(
+  state: State,
+  atMs: number,
+  candidates = state.tasks,
+): { task: Task; startsAtMs: number } | undefined {
+  const left = candidates.filter((task) => roundsLeftOf(state, task) > 0);
   const waitEndsMs = waitsUnderWay(state, atMs).map((task) => endsAtMsOf(state, task));
   // Counts lowered mid-session, or a step for more pans than there are, can leave nothing that fits.
   for (const isAllowed of [canStart, isReady]) {
@@ -348,9 +352,14 @@ function waitBefore(state: State, task: Task, atMs: number, startsAtMs: number):
   )[0];
 }
 
-function* turnsFrom(state: State, atMs: number): Generator<{ turn: Turn; task: Task }> {
+function* turnsFrom(
+  state: State,
+  atMs: number,
+  current?: Task,
+): Generator<{ turn: Turn; task: Task }> {
   let momentMs = atMs;
-  for (let next = pick(state, momentMs); next; next = pick(state, momentMs)) {
+  const first = pick(state, momentMs, current && [current]);
+  for (let next = first; next; next = pick(state, momentMs)) {
     const { task, startsAtMs } = next;
     const turn = {
       recipeId: task.recipeId,
@@ -365,15 +374,19 @@ function* turnsFrom(state: State, atMs: number): Generator<{ turn: Turn; task: T
 }
 
 // now is undefined once every dish has had its last Next. upcoming names each step once, whatever its
-// rounds, and never the step of now.
+// rounds, and never the step of now. Given the current step, now is that one instead of a choice.
 export function conduct(
   session: BatchSession,
   at: Date,
+  current?: { recipeId: string; stepId?: string | null },
 ): { now?: Turn; upcoming: Turn[]; waiting: Wait[] } {
   const state = stateAfter(session);
+  const currentTask = state.tasks.find(
+    ({ recipeId, step }) => recipeId === current?.recipeId && step.id === current.stepId,
+  );
   const waiting = waitsOf(state, waitsUnderWay(state, at.getTime()));
   const turnByTask = new Map<Task, Turn>();
-  for (const { turn, task } of turnsFrom(state, at.getTime())) {
+  for (const { turn, task } of turnsFrom(state, at.getTime(), currentTask)) {
     if (!turnByTask.has(task)) turnByTask.set(task, turn);
     if (turnByTask.size > turnsShownAhead) break;
   }
