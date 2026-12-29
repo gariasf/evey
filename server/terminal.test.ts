@@ -1968,6 +1968,7 @@ test("a step that doesn't fit gives up its Then line, then its Next line, and ke
 const curryId = "fixture-chicken-vegetable-curry";
 const riceId = "fixture-plain-rice";
 const pickleId = "fixture-cucumber-pickle";
+const pancakeId = "fixture-chicken-cabbage-pancake";
 
 async function planFromPhone(
   terminal: ReturnType<typeof freshTerminal>,
@@ -2105,6 +2106,75 @@ async function pressNextUntil(
   }
   return latest;
 }
+
+const textOnScreen = async ({ store }: ReturnType<typeof freshTerminal>) =>
+  (await currentScreen(store, fixedNow, store.opened())).screen
+    .replace(/<style>[\s\S]*<\/style>/, "")
+    .replaceAll(/<.*?>/g, "");
+
+test("a dish rated cook fresh and one with a long wait stay out of a batch session: home counts the two others, the batch start names those left out, and they are still planned after the last Next", async () => {
+  const terminal = freshTerminal();
+  const overnightRiceId = importOvernightRice(terminal);
+  await planFromPhone(terminal, [pancakeId, 1], [curryId, 2], [overnightRiceId, 1], [pickleId, 1]);
+  assert.match(await textOnScreen(terminal), /Cook 2 together/);
+  const batchStart = await openBatchStart(terminal);
+  assert.match(
+    await textOnScreen(terminal),
+    /Stays planned: Chikin okonomiyaki \(cook fresh\), Gohan \(long wait\)/,
+  );
+  assertMatchesGolden("batch-start-dishes-left-out", await frameOf(batchStart.clone()));
+  await pressNextUntil(
+    terminal,
+    await terminal.post(nextPress(batchStart.headers.get(terminalHeaders.frameId))),
+    () => terminal.store.session(fixedNow) === undefined,
+  );
+  assert.deepEqual(await planOnPhone(terminal), [
+    "Chicken and cabbage pancake ×1",
+    "Plain rice ×1",
+  ]);
+});
+
+test("a wait of 2 h partway keeps a dish out, and home has no batch row when that leaves one; a shorter wait, a range that starts under 2 h, a last step of any length and no batch rating keep none out", async () => {
+  const terminal = freshTerminal();
+  const riceWithWait = (id: string, stepId: string, minutes: number, upToMinutes?: number) =>
+    importRiceWith(terminal, id, {
+      [stepId]: { timer: { minutes, upToMinutes, attention: "walk-away" } },
+    });
+  const pickle = terminal.store.recipe(pickleId);
+  assert.ok(pickle);
+  const { batchRating: _, ...additions } = pickle.additions;
+  const unrated = { ...pickle, id: "fixture-unrated-pickle", additions };
+  assert.deepEqual(terminal.store.importRecipe(unrated), []);
+  await planFromPhone(terminal, [curryId, 1]);
+  const batchRowBeside = async (recipeId: string) => {
+    await planFromPhone(terminal, [recipeId, 1]);
+    const home = await terminal.post();
+    const stopCount = home.headers.get(terminalHeaders.moveStops)?.split(" ").length;
+    const [batchRow] = (await textOnScreen(terminal)).match(/Cook \d together/) ?? [];
+    assert.equal(stopCount, batchRow ? 3 : 2);
+    await terminal.postFromPhone("/plan/remove", { recipe: recipeId });
+    return batchRow;
+  };
+  assert.equal(await batchRowBeside(riceWithWait("two-hours", "cook", 120)), undefined);
+  assert.equal(await batchRowBeside(pancakeId), undefined);
+  for (const joining of [
+    riceWithWait("under-two-hours", "cook", 119),
+    riceWithWait("range-around-two-hours", "cook", 110, 130),
+    riceWithWait("last-step", "fluff", 600),
+    unrated.id,
+  ]) {
+    assert.equal(await batchRowBeside(joining), "Cook 2 together", joining);
+  }
+});
+
+test("the batch start says how long the session takes and how much of it is hands-on, both longer at a higher multiplier", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [pickleId, 1]);
+  await openBatchStart(terminal);
+  assert.match(await textOnScreen(terminal), /^about 1 h 15 min · 10 min hands-on$/m);
+  await planFromPhone(terminal, [riceId, 3], [pickleId, 3]);
+  assert.match(await textOnScreen(terminal), /^about 1 h 20 min · 20 min hands-on$/m);
+});
 
 test("a batch session's step names its dish, counts the whole session, says what an earlier step made in its own words, and names the dish of a next step that is another's; Grid shows that dish's grid", async () => {
   const terminal = freshTerminal();

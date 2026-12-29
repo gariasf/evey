@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { conduct, isWalkAway } from "./conductor.ts";
+import { conduct, isWalkAway, reasonToStayOut, sessionLength } from "./conductor.ts";
 import { contentHash, type RecipeDocument, type Step } from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 import {
@@ -54,9 +54,10 @@ function planEntryFor(plan: PlanEntry[], recipeId: string | undefined): PlanEntr
   return plan.find((entry) => entry.recipe.id === recipeId);
 }
 
-// The dishes a batch session would cook, or none when there are too few for one.
+// The dishes a batch session would cook, or none when too few of those planned can join one.
 function dishesTogether(plan: PlanEntry[]): PlanEntry[] {
-  return plan.length >= fewestDishesTogether ? plan : [];
+  const joining = plan.filter(({ recipe }) => reasonToStayOut(recipe) === undefined);
+  return joining.length >= fewestDishesTogether ? joining : [];
 }
 
 function versionOf({ recipe, multiplier }: PlanEntry): DishVersion {
@@ -359,7 +360,11 @@ export async function currentScreen(
   }
   const dishes = dishesTogether(plan);
   if (opened?.screen === "batch start" && dishes.length > 0) {
-    return { screen: await batchStart(dishes), shown: { batchStart: dishes.map(versionOf) } };
+    const leftOut = plan.filter((entry) => !dishes.includes(entry));
+    return {
+      screen: await batchStart(dishes, leftOut, sessionLength({ dishes, counts: store.counts() })),
+      shown: { batchStart: dishes.map(versionOf) },
+    };
   }
   const plannedShown = plan.slice(0, mostPlannedOnHome);
   return {

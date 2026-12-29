@@ -2,11 +2,11 @@
 // a pace and with step times that its estimates don't know.
 import {
   type BatchSession,
-  canJoinBatchSession,
   conduct,
   type Dish,
   isWalkAway,
   type Press,
+  reasonToStayOut,
   runsAfterSession,
   untimedStepMinutes,
 } from "./conductor.ts";
@@ -129,7 +129,7 @@ export function batchSessionsReport(
   cookSession: CookSession = cookWithConductor,
 ): string {
   const recipes = store.recipes();
-  const joining = recipes.filter(canJoinBatchSession);
+  const joining = recipes.filter((recipe) => reasonToStayOut(recipe) === undefined);
   const joiningLabel = `${joining.length} of ${recipes.length} recipes`;
   if (joining.length < fewestDishes) {
     return `${joiningLabel} can join, too few for a session of ${fewestDishes} dishes`;

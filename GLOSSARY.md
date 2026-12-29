@@ -120,7 +120,7 @@ The terminal's screen before a batch session's first step: its dishes with their
 _Avoid_: session start (that is one recipe's), overview
 
 **Long wait**:
-A walk-away step of 2 hours or more that is not a recipe's last, such as an overnight marinade. It keeps the recipe out of batch sessions.
+A walk-away step of 2 hours or more, a range by its low end, that is not a recipe's last, such as an overnight marinade. It keeps the recipe out of batch sessions.
 _Avoid_: day-before step
 
 **Conductor**:
