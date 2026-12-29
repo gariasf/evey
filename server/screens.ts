@@ -376,9 +376,10 @@ ${shrinkToFit(".ingredients", ".ingredients")}
 }
 
 function durationText(estimatedMinutes: number) {
-  const minutes = Math.ceil(Math.round(estimatedMinutes) / 5) * 5;
-  const hours = Math.floor(minutes / 60);
-  return [hours > 0 && `${hours} h`, minutes % 60 > 0 && `${minutes % 60}${minutesUnit}`]
+  const totalMinutes = Math.ceil(Math.round(estimatedMinutes) / 5) * 5;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return [hours > 0 && `${hours} h`, (minutes > 0 || hours === 0) && `${minutes}${minutesUnit}`]
     .filter(Boolean)
     .join(" ");
 }

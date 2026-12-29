@@ -12,7 +12,7 @@ import { PNG } from "pngjs";
 import { createApp, pressFields, terminalHeaders, tokenScheme } from "./app.ts";
 import type { Clock } from "./clock.ts";
 import { encodePng } from "./png.ts";
-import { contentHash, type Step } from "./recipe.ts";
+import { contentHash, type Step, type Timer } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { sessionStart } from "./screens.ts";
 import { currentScreen } from "./session.ts";
@@ -2134,15 +2134,13 @@ test("a dish rated cook fresh and one with a long wait stay out of a batch sessi
   ]);
 });
 
-test("a wait of 2 h partway keeps a dish out, and home has no batch row when that leaves one; a shorter wait, a range that starts under 2 h, a last step of any length and no batch rating keep none out", async () => {
+test("a wait of 2 h partway keeps a dish out, and home has no batch row when that leaves one; a shorter wait, a range that starts under 2 h, a hands-on step, a last step of any length and no batch rating keep none out", async () => {
   const terminal = freshTerminal();
-  const riceWithWait = (id: string, stepId: string, minutes: number, upToMinutes?: number) =>
-    importRiceWith(terminal, id, {
-      [stepId]: { timer: { minutes, upToMinutes, attention: "walk-away" } },
-    });
+  const riceWith = (id: string, stepId: string, timer: Timer) =>
+    importRiceWith(terminal, id, { [stepId]: { timer } });
   const pickle = terminal.store.recipe(pickleId);
   assert.ok(pickle);
-  const { batchRating: _, ...additions } = pickle.additions;
+  const additions = { ...pickle.additions, batchRating: undefined };
   const unrated = { ...pickle, id: "fixture-unrated-pickle", additions };
   assert.deepEqual(terminal.store.importRecipe(unrated), []);
   await planFromPhone(terminal, [curryId, 1]);
@@ -2155,12 +2153,19 @@ test("a wait of 2 h partway keeps a dish out, and home has no batch row when tha
     await terminal.postFromPhone("/plan/remove", { recipe: recipeId });
     return batchRow;
   };
-  assert.equal(await batchRowBeside(riceWithWait("two-hours", "cook", 120)), undefined);
-  assert.equal(await batchRowBeside(pancakeId), undefined);
+  const attention = "walk-away";
+  for (const leftOut of [
+    riceWith("two-hours", "cook", { minutes: 120, attention }),
+    riceWith("two-hours-with-no-mark", "cook", { minutes: 120 }),
+    pancakeId,
+  ]) {
+    assert.equal(await batchRowBeside(leftOut), undefined, leftOut);
+  }
   for (const joining of [
-    riceWithWait("under-two-hours", "cook", 119),
-    riceWithWait("range-around-two-hours", "cook", 110, 130),
-    riceWithWait("last-step", "fluff", 600),
+    riceWith("under-two-hours", "cook", { minutes: 119, attention }),
+    riceWith("range-around-two-hours", "cook", { minutes: 110, upToMinutes: 130, attention }),
+    riceWith("two-hours-hands-on", "cook", { minutes: 120, attention: "hands-on" }),
+    riceWith("last-step", "fluff", { minutes: 600, attention }),
     unrated.id,
   ]) {
     assert.equal(await batchRowBeside(joining), "Cook 2 together", joining);
@@ -2174,6 +2179,26 @@ test("the batch start says how long the session takes and how much of it is hand
   assert.match(await textOnScreen(terminal), /^about 1 h 15 min · 10 min hands-on$/m);
   await planFromPhone(terminal, [riceId, 3], [pickleId, 3]);
   assert.match(await textOnScreen(terminal), /^about 1 h 20 min · 20 min hands-on$/m);
+});
+
+test("the batch start's time is for the counts on Kitchen: two dishes that share a rice cooker take longer than with one each", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [importRiceWith(terminal, "other-rice", {}), 1]);
+  await openBatchStart(terminal);
+  assert.match(await textOnScreen(terminal), /^about 2 h · 10 min hands-on$/m);
+  terminal.store.setCount("rice-cooker", 2, fixedNow);
+  assert.match(await textOnScreen(terminal), /^about 1 h 20 min · 10 min hands-on$/m);
+});
+
+test("the batch start says 0 min hands-on when every step carries on by itself", async () => {
+  const terminal = freshTerminal();
+  const timer: Timer = { minutes: 10, attention: "walk-away" };
+  const everyStep = { rinse: { timer }, soak: { timer }, cook: { timer }, fluff: { timer } };
+  for (const id of ["one", "other"]) {
+    await planFromPhone(terminal, [importRiceWith(terminal, id, everyStep), 1]);
+  }
+  await openBatchStart(terminal);
+  assert.match(await textOnScreen(terminal), /^about 50 min · 0 min hands-on$/m);
 });
 
 test("a batch session's step names its dish, counts the whole session, says what an earlier step made in its own words, and names the dish of a next step that is another's; Grid shows that dish's grid", async () => {
