@@ -79,9 +79,10 @@ function dishLabel({ recipe, multiplier }: PlanEntry) {
   return html`<b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}`;
 }
 
-const cookTogether = (dishCount: number) => `Cook ${dishCount} together`;
+const cookTogetherLabel = (dishCount: number) => `Cook ${dishCount} together`;
 
-// batchDishCount is 0 when there is no batch session to offer.
+// batchDishCount is 0 when there is no batch session to offer. Move's stops follow the markup's order,
+// so the batch row comes first in it, and the style draws it last.
 export async function home(
   [firstPlanned, ...laterPlanned]: PlanEntry[],
   plannedHiddenCount: number,
@@ -113,7 +114,7 @@ li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
-${batchDishCount > 0 && html`<div class="batch" data-stop>${cookTogether(batchDishCount)}</div>`}
+${batchDishCount > 0 && html`<div class="batch" data-stop>${cookTogetherLabel(batchDishCount)}</div>`}
 <div class="plan">
 ${
   firstPlanned
@@ -394,7 +395,7 @@ li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 </head>
 <body>
-<div class="head"><h1>${cookTogether(dishes.length)}</h1></div>
+<div class="head"><h1>${cookTogetherLabel(dishes.length)}</h1></div>
 <div class="dishes"><ul>${dishes.map((entry) => html`<li>${dishLabel(entry)}</li>`)}</ul></div>
 ${getOut && html`<div class="foot">${getOut}</div>`}
 ${keyLabels({ left: "Back", right: "Start" })}
@@ -482,8 +483,8 @@ export async function stepScreen(
   const { recipe, step: current } = view.current;
   const [next, then] = view.upcoming;
   const { ingredients, steps } = recipe.source;
-  const withItsDish = (word: string, of: DishStep) =>
-    of.recipe.id === recipe.id ? word : `${word} · ${of.recipe.source.name.romaji}`;
+  const withItsDish = (word: string, dishStep: DishStep) =>
+    dishStep.recipe.id === recipe.id ? word : `${word} · ${dishStep.recipe.source.name.romaji}`;
   const listItems = current.inputs.map((input) => {
     const line = ingredients.find(({ id }) => id === input);
     if (line === undefined) {

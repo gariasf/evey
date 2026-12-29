@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
@@ -2153,7 +2154,7 @@ test("a wake or a server restart mid-session answers the same frame, after a wai
   const afterCook = await pressNextUntil(
     terminal,
     await startBatchSession(terminal),
-    () => terminal.store.session(now)?.batch?.presses.at(-1)?.stepId === "simmer",
+    () => terminal.store.session(now)?.batchSession?.presses.at(-1)?.stepId === "simmer",
   );
   const frame = await frameOf(afterCook);
   now = new Date(fixedNow.getTime() + 3 * hourMs);
@@ -2176,77 +2177,85 @@ test("a Next sent twice, or pressed twice on one frame, marks one step done, acr
     const frame = await frameOf(afterOne.clone());
     assert.deepEqual(await frameOf(await terminal.post(pressed)), frame, "replayed");
     assert.deepEqual(await frameOf(await terminal.post(pressedAgain)), frame, "pressed again");
-    assert.equal(terminal.store.session(fixedNow)?.batch?.presses.length, stepsDone);
+    assert.equal(terminal.store.session(fixedNow)?.batchSession?.presses.length, stepsDone);
     if (terminal.store.session(fixedNow)?.recipeId !== dishBefore) dishChanges++;
     response = afterOne;
   }
   assert.ok(dishChanges > 0);
 });
 
-test("with 0 or 1 frying pans on Kitchen, two dishes that need one never hold it together", async () => {
-  for (const panCount of [0, 1]) {
+test("with 0 or 1 frying pans on Kitchen, two dishes that need one never hold it together; with 2 they do", async () => {
+  const panStepsWith = async (panCount: number) => {
     const terminal = freshTerminal();
     const porkBowl = terminal.store.recipe(porkBowlId);
     assert.ok(porkBowl);
-    const secondId = "fixture-second-pork-bowl";
-    assert.deepEqual(terminal.store.importRecipe({ ...porkBowl, id: secondId }), []);
+    const steps = porkBowl.source.steps.map((step) =>
+      step.id === "sear"
+        ? { ...step, timer: { minutes: 20, attention: "walk-away" as const } }
+        : step,
+    );
+    const source = { ...porkBowl.source, steps };
+    for (const id of ["one", "other"]) {
+      assert.deepEqual(terminal.store.importRecipe({ ...porkBowl, id, source }), []);
+      await planFromPhone(terminal, [id, 1]);
+    }
     terminal.store.setCount("frying-pan", panCount, fixedNow);
-    await planFromPhone(terminal, [porkBowlId, 1], [secondId, 1]);
     let response = await startBatchSession(terminal);
     const panSteps: string[] = [];
     while (answersInSession(response)) {
-      const step = stepOnScreen(terminal) ?? "";
-      if (/ (sear|glaze)$/.test(step)) panSteps.push(step);
+      const { recipeId, stepId } = terminal.store.session(fixedNow) ?? {};
+      if (stepId === "sear" || stepId === "glaze") panSteps.push(`${recipeId} ${stepId}`);
       response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
     }
-    const [firstId, otherId] = panSteps[0].startsWith(secondId)
-      ? [secondId, porkBowlId]
-      : [porkBowlId, secondId];
-    assert.deepEqual(
-      panSteps,
-      [firstId, otherId].flatMap((recipeId) => [`${recipeId} sear`, `${recipeId} glaze`]),
-      `${panCount} pans`,
-    );
-  }
+    return panSteps;
+  };
+  const oneAtATime = ["one sear", "one glaze", "other sear", "other glaze"];
+  assert.deepEqual(await panStepsWith(0), oneAtATime);
+  assert.deepEqual(await panStepsWith(1), oneAtATime);
+  assert.deepEqual((await panStepsWith(2)).slice(0, 2), ["one sear", "other sear"]);
 });
 
-test("Back and a long Move in a batch session take back the steps done since the last change of dish, and nothing before it", async () => {
+// Quick to compare in bulk, where a failed comparison of whole frames takes minutes to print.
+const frameHash = async (response: Response) =>
+  createHash("sha256")
+    .update(await frameOf(response.clone()))
+    .digest("hex");
+
+test("Back and a long Move in a batch session take back the last steps, across a change of dish too, and none from before a dish ended", async () => {
+  // One fewer than the trail holds: a frame at its end has no Back label.
+  const stepsBackTried = 4;
   for (const takeBack of [back, undo]) {
     const terminal = freshTerminal();
     await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
     let response = await startBatchSession(terminal);
-    const framesSinceChange = [await frameOf(response.clone())];
-    let dish = terminal.store.session(fixedNow)?.recipeId;
+    let framesSinceDishEnd = [await frameHash(response)];
+    let dishesPlanned = 3;
     while (answersInSession(response)) {
-      let takenBack = response;
-      for (const earlierFrame of framesSinceChange.slice(-6, -1).reverse()) {
-        takenBack = await takeBack(terminal, takenBack);
-        assert.deepEqual(await frameOf(takenBack.clone()), earlierFrame, takeBack.name);
+      const [furthestBack, ...laterFrames] = framesSinceDishEnd.slice(-stepsBackTried - 1);
+      for (const earlierFrame of [furthestBack, ...laterFrames].reverse().slice(1)) {
+        response = await takeBack(terminal, response);
+        assert.equal(await frameHash(response), earlierFrame, takeBack.name);
       }
-      if (framesSinceChange.length <= 5) {
-        const unchanged = await takeBack(terminal, takenBack);
-        assert.deepEqual(await frameOf(unchanged), await frameOf(takenBack.clone()));
+      if (laterFrames.length === framesSinceDishEnd.length - 1) {
+        const unchanged = await takeBack(terminal, response);
+        assert.equal(await frameHash(unchanged), furthestBack, "nothing left to take back");
       }
-      for (const laterFrame of framesSinceChange.slice(-6).slice(1)) {
-        takenBack = await terminal.post(nextPress(takenBack.headers.get(terminalHeaders.frameId)));
-        assert.deepEqual(await frameOf(takenBack.clone()), laterFrame, "Next goes on as before");
+      for (const laterFrame of laterFrames) {
+        response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+        assert.equal(await frameHash(response), laterFrame, "Next goes on as before");
       }
-      response = await terminal.post(nextPress(takenBack.headers.get(terminalHeaders.frameId)));
-      const dishAfter = terminal.store.session(fixedNow)?.recipeId;
-      if (dishAfter !== dish) framesSinceChange.length = 0;
-      framesSinceChange.push(await frameOf(response.clone()));
-      dish = dishAfter;
+      response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+      const dishesLeft = terminal.store.plan(fixedNow).length;
+      if (dishesLeft < dishesPlanned) framesSinceDishEnd = [];
+      dishesPlanned = dishesLeft;
+      framesSinceDishEnd.push(await frameHash(response));
     }
-    assert.deepEqual(terminal.store.plan(fixedNow), []);
+    assert.equal(dishesPlanned, 0);
   }
 });
 
-test("a dish finished mid-session and then corrected or deleted leaves the others to be cooked to their last steps", async () => {
-  const changes: Record<string, (terminal: ReturnType<typeof freshTerminal>) => unknown> = {
-    corrected: ({ store }) => correctPork(store),
-    deleted: ({ store }) => assert.equal(store.deleteRecipes([porkBowlId], fixedNow), true),
-  };
-  for (const [change, makeChange] of Object.entries(changes)) {
+test("a dish planned at another multiplier mid-session, or finished and then corrected or deleted, changes no frame of the session", async () => {
+  const framesOf = async (change?: (terminal: ReturnType<typeof freshTerminal>) => unknown) => {
     const terminal = freshTerminal();
     await planFromPhone(terminal, [porkBowlId, 1], [curryId, 1], [riceId, 1]);
     let response = await pressNextUntil(
@@ -2254,17 +2263,27 @@ test("a dish finished mid-session and then corrected or deleted leaves the other
       await startBatchSession(terminal),
       () => !terminal.store.plan(fixedNow).some(({ recipe }) => recipe.id === porkBowlId),
     );
-    await makeChange(terminal);
-    const steps = new Set<string | undefined>();
+    await change?.(terminal);
     response = await terminal.post();
+    const frames: string[] = [];
     while (answersInSession(response)) {
-      steps.add(stepOnScreen(terminal));
+      assert.ok(frames.length < 50, "never ends");
+      frames.push(await frameHash(response));
       response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
     }
-    assert.ok(steps.size > 0, change);
-    assert.deepEqual(terminal.store.plan(fixedNow), [], change);
-    for (const name of ["Chicken and vegetable curry", "Plain rice"]) {
-      assert.equal(await cookedOnWeek(terminal, name), "cooked once", `${name}, ${change}`);
-    }
-  }
+    assert.deepEqual(terminal.store.plan(fixedNow), []);
+    return frames;
+  };
+  const unchanged = await framesOf();
+  assert.ok(unchanged.length > 1);
+  const corrected = await framesOf(({ store }) => correctPork(store));
+  assert.deepEqual(corrected, unchanged, "corrected");
+  const deleted = await framesOf(({ store }) =>
+    assert.equal(store.deleteRecipes([porkBowlId], fixedNow), true),
+  );
+  assert.deepEqual(deleted, unchanged, "deleted");
+  const replanned = await framesOf((terminal) =>
+    planFromPhone(terminal, [curryId, 3], [riceId, 3]),
+  );
+  assert.deepEqual(replanned, unchanged, "at another multiplier");
 });

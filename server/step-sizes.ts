@@ -23,10 +23,8 @@ async function settledSizePx(
   const step = steps[stepIndex];
   const stepsDone = steps.slice(0, stepIndex).map(({ id }) => id);
   const progress = { recipeId: recipe.id, stepsDone, roundsDone: 0 };
-  const screen = await stepScreen(
-    oneDishView(recipe, progress, multiplier, stepIndex > 0),
-    ingredientByKey,
-  );
+  const view = oneDishView(recipe, progress, multiplier, stepIndex > 0);
+  const screen = await stepScreen(view, ingredientByKey);
   const settledPx = await renderer.render(screen).then(
     ({ dataset }) => (dataset.droppedLines === undefined ? dataset.settledPx : "0"),
     (error) => {

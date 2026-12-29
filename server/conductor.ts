@@ -359,16 +359,20 @@ function* turnsFrom(state: State, atMs: number): Generator<{ turn: Turn; task: T
   }
 }
 
-// now is undefined once every dish has had its last Next.
+// now is undefined once every dish has had its last Next. upcoming names each step once, whatever its
+// rounds, and never the step of now.
 export function conduct(
   session: BatchSession,
   at: Date,
 ): { now?: Turn; upcoming: Turn[]; waiting: Wait[] } {
   const state = stateAfter(session);
   const waiting = waitsOf(state, waitsUnderWay(state, at.getTime()));
-  const [now, ...upcoming] = turnsFrom(state, at.getTime())
-    .take(1 + turnsShownAhead)
-    .map(({ turn }) => turn);
+  const turnByTask = new Map<Task, Turn>();
+  for (const { turn, task } of turnsFrom(state, at.getTime())) {
+    if (!turnByTask.has(task)) turnByTask.set(task, turn);
+    if (turnByTask.size > turnsShownAhead) break;
+  }
+  const [now, ...upcoming] = turnByTask.values();
   return { now, upcoming, waiting };
 }
 
