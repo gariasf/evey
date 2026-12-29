@@ -11,12 +11,13 @@ import { serve } from "@hono/node-server";
 import { PNG } from "pngjs";
 import { createApp, pressFields, terminalHeaders, tokenScheme } from "./app.ts";
 import type { Clock } from "./clock.ts";
+import { conduct } from "./conductor.ts";
 import { encodePng } from "./png.ts";
 import { contentHash, type Step, type Timer } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
 import { sessionStart } from "./screens.ts";
 import { currentScreen } from "./session.ts";
-import { openLiveOrFixtureStore, type Store } from "./store.ts";
+import { isBeingCooked, openLiveOrFixtureStore, type Store } from "./store.ts";
 
 const goldenDirectory = new URL("../fixtures/golden/", import.meta.url);
 const diffDirectory = new URL("../fixtures/diffs/", import.meta.url);
@@ -2232,6 +2233,7 @@ test("at a dish's last step it leaves the plan, counts as cooked and takes its f
   const cucumberBefore = terminal.store.onHand("cucumber", "2026-12-06");
   const goesOn = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
   assert.equal(answersInSession(goesOn), true);
+  assertMatchesGolden("batch-step-after-dish-end", await frameOf(goesOn.clone()));
   assert.deepEqual(
     await planOnPhone(terminal),
     plannedBefore.filter((dish) => dish !== "Ginger pork rice bowl ×1"),
@@ -2316,22 +2318,21 @@ const frameHash = async (response: Response) =>
     .update(await frameOf(response.clone()))
     .digest("hex");
 
-test("Back and a long Move in a batch session take back the last steps, across a change of dish too, and none from before a dish ended", async () => {
+test("Back and a long Move in a batch session each answer the frames shown before, in reverse order, across a change of dish and a dish's end, and Next then goes on as before", async () => {
   // One fewer than the trail holds: a frame at its end has no Back label.
   const stepsBackTried = 4;
   for (const takeBack of [back, undo]) {
     const terminal = freshTerminal();
     await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
     let response = await startBatchSession(terminal);
-    let framesSinceDishEnd = [await frameHash(response)];
-    let dishesPlanned = 3;
+    const framesShown = [await frameHash(response)];
     while (answersInSession(response)) {
-      const [furthestBack, ...laterFrames] = framesSinceDishEnd.slice(-stepsBackTried - 1);
+      const [furthestBack, ...laterFrames] = framesShown.slice(-stepsBackTried - 1);
       for (const earlierFrame of [furthestBack, ...laterFrames].reverse().slice(1)) {
         response = await takeBack(terminal, response);
         assert.equal(await frameHash(response), earlierFrame, takeBack.name);
       }
-      if (laterFrames.length === framesSinceDishEnd.length - 1) {
+      if (laterFrames.length === framesShown.length - 1) {
         const unchanged = await takeBack(terminal, response);
         assert.equal(await frameHash(unchanged), furthestBack, "nothing left to take back");
       }
@@ -2340,12 +2341,174 @@ test("Back and a long Move in a batch session take back the last steps, across a
         assert.equal(await frameHash(response), laterFrame, "Next goes on as before");
       }
       response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
-      const dishesLeft = terminal.store.plan(fixedNow).length;
-      if (dishesLeft < dishesPlanned) framesSinceDishEnd = [];
-      dishesPlanned = dishesLeft;
-      framesSinceDishEnd.push(await frameHash(response));
+      framesShown.push(await frameHash(response));
     }
-    assert.equal(dishesPlanned, 0);
+    assert.deepEqual(terminal.store.plan(fixedNow), []);
+  }
+});
+
+test("Back or a long Move on the step after a dish's last one puts the dish back in the session and in its place in the plan, its fresh food on hand and its cooked record gone; the others stay as they were", async () => {
+  for (const takeBack of [back, undo]) {
+    let now = fixedNow;
+    const terminal = freshTerminal(() => now);
+    putPantryKeysOnHand(terminal);
+    for (const dish of [riceId, porkBowlId, curryId]) {
+      await planFromPhone(terminal, [dish, dish === porkBowlId ? 2 : 1]);
+      now = new Date(now.getTime() + 1000);
+    }
+    const lastStep = await pressNextUntil(
+      terminal,
+      await startBatchSession(terminal, now),
+      () => stepOnScreen(terminal, now) === `${porkBowlId} serve`,
+    );
+    const lastStepFrame = await frameHash(lastStep);
+    const sessionBefore = terminal.store.session(now);
+    const plannedBefore = await planOnPhone(terminal);
+    assert.ok(plannedBefore.indexOf("Ginger pork rice bowl ×2") < plannedBefore.length - 1);
+    const goesOn = await terminal.post(nextPress(lastStep.headers.get(terminalHeaders.frameId)));
+    assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), "cooked once");
+    const takenBack = await takeBack(terminal, goesOn);
+    assert.equal(await frameHash(takenBack), lastStepFrame, takeBack.name);
+    assert.deepEqual(terminal.store.session(now)?.otherDishes, sessionBefore?.otherDishes);
+    assert.deepEqual(await planOnPhone(terminal), plannedBefore);
+    assert.deepEqual(onHandOn(terminal), pantryKeys);
+    assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), undefined);
+    const goesOnAgain = await terminal.post(
+      nextPress(takenBack.headers.get(terminalHeaders.frameId)),
+    );
+    assert.equal(await frameHash(goesOnAgain), await frameHash(goesOn), "Next goes on as before");
+    assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), "cooked once");
+  }
+});
+
+const isPorkBowlPlanned = ({ store }: ReturnType<typeof freshTerminal>) =>
+  store.plan(fixedNow).some(({ recipe }) => recipe.id === porkBowlId);
+
+test("with a dish's end among them, five presses go back and a sixth changes nothing", async () => {
+  for (const takeBack of [back, undo]) {
+    const terminal = freshTerminal();
+    await planFromPhone(terminal, [porkBowlId, 1], [curryId, 1], [riceId, 1]);
+    let response = await startBatchSession(terminal);
+    const stepsShown = [stepOnScreen(terminal)];
+    const pressNextOnce = async () => {
+      response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+      stepsShown.push(stepOnScreen(terminal));
+    };
+    while (isPorkBowlPlanned(terminal)) await pressNextOnce();
+    for (let pressCount = 0; pressCount < 2; pressCount++) await pressNextOnce();
+    assert.ok(stepsShown.length > 6, "more presses made than the trail holds");
+    for (const stepBefore of stepsShown.slice(-6, -1).reverse()) {
+      response = await takeBack(terminal, response);
+      assert.equal(stepOnScreen(terminal), stepBefore, takeBack.name);
+    }
+    assert.equal(isPorkBowlPlanned(terminal), true);
+    const unchanged = await takeBack(terminal, response);
+    assert.equal(await frameHash(unchanged), await frameHash(response), "a sixth");
+  }
+});
+
+test("a long Move after a batch session's last Next brings back only the last dish; further ones bring back a dish that ended before it", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+  let response = await startBatchSession(terminal);
+  let lastStep: string | undefined;
+  while (answersInSession(response)) {
+    lastStep = stepOnScreen(terminal);
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  response = await undo(terminal, response);
+  assert.equal(stepOnScreen(terminal), lastStep);
+  const planned = () => terminal.store.plan(fixedNow).map(({ recipe }) => recipe.id);
+  const lastDish = terminal.store.session(fixedNow)?.recipeId;
+  assert.deepEqual(planned(), [lastDish]);
+  assert.deepEqual(terminal.store.session(fixedNow)?.otherDishes, []);
+  for (let pressCount = 0; pressCount < 4; pressCount++) response = await undo(terminal, response);
+  const session = terminal.store.session(fixedNow);
+  assert.ok(session?.otherDishes?.length, "an earlier dish is back");
+  const beingCooked = [session.recipeId, ...session.otherDishes.map(({ recipeId }) => recipeId)];
+  assert.deepEqual(planned().toSorted(), beingCooked.toSorted());
+});
+
+test("Back or a long Move over a walk-away step takes back its wait: its dish is no longer waiting", async () => {
+  for (const takeBack of [back, undo]) {
+    const terminal = freshTerminal();
+    await planFromPhone(terminal, [riceId, 1], [curryId, 1], [pickleId, 1]);
+    const waitingSteps = () => {
+      const batchSession = terminal.store.session(fixedNow)?.batchSession;
+      assert.ok(batchSession);
+      const presses = batchSession.presses.map((next) => ({ ...next, at: new Date(next.at) }));
+      const { dishes } = batchSession;
+      return conduct({ dishes, presses, counts: terminal.store.counts() }, fixedNow).waiting.map(
+        ({ recipeId, stepId }) => `${recipeId} ${stepId}`,
+      );
+    };
+    const simmer = await pressNextUntil(
+      terminal,
+      await startBatchSession(terminal),
+      () => stepOnScreen(terminal) === `${curryId} simmer`,
+    );
+    const waitingBefore = waitingSteps();
+    const afterSimmer = await terminal.post(nextPress(simmer.headers.get(terminalHeaders.frameId)));
+    assert.ok(waitingSteps().includes(`${curryId} simmer`));
+    await takeBack(terminal, afterSimmer);
+    assert.deepEqual(waitingSteps(), waitingBefore, takeBack.name);
+    assert.equal(waitingBefore.includes(`${curryId} simmer`), false);
+  }
+});
+
+test("a dish that ended mid-session and was corrected or deleted since is never brought back", async () => {
+  const changes: Record<string, (freshStore: Store) => void> = {
+    corrected: correctPork,
+    deleted: (freshStore) => assert.equal(freshStore.deleteRecipes([porkBowlId], fixedNow), true),
+  };
+  for (const [change, makeChange] of Object.entries(changes)) {
+    for (const takeBack of [back, undo]) {
+      const terminal = freshTerminal();
+      await planFromPhone(terminal, [porkBowlId, 1], [curryId, 1], [riceId, 1]);
+      const afterEnd = await pressNextUntil(
+        terminal,
+        await startBatchSession(terminal),
+        () => !isPorkBowlPlanned(terminal),
+      );
+      const stepAfterEnd = stepOnScreen(terminal);
+      const afterNextStep = await terminal.post(
+        nextPress(afterEnd.headers.get(terminalHeaders.frameId)),
+      );
+      makeChange(terminal.store);
+      let response = await takeBack(terminal, afterNextStep);
+      assert.equal(stepOnScreen(terminal), stepAfterEnd, `${change}, ${takeBack.name}`);
+      const frame = await frameHash(response);
+      response = await takeBack(terminal, response);
+      assert.equal(await frameHash(response), frame, `${change}, ${takeBack.name} again`);
+      assert.equal(isPorkBowlPlanned(terminal), false);
+      assert.equal(isBeingCooked(terminal.store.session(fixedNow), porkBowlId), false);
+    }
+  }
+});
+
+test("a dish that ended mid-session and was planned again since, on the phone or by the assistant, is never brought back, and that new plan outlives the session", async () => {
+  const waysToPlan: Record<string, (terminal: ReturnType<typeof freshTerminal>) => unknown> = {
+    phone: (terminal) => planFromPhone(terminal, [porkBowlId, 3]),
+    assistant: ({ store }) => store.planForAssistant(porkBowlId, fixedNow, 3),
+  };
+  for (const [way, planAgain] of Object.entries(waysToPlan)) {
+    for (const takeBack of [back, undo]) {
+      const terminal = freshTerminal();
+      await planFromPhone(terminal, [porkBowlId, 2], [curryId, 1], [riceId, 1]);
+      let response = await pressNextUntil(
+        terminal,
+        await startBatchSession(terminal),
+        () => !isPorkBowlPlanned(terminal),
+      );
+      await planAgain(terminal);
+      response = await takeBack(terminal, response);
+      const isPorkBack = isBeingCooked(terminal.store.session(fixedNow), porkBowlId);
+      assert.equal(isPorkBack, false, `${way}, ${takeBack.name}`);
+      while (answersInSession(response)) {
+        response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+      }
+      assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×3"]);
+    }
   }
 });
 
@@ -2356,8 +2519,10 @@ test("a dish planned at another multiplier mid-session, or finished and then cor
     let response = await pressNextUntil(
       terminal,
       await startBatchSession(terminal),
-      () => !terminal.store.plan(fixedNow).some(({ recipe }) => recipe.id === porkBowlId),
+      () => !isPorkBowlPlanned(terminal),
     );
+    // One step on, so that Back has a step to go back to whether or not that dish can come back.
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
     await change?.(terminal);
     response = await terminal.post();
     const frames: string[] = [];

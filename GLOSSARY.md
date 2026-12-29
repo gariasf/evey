@@ -144,7 +144,7 @@ A tap on Move where there is nothing to pick: during a session the step done las
 _Avoid_: previous, undo
 
 **Undo**:
-A long Move, walking back one of the last few presses: a step done, or the last step's done, which reopens the session.
+A long Move, walking back one of the last few presses: a step done, or the last step's done, which reopens the session. Taking back a dish's last step, here or with Back, puts the dish back in the plan, uncooked, with its fresh food on hand.
 _Avoid_: back, cancel
 
 **Key label**:
