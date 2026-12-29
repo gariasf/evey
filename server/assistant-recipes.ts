@@ -1,10 +1,9 @@
 // What the assistant asks of recipes: which can be cooked, in Week's groups and order, planning one,
-// and importing new ones by evey's rules. Its answers hold only what ADR 0011 lets the key read.
+// and importing new ones. Its answers hold only what ADR 0011 lets the key read.
 import { isDeepStrictEqual } from "node:util";
 import { type CookGroup, cookOptions } from "./can-cook.ts";
 import type { RecipeDocument } from "./recipe.ts";
 import { fitProblems, readPastedRecipe } from "./recipe-import.ts";
-import { documentRules } from "./recipe-prompt.ts";
 import type { Renderer } from "./renderer.ts";
 import { multipliers, plainText, type Store } from "./store.ts";
 
@@ -16,8 +15,11 @@ export const mostRecipesPerImport = 5;
 
 const isWholeFrom1 = (value: unknown) => Number.isInteger(value) && Number(value) >= 1;
 
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 function holdsOnly(given: unknown, isValidByField: Record<string, (value: unknown) => boolean>) {
-  if (typeof given !== "object" || given === null || Array.isArray(given)) return false;
+  if (!isObject(given)) return false;
   return Object.entries(given).every(
     ([field, value]) => Object.hasOwn(isValidByField, field) && isValidByField[field](value),
   );
@@ -86,15 +88,6 @@ export function planByNameOrId(
     : { alreadyPlanned: { name, multiplier: multiplierBefore } };
 }
 
-export const howToWriteARecipe = (store: Store) => ({
-  rules: `Turn each recipe the owner gives you into one JSON document, and send the documents with import_recipes. If you have been given no recipe, or can't open its link, say so and stop: never fill in a recipe from memory. In the rules below, "I" is the owner.
-
-${documentRules(store)}`,
-});
-
-const isObject = (value: unknown) =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 export function areRecipesToImport(given: unknown): given is RecipesToImport {
   return (
     holdsOnly(given, {
@@ -107,7 +100,7 @@ export function areRecipesToImport(given: unknown): given is RecipesToImport {
   );
 }
 
-async function importOne(store: Store, now: Date, renderer: Renderer, document: object) {
+async function importDocument(store: Store, now: Date, document: object, renderer: Renderer) {
   const read = readPastedRecipe(JSON.stringify(document), store);
   if ("problems" in read) return { notImported: read.problems };
   const { recipe, newIngredients, replaces } = read;
@@ -121,21 +114,41 @@ async function importOne(store: Store, now: Date, renderer: Renderer, document: 
   if (held !== undefined) return { alreadyHeld: named(held) };
   const problems = await fitProblems(read, store, renderer);
   if (problems.length > 0) return { notImported: problems };
-  // The same document may have joined from another call during the fit check.
+  // The owner may have approved the same document during the fit check.
   if (!store.importForAssistant(read, now)) return { alreadyHeld: named(recipe) };
   return {
     imported: { ...named(recipe), newIngredients: newIngredients.map(({ name }) => name) },
   };
 }
 
-// One at a time, so that each recipe finds the ingredients the ones before it brought.
+const notFinished =
+  "evey couldn't finish checking this one, and nothing of it joined: send it again on its own";
+const stillChecking =
+  "evey is still checking the recipes sent before: send this one again after that";
+
+let importUnderWay = false;
+
+// One import at a time, since each one running slows the terminal's frames, and one document after
+// another, so that each finds the ingredients the ones before it brought.
 export async function importRecipes(
   store: Store,
   now: Date,
   { recipes }: RecipesToImport,
   renderer: Renderer,
 ) {
-  const outcomes = [];
-  for (const document of recipes) outcomes.push(await importOne(store, now, renderer, document));
-  return { outcomes };
+  if (importUnderWay) return { outcomes: recipes.map(() => ({ notImported: [stillChecking] })) };
+  importUnderWay = true;
+  try {
+    const outcomes = [];
+    for (const document of recipes) {
+      outcomes.push(
+        await importDocument(store, now, document, renderer).catch(() => ({
+          notImported: [notFinished],
+        })),
+      );
+    }
+    return { outcomes };
+  } finally {
+    importUnderWay = false;
+  }
 }

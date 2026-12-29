@@ -1,5 +1,5 @@
-// Reads a recipe document pasted with other text around it, and says what keeps it out of the
-// corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
+// Reads a recipe document, pasted with other text around it or sent by the assistant, and says what
+// keeps it out of the corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
 import { dietBreaches } from "./diet-rules.ts";
 import {
   type Breach,

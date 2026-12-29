@@ -405,8 +405,9 @@ export function openStore(path: string) {
     return broken;
   }
 
+  // An ingredient that joined since the document was read stays as it is.
   function joinCorpus(document: RecipeDocument, newIngredients: Ingredient[]) {
-    newIngredients.forEach(putIngredient);
+    newIngredients.filter(({ key }) => ingredient(key) === undefined).forEach(putIngredient);
     const broken = importRecipe(document);
     if (broken.length > 0) throw new Error(`${document.id} breaks ${broken.join(", ")}`);
   }

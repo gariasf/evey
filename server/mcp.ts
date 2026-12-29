@@ -6,7 +6,6 @@ import { bodyLimit } from "hono/body-limit";
 import { areNamesToChange, changeWhatIsOnHand, nameableIngredients } from "./assistant-changes.ts";
 import {
   areRecipesToImport,
-  howToWriteARecipe,
   importRecipes,
   isCookLimit,
   isRecipeToPlan,
@@ -16,6 +15,7 @@ import {
 } from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
+import { rulesForAssistant } from "./recipe-prompt.ts";
 import type { Renderer } from "./renderer.ts";
 import { multipliers, type Store } from "./store.ts";
 
@@ -23,6 +23,7 @@ export const requestLimits = {
   requestsPerMinuteWithKey: 60,
   requestsPerMinuteWithoutKey: 30,
   requestBytes: 64 * 1024,
+  drawingSeconds: 45,
 };
 
 // The latest first: it answers an initialize that asks for a version not listed here.
@@ -143,7 +144,7 @@ const tools: Tool[] = [
     annotations: { readOnlyHint: true },
     takes: "no arguments",
     answer: (store, _now, given) =>
-      isDeepStrictEqual(given, {}) ? howToWriteARecipe(store) : undefined,
+      isDeepStrictEqual(given, {}) ? { rules: rulesForAssistant(store) } : undefined,
   },
   {
     name: "import_recipes",
@@ -203,6 +204,18 @@ function minuteAllowance(requestsPerMinute: number, clock: Clock) {
     countedMinute = minute;
     requests++;
     return requests <= requestsPerMinute;
+  };
+}
+
+// Draws nothing more once a request has had its time.
+function rendererForRequest(renderer: Renderer, clock: Clock): Renderer {
+  const deadlineMs = clock().getTime() + requestLimits.drawingSeconds * 1000;
+  return {
+    ...renderer,
+    async render(screen) {
+      if (clock().getTime() > deadlineMs) throw new Error("the request has had its time to draw");
+      return renderer.render(screen);
+    },
   };
 }
 
@@ -293,7 +306,13 @@ export function createMcp(store: Store, clock: Clock, renderer: Renderer) {
           if (message === undefined) return context.body(null, 400);
           const isRequest = message.id !== undefined && message.method !== undefined;
           if (!isRequest) return context.body(null, 202);
-          return answerRequest(context, message, store, clock(), renderer);
+          return answerRequest(
+            context,
+            message,
+            store,
+            clock(),
+            rendererForRequest(renderer, clock),
+          );
         },
       )
       .all("/mcp", (context) => context.body(null, 405, { Allow: "POST" }))

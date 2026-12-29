@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { createApp } from "./app.ts";
 import { contentHash } from "./recipe.ts";
+import { readPastedRecipe } from "./recipe-import.ts";
 import { createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore, type Store } from "./store.ts";
 import { usageReport } from "./usage.ts";
@@ -23,7 +24,16 @@ function freshApps() {
   const storePath = join(temporaryDirectory, `fresh-${stores.length}.sqlite`);
   const store = openLiveOrFixtureStore(undefined, storePath);
   stores.push(store);
-  const apps = createApp(renderer, store, () => now);
+  // A test sets it to have something happen before each screen a request has drawn.
+  const drawing = { before: (_screen: string) => {} };
+  const observedRenderer = {
+    ...renderer,
+    render(screen: string) {
+      drawing.before(screen);
+      return renderer.render(screen);
+    },
+  };
+  const apps = createApp(observedRenderer, store, () => now);
   const key = store.makeAssistantKey();
   const post = (body: unknown, headers: Record<string, string> = {}) =>
     apps.mcp.request("/mcp", {
@@ -34,7 +44,7 @@ function freshApps() {
   const passSeconds = (seconds: number) => {
     now = new Date(now.getTime() + seconds * 1000);
   };
-  return { ...apps, store, key, post, passSeconds };
+  return { ...apps, store, key, post, passSeconds, drawing };
 }
 
 const request = (method: string, params?: object) => ({ jsonrpc: "2.0", id: 7, method, params });
@@ -866,15 +876,82 @@ test("a document sent again after the owner corrected its recipe is held under i
   assert.deepEqual(apps.store.recipe(imported.id), corrected);
 });
 
-test("the same document sent by two calls at once joins once", async () => {
+function slawDocument() {
+  const slaw = saladDocument();
+  slaw.source.name.english = "Cabbage slaw";
+  return slaw;
+}
+
+test("a recipe the owner approves while the assistant's import measures it joins once", async () => {
   const apps = freshApps();
-  const recipeCount = apps.store.recipes().length;
-  const answers = await Promise.all([
+  const { store, drawing } = apps;
+  const recipeCount = store.recipes().length;
+  drawing.before = () => {
+    const read = readPastedRecipe(JSON.stringify(saladDocument()), store);
+    if ("problems" in read) assert.fail(read.problems.join());
+    store.approveRecipe(read, new Date("2026-12-06T18:30:00Z"));
+  };
+  const [{ alreadyHeld }] = await importOutcomes(apps, saladDocument());
+  assert.equal(alreadyHeld.name, "Cabbage salad");
+  assert.equal(store.recipes().length, recipeCount + 1);
+  assert.deepEqual(weekCounts(apps), { "recipe imported": 1 });
+});
+
+test("an ingredient that joins while an import that brings it is measured stays as it is", async () => {
+  const apps = freshApps();
+  const { store, drawing } = apps;
+  const owner = { staple: true, shop: store.shops()[1].id };
+  const dressing = { key: "sesame-dressing", name: "goma dressing", owner };
+  drawing.before = () => store.putIngredient(dressing);
+  const [{ imported }] = await importOutcomes(apps, saladDocument());
+  assert.equal(imported.name, "Cabbage salad");
+  assert.deepEqual(store.ingredient("sesame-dressing"), dressing);
+});
+
+const notFinished =
+  "evey couldn't finish checking this one, and nothing of it joined: send it again on its own";
+
+test("a recipe evey fails to check is told so, and the others of its call keep their outcomes", async () => {
+  const apps = freshApps();
+  const failing = saladDocument();
+  failing.source.steps[0].text = "Shred it all";
+  apps.drawing.before = (screen) => {
+    if (screen.includes("Shred it all")) throw new Error("the browser is gone");
+  };
+  const documents = [saladDocument(), failing, slawDocument()];
+  const [salad, failed, slaw] = await importOutcomes(apps, ...documents);
+  assert.equal(salad.imported.name, "Cabbage salad");
+  assert.deepEqual(failed, { notImported: [notFinished] });
+  assert.equal(slaw.imported.name, "Cabbage slaw");
+});
+
+test("an import may start drawing for 45 seconds, and what it had no time for can be sent again", async () => {
+  const apps = freshApps();
+  const { drawing, passSeconds } = apps;
+  drawing.before = () => passSeconds(16);
+  assert.deepEqual(await importOutcomes(apps, saladDocument()), [{ notImported: [notFinished] }]);
+  // Each of these recipes takes four drawings, the fourth of them 45 seconds in.
+  drawing.before = () => passSeconds(15);
+  const [salad, slaw] = await importOutcomes(apps, saladDocument(), slawDocument());
+  assert.equal(salad.imported.name, "Cabbage salad");
+  assert.deepEqual(slaw, { notImported: [notFinished] });
+  drawing.before = () => {};
+  const again = await importOutcomes(apps, saladDocument(), slawDocument());
+  assert.deepEqual(again.flatMap(Object.keys), ["alreadyHeld", "imported"]);
+});
+
+test("a second import is refused while one is under way, and accepted after it", async () => {
+  const apps = freshApps();
+  const [[salad], [slaw]] = await Promise.all([
     importOutcomes(apps, saladDocument()),
-    importOutcomes(apps, saladDocument()),
+    importOutcomes(apps, slawDocument()),
   ]);
-  assert.deepEqual(answers.flat().flatMap(Object.keys).sort(), ["alreadyHeld", "imported"]);
-  assert.equal(apps.store.recipes().length, recipeCount + 1);
+  assert.equal(salad.imported.name, "Cabbage salad");
+  assert.deepEqual(slaw, {
+    notImported: ["evey is still checking the recipes sent before: send this one again after that"],
+  });
+  const [{ imported }] = await importOutcomes(apps, slawDocument());
+  assert.equal(imported.name, "Cabbage slaw");
 });
 
 async function problemsInReview({ backoffice }: ReturnType<typeof freshApps>, document: object) {
@@ -912,16 +989,14 @@ test("a document review would stop changes nothing, and each of its problems is 
     assert.match(notImported[0], expected[index]);
     assert.deepEqual(notImported, await problemsInReview(apps, documents[index]));
   }
-  assert.deepEqual(outcomes[0].notImported.length, 2);
+  assert.equal(outcomes[0].notImported.length, 2);
   assert.deepEqual(held(), heldBefore);
 });
 
 test("each recipe of a call has its own outcome, in the order sent, and a later one uses what an earlier one brought", async () => {
   const apps = freshApps();
   const broken = { ...saladDocument(), additions: {} };
-  const slaw = saladDocument();
-  slaw.source.name.english = "Cabbage slaw";
-  const outcomes = await importOutcomes(apps, saladDocument(), broken, slaw);
+  const outcomes = await importOutcomes(apps, saladDocument(), broken, slawDocument());
   assert.deepEqual(outcomes.flatMap(Object.keys), ["imported", "notImported", "imported"]);
   assert.deepEqual(outcomes[0].imported.newIngredients, ["sesame dressing"]);
   assert.deepEqual(outcomes[1].notImported, ["additions.handsOnMinutes: missing"]);

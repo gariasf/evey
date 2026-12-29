@@ -96,7 +96,7 @@ How a recipe joins the corpus or replaces one there: a recipe document is pasted
 _Avoid_: upload, sync
 
 **Review**:
-The page an import stops at, showing the recipe as evey read it and what is still to settle. Nothing pasted joins the corpus until the owner approves it there.
+The page a pasted import stops at, showing the recipe as evey read it and what is still to settle. Nothing pasted joins the corpus until the owner approves it there.
 _Avoid_: preview, draft
 
 **Batch rating**:

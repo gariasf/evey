@@ -1,5 +1,5 @@
-// What an assistant outside evey is told so that it turns a source into a recipe document: the prompt
-// the owner copies, and the rules in it. It says them in words; recipe-import.ts checks them.
+// What an assistant outside evey is told so that it turns a source into a recipe document, as a prompt
+// the owner copies or as rules it asks for. It says them in words; recipe-import.ts checks them.
 import { readFileSync } from "node:fs";
 import { equipmentKinds, schemaVersion } from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
@@ -23,10 +23,10 @@ const { id: _id, ...example } = JSON.parse(
 
 const heatedKinds = Object.keys(equipmentKinds).filter((kind) => equipmentKinds[kind].needsHeat);
 
-type KnownFoods = Pick<Store, "excludedFoods" | "ingredients">;
+type FoodStore = Pick<Store, "excludedFoods" | "ingredients">;
 
 export const recipePrompt = (
-  store: KnownFoods,
+  store: FoodStore,
 ) => `Turn the recipe I give you into one JSON document. Answer with the JSON document and nothing else. If I haven't given you a recipe, or you can't open its link, say so and stop: never fill in a recipe from memory.
 
 ${documentRules(store)}
@@ -34,8 +34,13 @@ ${documentRules(store)}
 THE RECIPE
 `;
 
-// The rules in the owner's voice, from the source's part to the example.
-export function documentRules(store: KnownFoods): string {
+export const rulesForAssistant = (
+  store: FoodStore,
+) => `Turn each recipe the owner gives you into one JSON document, and send the documents with import_recipes. If you have been given no recipe, or can't open its link, say so and stop: never fill in a recipe from memory. In the rules below, "I" is the owner.
+
+${documentRules(store)}`;
+
+function documentRules(store: FoodStore): string {
   const ingredients = store.ingredients().map(({ key, name }) => `${key}: ${name}`);
   const excludedFoods = store.excludedFoods();
   const dietRules =
