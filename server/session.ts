@@ -196,8 +196,6 @@ export function pressNext(
         });
       } else {
         store.finishDish(session, at);
-        // Back and undo don't put a finished dish back in the plan, so they must not reach past its end.
-        store.clearTrail();
       }
       store.saveSession({
         ...after,
@@ -211,6 +209,7 @@ export function pressNext(
 
 function stepBehind(store: Store, session: Session) {
   const entry = store.lastTrailEntry();
+  if (entry?.undoes === "dish end") return entry;
   return entry?.undoes === "step done" && isBeingCooked(session, entry.recipeId)
     ? entry
     : undefined;
@@ -226,6 +225,7 @@ export function pressBack(store: Store, frameId: string, at: Date) {
   const [current] = stepsAheadInSession(recipe, session);
   if (current?.id !== shown.stepId || shown.roundsDone !== session.roundsDone) return;
   store.popTrail();
+  store.undoDishEnds(entry);
   store.saveSession({
     ...session,
     ...progressOf(entry),
@@ -241,16 +241,14 @@ export function pressUndo(store: Store, at: Date) {
   let session = store.session(at);
   const entry = store.popTrail();
   if (entry === undefined) return;
-  if (entry.undoes === "session end") {
-    if (store.opened()?.screen !== "session ended") {
-      store.clearTrail();
-      return;
-    }
-    store.undoSessionEnd(entry);
+  if (entry.undoes === "session end" && store.opened()?.screen !== "session ended") {
+    store.clearTrail();
+    return;
   }
+  store.undoDishEnds(entry);
   store.logInput("undo", at);
   store.saveOpened(undefined);
-  if (entry.undoes === "session end" || isBeingCooked(session, entry.recipeId)) {
+  if (entry.undoes !== "step done" || isBeingCooked(session, entry.recipeId)) {
     session = {
       ...progressOf(entry),
       stepId: entry.stepId,

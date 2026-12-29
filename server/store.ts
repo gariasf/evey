@@ -78,8 +78,10 @@ type EndedDish = DishProgress & {
   cookedSessionId?: number;
 };
 type SessionEnd = { undoes: "session end"; otherDishes?: EndedDish[] } & EndedDish;
+// A dish's last step done, in a session that went on without it.
+type DishEnd = { undoes: "dish end"; otherDishes?: DishProgress[] } & EndedDish;
 type StepDone = { undoes: "step done"; otherDishes?: DishProgress[] } & DishProgress;
-export type TrailEntry = (StepDone | SessionEnd) & {
+export type TrailEntry = (StepDone | DishEnd | SessionEnd) & {
   stepId?: string | null;
   batchSession?: BatchSessionRecord;
   idleFrom?: string | null;
@@ -809,9 +811,19 @@ export function openStore(path: string) {
     session,
     saveSession,
     endSession,
-    // Ends one dish at its last step, in a session that goes on without it.
-    finishDish(dish: DishProgress, at: Date) {
-      endDish(dish, at, true);
+    // Ends the dish on screen at its last step, in a session that goes on without it.
+    finishDish(session: Session, at: Date) {
+      const dish = endDish(progressOf(session), at, true);
+      if (dish === undefined) return;
+      const { stepId, otherDishes, batchSession, idleFrom } = session;
+      pushTrail({
+        undoes: "dish end",
+        ...dish,
+        stepId,
+        otherDishes,
+        batchSession,
+        idleFrom: idleFrom.toISOString(),
+      });
     },
     endSessionFromPhone(at: Date) {
       inTransaction(() => {
@@ -879,8 +891,11 @@ export function openStore(path: string) {
     clearTrail() {
       deleteTrail.run();
     },
-    undoSessionEnd({ otherDishes = [], ...dishOnScreen }: SessionEnd) {
-      for (const dish of [dishOnScreen, ...otherDishes]) {
+    // Puts back the dishes that this entry's press ended: in the plan, uncooked, their fresh food on hand.
+    undoDishEnds(entry: TrailEntry) {
+      if (entry.undoes === "step done") return;
+      const otherDishes = entry.undoes === "session end" ? (entry.otherDishes ?? []) : [];
+      for (const dish of [entry, ...otherDishes]) {
         const { recipeId, multiplier, plannedAt, firstPlannedAt, usedUp, cookedSessionId } = dish;
         if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
         putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
