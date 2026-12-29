@@ -484,7 +484,7 @@ export type StepView = {
   stepNumber: number;
   stepCount: number;
   upcoming: DishStep[];
-  // The walk-away steps under way, less the one that current follows.
+  // The walk-away steps under way, less those that current comes after.
   waiting: DishStep[];
   follows?: DishStep;
   lastDone?: DishStep;
@@ -526,7 +526,7 @@ export async function stepScreen(
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const minutesAndCue = ({ timer, doneCue }: Step) => [timer && minutesText(timer), doneCue];
-  const keepsTextLarge = isBatchSession && raw(`data-keeps-text-px="${nextLinePx}"`);
+  const keepsTextAttribute = isBatchSession && raw(`data-keeps-text-px="${nextLinePx}"`);
   const equipment = equipmentWithHeat(current);
   const details = [equipment && html`In: <i>${equipment}</i>`, ...minutesAndCue(current)].filter(
     Boolean,
@@ -560,8 +560,8 @@ ${follows && html`<p class="after${follows.recipe.id !== recipe.id && " others"}
 <div class="text">${current.text}</div>
 ${details.length > 0 && html`<p class="details">${details.map((detail, position) => html`${position > 0 && " · "}${detail}`)}</p>`}
 <ul>${listItems}</ul>
-${next && html`<p class="next" data-spare="2" ${keepsTextLarge}><b>${withItsDish("Next", next)}:</b> ${next.step.text}</p>`}
-${then && html`<p class="next" data-spare="1" ${keepsTextLarge}><b>${withItsDish("Then", then)}:</b> ${then.step.text}</p>`}
+${next && html`<p class="next" data-spare="2" ${keepsTextAttribute}><b>${withItsDish("Next", next)}:</b> ${next.step.text}</p>`}
+${then && html`<p class="next" data-spare="1" ${keepsTextAttribute}><b>${withItsDish("Then", then)}:</b> ${then.step.text}</p>`}
 </div>
 ${waiting.length > 0 && html`<p class="waiting" data-spare="3"><b>Waiting:</b> ${waiting.map((dishStep, position) => html`${position > 0 && " · "}<span>${dishStep.recipe.source.name.romaji}${dishStep.step.timer && `, ${minutesText(dishStep.step.timer)}`}</span>`)}</p>`}
 ${lastDone && html`<div class="done">${withItsDish("Done", lastDone)}: ${lastDone.step.text}</div>`}

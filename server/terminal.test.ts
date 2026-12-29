@@ -2549,6 +2549,15 @@ test("a dish planned at another multiplier mid-session, or finished and then cor
   assert.deepEqual(replanned, unchanged, "at another multiplier");
 });
 
+async function pressNextPast(
+  terminal: ReturnType<typeof freshTerminal>,
+  response: Response,
+  step: string,
+) {
+  const onStep = await pressNextUntil(terminal, response, () => stepOnScreen(terminal) === step);
+  return terminal.post(nextPress(onStep.headers.get(terminalHeaders.frameId)));
+}
+
 // Presses Next at each minute of a batch session of rice, curry and pickle, and answers the step each
 // press shows, with the wait it follows and the dishes waiting.
 async function stepsShownAt(minutes: number[], riceChanges: Record<string, Partial<Step>> = {}) {
@@ -2570,7 +2579,6 @@ async function stepsShownAt(minutes: number[], riceChanges: Record<string, Parti
 }
 
 test("a step names the dishes waiting with their minutes, the soonest first; a press before a wait is over goes on with other work, and the first one after it brings the dish back, headed by the wait's minutes and its done-cue if it has one", async () => {
-  // The rice soaks from minute 3 to 33, the curry simmers from 31 to 51, the pickle chills from 34 to 44.
   assert.deepEqual(await stepsShownAt([2, 3, 7, 11, 21, 31, 32, 34, 52]), [
     `${riceId} soak`,
     `${curryId} cut | Waiting: Gohan, 30 min`,
@@ -2600,12 +2608,53 @@ test("a wait with a range shows it as a range, and its dish comes back from the 
 });
 
 test("when only waiting is left, the step after the soonest wait shows, headed by that wait", async () => {
-  // The curry simmers until minute 51, and the rice cooks until 85.
   assert.deepEqual((await stepsShownAt([2, 3, 7, 11, 21, 31, 32, 34, 45, 46, 47])).slice(-3), [
     `${curryId} season | After the wait: 20 min · until the carrot is tender | Waiting: Gohan, 40 min`,
     `${curryId} finish | Waiting: Gohan, 40 min`,
     `${riceId} fluff | After the wait: 40 min`,
   ]);
+});
+
+test("a dish waiting is named while the cook does its other steps, and not on the step that needs that wait", async () => {
+  const terminal = freshTerminal();
+  const attention = "walk-away";
+  importRiceWith(terminal, riceId, {
+    rinse: { timer: { minutes: 30, attention } },
+    soak: { inputs: ["water"], timer: { minutes: 10, attention } },
+    cook: { inputs: ["rinse", "soak", "kombu"] },
+  });
+  await planFromPhone(terminal, [riceId, 1], [pickleId, 1]);
+  const waitLines = async () =>
+    (await textOnScreen(terminal)).match(/^(After the wait|Waiting).*$/gm);
+  const afterRinse = await pressNextPast(
+    terminal,
+    await startBatchSession(terminal),
+    `${riceId} rinse`,
+  );
+  assert.equal(stepOnScreen(terminal), `${riceId} soak`);
+  assert.deepEqual(await waitLines(), ["Waiting: Gohan, 30 min"]);
+  await pressNextUntil(terminal, afterRinse, () => stepOnScreen(terminal) === `${riceId} cook`);
+  assert.deepEqual(await waitLines(), [
+    "After the wait: 30 min · until the water runs clear",
+    "Waiting: Kyūri no asazuke, 10 min",
+  ]);
+});
+
+test("a batch session saved before its waits were kept shows its step without them, and names them from the next press on", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1]);
+  await pressNextPast(terminal, await startBatchSession(terminal), `${riceId} soak`);
+  const session = terminal.store.session(fixedNow);
+  assert.ok(session?.batchSession);
+  const { waiting, follows, ...olderRecord } = session.batchSession;
+  assert.equal(waiting?.length, 1);
+  assert.equal(follows, undefined);
+  terminal.store.saveSession({ ...session, batchSession: olderRecord });
+  const wake = await terminal.post();
+  assert.equal(wake.status, 200);
+  assert.doesNotMatch(await textOnScreen(terminal), /^Waiting/m);
+  await terminal.post(nextPress(wake.headers.get(terminalHeaders.frameId)));
+  assert.match(await textOnScreen(terminal), /^Waiting: Gohan, 30 min$/m);
 });
 
 test("a step that waited for another dish's equipment is headed by that wait, with the other dish's name", async () => {
@@ -2626,7 +2675,9 @@ test("a step that waited for another dish's equipment is headed by that wait, wi
     () => terminal.store.plan(fixedNow).length === 1,
   );
   assert.equal(stepOnScreen(terminal), "other cook");
-  assert.match(await textOnScreen(terminal), /^After the wait · Gohan: 60 min · until everything/m);
+  const text = await textOnScreen(terminal);
+  assert.match(text, /^After the wait · Gohan: 60 min · until everything/m);
+  assert.doesNotMatch(text, /^Waiting/m);
   assertMatchesGolden("batch-step-after-others-wait", await frameOf(afterFirstDish));
 });
 

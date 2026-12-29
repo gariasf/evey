@@ -316,6 +316,9 @@ function batchView(session: Session, batchSession: BatchSessionRecord, view: Ste
       return recipe && step ? [{ recipe, step }] : [];
     });
   const [followed] = dishStepsOf(follows ? [follows] : []);
+  const isBeforeCurrent = ({ recipe, step }: DishStep) =>
+    step === followed?.step ||
+    (recipe.id === session.recipeId && view.current.step.inputs.includes(step.id));
   const progressById = new Map(dishesOf(session).map((dish) => [dish.recipeId, dish]));
   const isDone = ({ recipeId, stepId }: StepReference) =>
     progressById.get(recipeId)?.stepsDone.includes(stepId) ?? true;
@@ -329,7 +332,7 @@ function batchView(session: Session, batchSession: BatchSessionRecord, view: Ste
     stepNumber: stepsDoneCount + 1,
     stepCount: dishes.reduce((sum, { recipe }) => sum + recipe.source.steps.length, 0),
     upcoming: dishStepsOf(upcoming),
-    waiting: dishStepsOf(waiting).filter(({ step }) => step !== followed?.step),
+    waiting: dishStepsOf(waiting).filter((wait) => !isBeforeCurrent(wait)),
     follows: followed,
     lastDone: dishStepsOf(presses.filter(isDone)).at(-1),
     isBatchSession: true,

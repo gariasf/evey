@@ -1,6 +1,6 @@
 // How large each step's text settles on the step screen: a report over the corpus, and the steps of
-// one recipe that don't fit whole.
-import { isWalkAway } from "./conductor.ts";
+// one recipe that don't fit.
+import { isWalkAway, reasonToStayOut } from "./conductor.ts";
 import type { Ingredient, RecipeDocument } from "./recipe.ts";
 import { createRenderer, type Renderer } from "./renderer.ts";
 import {
@@ -27,21 +27,20 @@ function viewCookedAlone(recipe: RecipeDocument, stepIndex: number, multiplier: 
   return oneDishView(recipe, progress, multiplier, stepIndex > 0);
 }
 
-// The least a batch session shows of the step when it is most crowded: after the recipe's longest
-// wait, or another dish's, which takes one line.
-function mostCrowdedView(view: StepView): StepView {
+// The step with all that a batch session never gives up: after each wait the recipe has, or after
+// another dish's, which takes one line. None for a recipe that stays out of batch sessions.
+function crowdedViews(view: StepView): StepView[] {
   const { recipe, step } = view.current;
-  const oneLineWait = { ...step, timer: { minutes: 1 }, doneCue: undefined };
-  const [longestWait = oneLineWait] = recipe.source.steps
-    .filter((other) => isWalkAway({ step: other }))
-    .sort((first, second) => (second.doneCue?.length ?? 0) - (first.doneCue?.length ?? 0));
-  return {
+  if (reasonToStayOut(recipe) !== undefined) return [];
+  const othersWait = { ...step, timer: { minutes: 1 }, doneCue: undefined };
+  const waits = recipe.source.steps.filter((other) => isWalkAway({ step: other }));
+  return (waits.length > 0 ? waits : [othersWait]).map((wait) => ({
     ...view,
     upcoming: [],
     lastDone: view.current,
-    follows: { recipe, step: longestWait },
+    follows: { recipe, step: wait },
     isBatchSession: true,
-  };
+  }));
 }
 
 async function settledSizePx(
@@ -64,8 +63,8 @@ async function settledSizePx(
   return Number(settledPx);
 }
 
-// The ids of the steps the terminal can't show at some multiplier, whole when the recipe is cooked
-// alone.
+// The ids of the steps that don't fit at some multiplier: cooked alone, with "Next" and "Then"; in a
+// batch session, without what a crowded step gives up.
 export async function unfitSteps(
   recipe: RecipeDocument,
   ingredientByKey: IngredientByKey,
@@ -78,7 +77,7 @@ export async function unfitSteps(
     const sizesPx: number[] = [];
     const measureAt = async (multiplier: number) => {
       const view = viewCookedAlone(recipe, stepIndex, multiplier);
-      for (const shown of [view, mostCrowdedView(view)]) {
+      for (const shown of [view, ...crowdedViews(view)]) {
         sizesPx.push(await settledSizePx(shown, ingredientByKey, renderer));
       }
     };
