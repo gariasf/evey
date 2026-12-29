@@ -149,7 +149,7 @@ const tools: Tool[] = [
   {
     name: "import_recipes",
     description:
-      "Adds new recipes to the owner's, at once. Import only the ones the owner asks for, each written by the rules how_to_write_a_recipe gives. The answer has one outcome for each document, in the order sent: imported, with its id and the ingredients evey didn't know until now; alreadyHeld, for a document evey holds; or notImported, with what to fix before sending it again. This can't correct or delete a recipe: only the owner can. A changed document with the id of a recipe evey holds is not imported, and without the id it joins as another recipe, even under the same name.",
+      "Adds new recipes to the owner's, at once. Import only the ones the owner asks for, each written by the rules how_to_write_a_recipe gives. The answer has one outcome for each document, in the order sent: imported, with its id and what each new ingredient joined as; alreadyHeld, for a document evey holds; or notImported, with what to fix before sending it again. This can't correct or delete a recipe: only the owner can. A changed document with the id of a recipe evey holds is not imported, and without the id it joins as another recipe, even under the same name.",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,12 +160,31 @@ const tools: Tool[] = [
           maxItems: mostRecipesPerImport,
           description: "The recipe documents, as objects.",
         },
+        newIngredients: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              key: { type: "string", description: "The ingredientKey the documents use." },
+              kind: { type: "string", enum: ["staple", "fresh"] },
+              shop: {
+                type: "string",
+                description:
+                  "The name of one of the owner's shops. Needed when the rules name any.",
+              },
+            },
+            required: ["key", "kind"],
+            additionalProperties: false,
+          },
+          description:
+            "Every ingredient in the documents that evey doesn't know. One it knows stays as it is.",
+        },
       },
       required: ["recipes"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false },
-    takes: `a list of 1 to ${mostRecipesPerImport} recipe documents, recipes`,
+    takes: `a list of 1 to ${mostRecipesPerImport} recipe documents, recipes, and an optional list, newIngredients, each with a key, a kind (staple or fresh) and a shop`,
     answer: (store, now, given, renderer) =>
       areRecipesToImport(given) ? importRecipes(store, now, given, renderer) : undefined,
   },

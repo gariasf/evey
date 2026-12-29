@@ -34,11 +34,22 @@ ${documentRules(store)}
 THE RECIPE
 `;
 
-export const rulesForAssistant = (
-  store: FoodStore,
-) => `Turn each recipe the owner gives you into one JSON document, and send the documents with import_recipes. If you have been given no recipe, or can't open its link, say so and stop: never fill in a recipe from memory. In the rules below, "I" is the owner.
+export function rulesForAssistant(store: FoodStore & Pick<Store, "shops">): string {
+  const shopNames = store.shops().map(({ name }) => name);
+  const shopRule =
+    shopNames.length > 0
+      ? `
+- shop, always needed, is one of ${shopNames.join(", ")}: where I would buy it.`
+      : "";
+  return `Turn each recipe the owner gives you into one JSON document, and send the documents with import_recipes. If you have been given no recipe, or can't open its link, say so and stop: never fill in a recipe from memory. In the rules below, "I" is the owner.
+
+NEW INGREDIENTS
+For each ingredient you write a new key for, give an entry in newIngredients when you call import_recipes. An ingredient evey knows stays as it is, and a new one isn't on hand until I say so.
+- key is the new key.
+- kind is staple for what keeps for weeks: oil, spices, sauces, dry, tinned and frozen food, onions, garlic. Once on hand, it stays so until I say it has run out. kind is fresh for what spoils sooner: meat, fish, herbs, most vegetables. Once on hand, evey takes it out after a few days.${shopRule}
 
 ${documentRules(store)}`;
+}
 
 function documentRules(store: FoodStore): string {
   const ingredients = store.ingredients().map(({ key, name }) => `${key}: ${name}`);
