@@ -1,4 +1,5 @@
 // Recipes: every recipe by name, a recipe's page, and the way a pasted one joins them.
+import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
@@ -31,7 +32,13 @@ import {
   shownIngredient,
   stepsInDisplayOrder,
 } from "../screens.ts";
-import { isBeingCooked, type Shop, type Store } from "../store.ts";
+import {
+  type ChangeableAdditions,
+  changeableAdditions,
+  isBeingCooked,
+  type Shop,
+  type Store,
+} from "../store.ts";
 import { chipMinutesFrom } from "../time-to-eating.ts";
 import { kindField, option, ownerHalfFrom, shopField, textIn } from "./ingredient-fields.ts";
 import {
@@ -203,28 +210,48 @@ const additionLabels = {
   tip: "Tip",
 };
 
+// What each field shows for these additions.
+function fieldTexts(
+  additions: RecipeDocument["additions"],
+): Record<keyof typeof additionLabels, string> {
+  const { batchRating, handsOnMinutes, utensils, airFryerNote, keepTime, servings, tip } =
+    additions;
+  return {
+    batchRating: batchRating ?? "",
+    handsOnMinutes: String(handsOnMinutes ?? ""),
+    utensils: utensils?.join(", ") ?? "",
+    airFryerNote: airFryerNote ?? "",
+    "keepTime.days": String(keepTime?.days ?? ""),
+    "keepTime.note": keepTime?.note ?? "",
+    servings: String(servings ?? ""),
+    tip: tip ?? "",
+  };
+}
+
 function additionsPage({ id, source, additions }: RecipeDocument) {
-  const { batchRating, handsOnMinutes, utensils = [], airFryerNote, keepTime } = additions;
-  const ratings = batchRatings.map((rating) => option(rating, rating, rating === batchRating));
+  const texts = fieldTexts(additions);
+  const ratings = batchRatings.map((rating) =>
+    option(rating, rating, rating === texts.batchRating),
+  );
   return page(
     "recipes",
     html`<p class="back"><a class="text-link" href="${recipePath(id)}">‹ ${source.name.english}</a></p>
 <h1>Change what evey added</h1>
 <form method="post" action="${additionsPath(id)}" class="stacked" data-opens-next-page>
-<label>${additionLabels.batchRating} <select name="batchRating">${option("", "Not rated", !batchRating)}${ratings}</select></label>
-<label>${additionLabels.handsOnMinutes} <input type="number" name="handsOnMinutes" value="${handsOnMinutes}" min="0" step="any" required></label>
-<label>${additionLabels.utensils} <input type="text" name="utensils" value="${utensils.join(", ")}" autocapitalize="off"></label>
-<label>${additionLabels.airFryerNote} <textarea name="airFryerNote" class="note">${airFryerNote}</textarea></label>
-<label>${additionLabels["keepTime.days"]} <input type="number" name="keepTime.days" value="${keepTime?.days}" min="1" step="1"></label>
-<label>${additionLabels["keepTime.note"]} <input type="text" name="keepTime.note" value="${keepTime?.note}"></label>
-<label>${additionLabels.servings} <input type="number" name="servings" value="${additions.servings}" min="0" step="any"></label>
-<label>${additionLabels.tip} <textarea name="tip" class="note">${additions.tip}</textarea></label>
+<label>${additionLabels.batchRating} <select name="batchRating">${option("", "Not rated", texts.batchRating === "")}${ratings}</select></label>
+<label>${additionLabels.handsOnMinutes} <input type="number" name="handsOnMinutes" value="${texts.handsOnMinutes}" min="0.1" step="any" required></label>
+<label>${additionLabels.utensils} <input type="text" name="utensils" value="${texts.utensils}" autocapitalize="off"></label>
+<label>${additionLabels.airFryerNote} <textarea name="airFryerNote" class="note">${texts.airFryerNote}</textarea></label>
+<label>${additionLabels["keepTime.days"]} <input type="number" name="keepTime.days" value="${texts["keepTime.days"]}" min="1" step="1"></label>
+<label>${additionLabels["keepTime.note"]} <textarea name="keepTime.note" class="note">${texts["keepTime.note"]}</textarea></label>
+<label>${additionLabels.servings} <input type="number" name="servings" value="${texts.servings}" min="0.1" step="any"></label>
+<label>${additionLabels.tip} <textarea name="tip" class="note">${texts.tip}</textarea></label>
 <button>Save</button>
 </form>`,
   );
 }
 
-function additionsFrom(fields: Record<string, unknown>) {
+function readFields(fields: Record<string, unknown>) {
   const textOf = (name: string) => textIn(fields, name).replaceAll("\r\n", "\n") || undefined;
   const numberOf = (name: string) => {
     const text = textOf(name);
@@ -244,10 +271,21 @@ function additionsFrom(fields: Record<string, unknown>) {
     keepTime: days === undefined && note === undefined ? undefined : { days, note },
     servings: numberOf("servings"),
     tip: textOf("tip"),
-  });
+  } satisfies Record<keyof ChangeableAdditions, unknown>);
 }
 
-// "Servings at ×1 should be a number above 0."
+// An addition whose field still reads as the form showed it stays as held, because a field can't show
+// every value: a utensil with a comma in its name reads as two.
+function additionsFrom(fields: Record<string, unknown>, held: RecipeDocument["additions"]) {
+  const { additions: posted, problems } = readFields(fields);
+  const { additions: shown } = readFields(fieldTexts(held));
+  const kept = changeableAdditions.map((name) => [
+    name,
+    isDeepStrictEqual(posted[name], shown[name]) ? held[name] : posted[name],
+  ]);
+  return { additions: Object.fromEntries(kept) as ChangeableAdditions, problems };
+}
+
 function additionProblemText(problem: string) {
   const [name, reason] = problem.split(": ");
   return `${additionLabels[name as keyof typeof additionLabels]} ${reason}.`;
@@ -445,8 +483,10 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
     })
     .post("/recipes/:id/additions", async (context) => {
       const id = context.req.param("id");
-      const { additions, problems } = additionsFrom(await context.req.parseBody());
-      if (store.recipe(id) === undefined) return context.html(noSuchRecipe(), 404);
+      const fields = await context.req.parseBody();
+      const recipe = store.recipe(id);
+      if (recipe === undefined) return context.html(noSuchRecipe(), 404);
+      const { additions, problems } = additionsFrom(fields, recipe.additions);
       if (problems.length > 0) {
         const reasons = problems.map(additionProblemText).join(" ");
         return context.html(refused("recipes", "Not changed", reasons), 400);

@@ -153,7 +153,8 @@ export function readShape(value: unknown): { document: RecipeDocument; problems:
   return { document, problems };
 }
 
-// The same for a document's additions alone. A problem starts with the addition's name and ": ".
+// The same for a document's additions alone. A problem starts with its place in them, such as
+// "keepTime.days", and ": ".
 export function readAdditions(value: unknown): {
   additions: RecipeDocument["additions"];
   problems: string[];

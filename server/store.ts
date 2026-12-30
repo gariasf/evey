@@ -140,7 +140,7 @@ export type Tap = { kind: keyof typeof putsOnHandByTapKind; ingredientKey: strin
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
 // What the owner changes on a recipe's page. The other additions change by a correction.
-const changeableAdditions = [
+export const changeableAdditions = [
   "batchRating",
   "handsOnMinutes",
   "utensils",
@@ -149,7 +149,10 @@ const changeableAdditions = [
   "servings",
   "tip",
 ] as const;
-type ChangeableAdditions = Pick<RecipeDocument["additions"], (typeof changeableAdditions)[number]>;
+export type ChangeableAdditions = Pick<
+  RecipeDocument["additions"],
+  (typeof changeableAdditions)[number]
+>;
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
 export type Opened =
   | { screen: "session start"; recipeId: string }
@@ -180,9 +183,6 @@ export function dishesOf(session: SessionProgress): DishProgress[] {
 export function isBeingCooked(session: SessionProgress | undefined, recipeId: string): boolean {
   return session !== undefined && dishesOf(session).some((dish) => dish.recipeId === recipeId);
 }
-
-const emptyAsMissing = (value: unknown) =>
-  Array.isArray(value) && value.length === 0 ? undefined : value;
 
 function hasStarted({ stepsDone, roundsDone }: DishProgress): boolean {
   return stepsDone.length > 0 || roundsDone > 0;
@@ -796,10 +796,10 @@ export function openStore(path: string) {
         }
         const held: RecipeDocument = JSON.parse(row.document as string);
         const isAsHeld = (name: (typeof changeableAdditions)[number]) =>
-          isDeepStrictEqual(emptyAsMissing(held.additions[name]), changed[name]);
+          isDeepStrictEqual(held.additions[name], changed[name]);
         if (changeableAdditions.every(isAsHeld)) return;
-        const replaced = changeableAdditions.map((name) => [name, changed[name]]);
-        const additions = { ...held.additions, ...Object.fromEntries(replaced) };
+        const replacements = changeableAdditions.map((name) => [name, changed[name]]);
+        const additions = { ...held.additions, ...Object.fromEntries(replacements) };
         insertRecipe.run(recipeId, JSON.stringify({ ...held, additions }));
         insertInput.run("additions changed", at.toISOString());
       });

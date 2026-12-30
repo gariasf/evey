@@ -1810,8 +1810,7 @@ test("Next on a session start drawn before its recipe was corrected answers the 
   assert.equal(terminal.store.session(fixedNow)?.recipeId, "fixture-ginger-pork-bowl");
 });
 
-// Leaves the recipe with these additions, of those its page changes, and no other.
-async function changeAdditions(
+async function replaceAdditions(
   terminal: ReturnType<typeof freshTerminal>,
   recipeId: string,
   fields: Record<string, string>,
@@ -1825,7 +1824,7 @@ test("a planned recipe whose additions are changed stays planned at its multipli
   terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 3);
   const home = await terminal.post();
   const before = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
-  await changeAdditions(terminal, "fixture-ginger-pork-bowl", {
+  await replaceAdditions(terminal, "fixture-ginger-pork-bowl", {
     handsOnMinutes: "15",
     utensils: "mortar",
   });
@@ -1841,7 +1840,7 @@ test("a long Move reopens a session that ended before its recipe's additions wer
   const terminal = freshTerminal();
   terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
   const { lastStep, homeAfter } = await walkToSessionEnd(terminal, 4);
-  await changeAdditions(terminal, "fixture-ginger-pork-bowl", { handsOnMinutes: "40" });
+  await replaceAdditions(terminal, "fixture-ginger-pork-bowl", { handsOnMinutes: "40" });
   const reopened = await terminal.post(undoPress(homeAfter.headers.get(terminalHeaders.frameId)));
   assert.deepEqual(await frameOf(reopened), await frameOf(lastStep));
 });
@@ -2069,7 +2068,7 @@ test("Next on a batch start drawn before a dish was added, removed, corrected, c
     "at another multiplier": () => planFromPhone(terminal, [riceId, 2]),
     corrected: () => correctPork(terminal.store),
     "with other additions": () =>
-      changeAdditions(terminal, porkBowlId, { handsOnMinutes: "15", utensils: "mortar" }),
+      replaceAdditions(terminal, porkBowlId, { handsOnMinutes: "15", utensils: "mortar" }),
   };
   for (const [change, makeChange] of Object.entries(changes)) {
     await makeChange();
@@ -2179,7 +2178,7 @@ test("a dish rated cook fresh joins the batch start once its page rates it batch
   await planFromPhone(terminal, [pancakeId, 1], [curryId, 1], [pickleId, 1]);
   await openBatchStart(terminal);
   assert.match(await textOnScreen(terminal), /Stays planned: Chikin okonomiyaki \(cook fresh\)/);
-  await changeAdditions(terminal, pancakeId, { handsOnMinutes: "20", batchRating: "batch OK" });
+  await replaceAdditions(terminal, pancakeId, { handsOnMinutes: "20", batchRating: "batch OK" });
   const batchStart = await textOnScreen(terminal);
   assert.doesNotMatch(batchStart, /Stays planned/);
   assert.match(batchStart, /Chikin okonomiyaki/);

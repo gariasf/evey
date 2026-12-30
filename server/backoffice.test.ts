@@ -2802,7 +2802,7 @@ function formFields(page: string) {
   const selects = [...page.matchAll(/<select name="(\w+)">(.*?)<\/select>/g)].map(
     ([, name, options]) => [name, name, options.match(/value="([^"]*)" selected/)?.[1] ?? ""],
   );
-  const longTexts = [...page.matchAll(/<textarea name="(\w+)"[^>]*>([^<]*)</g)];
+  const longTexts = [...page.matchAll(/<textarea name="([\w.]+)"[^>]*>([^<]*)</g)];
   return Object.fromEntries(
     [...inputs, ...selects, ...longTexts].map(([, name, value]) => [name, value]),
   );
@@ -3219,6 +3219,25 @@ test("a Save that changes an addition logs it once, and one that changes nothing
   assert.deepEqual(inputKindsLogged(store), ["additions changed"]);
 });
 
+test("a Save leaves an addition whose field was not touched exactly as held, a utensil with a comma in its name included", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  const pork = store.recipe(porkId) ?? assert.fail("no pork");
+  const oddAdditions = {
+    ...pork.additions,
+    utensils: ["whisk, or a fork", "grater", "grater"],
+    keepTime: { note: "Keep it cold.\nEat it soon." },
+    airFryerNote: " Reheat it. ",
+  };
+  assert.deepEqual(store.importRecipe({ ...pork, additions: oddAdditions }), []);
+  await changeAdditions(backofficeApp, porkId);
+  assert.deepEqual(inputKindsLogged(store), []);
+  await changeAdditions(backofficeApp, porkId, { tip: "Slice it thin." });
+  assert.deepEqual(store.recipe(porkId)?.additions, { ...oddAdditions, tip: "Slice it thin." });
+  await changeAdditions(backofficeApp, porkId, { utensils: "whisk, fork, grater" });
+  assert.deepEqual(store.recipe(porkId)?.additions.utensils, ["whisk", "fork", "grater"]);
+});
+
 test("while a recipe is any dish of the open session its page says when it can be changed, in place of the link, and a posted form changes nothing; once the session ends it saves", async () => {
   const backofficeApp = freshBackoffice();
   const { store, page, post } = backofficeApp;
@@ -3280,9 +3299,11 @@ test("a held recipe that names a food excluded since can be changed", async () =
 });
 
 test("the form of a recipe evey doesn't hold answers 404, opened or posted", async () => {
-  const { page, post, store } = freshBackoffice();
+  const { post, store } = freshBackoffice();
   const path = "/recipes/none-such/additions";
-  assert.match(await page(path), /href="\/recipes">Back to Recipes</);
+  const opened = await backoffice.request(path);
+  assert.equal(opened.status, 404);
+  assert.match(await opened.text(), /href="\/recipes">Back to Recipes</);
   assert.equal((await post(path, { handsOnMinutes: "5" })).status, 404);
   assert.equal((await post(path, {})).status, 404);
   assert.deepEqual(inputKindsLogged(store), []);
