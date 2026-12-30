@@ -83,7 +83,7 @@ What tells the cook a step is finished, such as "until translucent".
 _Avoid_: doneness, until-condition
 
 **Addition**:
-Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, session ordering, an ingredient's optional mark, or the equipment a step occupies, its heat and its round capacity.
+Something this project adds to a recipe and labels as its own: a batch rating, keep time, servings estimate, air-fryer note, traditional version, tip, utensil, an ingredient's optional mark, or the equipment a step occupies, its heat and its round capacity. The owner changes most of those about the whole recipe on its page, and the rest by a correction.
 
 **Adaptation**:
 A labelled change to a recipe so that it keeps a diet rule.
@@ -94,6 +94,10 @@ A food the owner's diet excludes, listed on Kitchen. A recipe that names one bre
 **Import**:
 How a recipe joins the corpus or replaces one there: a recipe document is pasted on Recipes, checked, and approved in review. A new one can also come from the assistant: it is checked the same way, and joins with no review.
 _Avoid_: upload, sync
+
+**Correction**:
+A recipe pasted again under its own id, which replaces the whole recipe once approved in review. A recipe is corrected; its additions are changed.
+_Avoid_: edit, update
 
 **Review**:
 The page a pasted import stops at, showing the recipe as evey read it and what is still to settle. Nothing pasted joins the corpus until the owner approves it there.
@@ -180,7 +184,7 @@ One pass of a step when the scaled food is more than its equipment holds at once
 _Avoid_: batch (a batch is the session's multiplier)
 
 **Utensil**:
-An item a recipe needs that no step occupies, such as a grater or a mortar.
+One item a recipe can't be made without and that no step occupies, such as a grater or a mortar.
 _Avoid_: tool, gadget
 
 **Owned**:
