@@ -45,7 +45,6 @@
     "notes": ["Half-frozen pork slices thinner."]
   },
   "additions": {
-    "category": "main",
     "batchRating": "batch OK",
     "keepTime": { "days": 3, "note": "Keep the rice apart from the pork." },
     "servings": 2,

@@ -20,7 +20,6 @@
     "displayOrder": ["rub", "press"]
   },
   "additions": {
-    "category": "side",
     "batchRating": "batch OK",
     "keepTime": { "days": 2 },
     "handsOnMinutes": 5

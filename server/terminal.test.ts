@@ -1887,6 +1887,32 @@ test("a recipe held with no heats opens, shows its equipment alone and cooks to 
   assertMatchesGolden("home-empty", await frameOf(response));
 });
 
+test("a recipe of a store that held dish categories and session orderings is planned on the phone and cooked to its last step", async () => {
+  const { store: olderStore, storePath } = freshTerminal();
+  const pork = olderStore.recipe(porkBowlId) ?? assert.fail("no pork");
+  const recipeId = "fixture-older-pork";
+  assert.deepEqual(olderStore.importRecipe({ ...pork, id: recipeId }), []);
+  execFileSync("sqlite3", [
+    storePath,
+    `UPDATE recipes SET document = json_set(
+      document, '$.additions.category', 'main', '$.additions.sessionOrdering', 'Start it first.'
+    );`,
+  ]);
+  const terminal = freshTerminal(fixedClock, storePath);
+  const planned = await terminal.postFromPhone("/plan", { recipe: recipeId, multiplier: "1" });
+  assert.equal(planned.status, 303);
+  let response = await terminal.post();
+  for (const frameName of [
+    `session-start-${porkBowlId}`,
+    ...pork.source.steps.map((_, index) => `step-${porkBowlId}-${index + 1}`),
+    "home-empty",
+  ]) {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+    assertMatchesGolden(frameName, await frameOf(response.clone()));
+  }
+  assert.equal(terminal.store.timesCooked(recipeId), 1);
+});
+
 test("a step in the oven shows its temperature beside the oven", async () => {
   const terminal = freshTerminal();
   const pork = terminal.store.recipe("fixture-ginger-pork-bowl") ?? assert.fail("no pork");

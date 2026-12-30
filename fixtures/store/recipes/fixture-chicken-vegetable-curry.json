@@ -77,7 +77,6 @@
     "displayOrder": ["cut", "grate", "brown", "simmer", "season", "finish"]
   },
   "additions": {
-    "category": "main",
     "batchRating": "batch hero",
     "keepTime": { "days": 4, "note": "Freezes well in portions." },
     "servings": 4,

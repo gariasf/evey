@@ -80,7 +80,7 @@ THE STEPS
 - Use every ingredient line exactly once. Use every step's result exactly once, except the last step's.
 - Aim for one main action and under 200 characters of text in each step. Split a long step where the source's sentences allow, without rewording or reordering. Never merge two of the source's steps.
 - A step that uses no food, such as heating the oven, has no inputs. It names its equipment and feeds the step that needs it. Preparation that uses neither food nor listed equipment, such as lining a tin, goes in notes.
-- equipment lists what the step occupies, only from: ${Object.keys(equipmentKinds).join(", ")}. Anything else, such as a grater, goes in additions.utensils.
+- equipment lists what the step occupies, only from: ${Object.keys(equipmentKinds).join(", ")}. Anything else the dish can't be made without, such as a grater, goes in additions.utensils.
 - heat is always needed on a step whose equipment is one of ${heatedKinds.join(", ")}: ${heatLevels.slice(0, -1).join(", ")} or ${heatLevels.at(-1)}, a temperature as "180 °C", or a microwave's power as "600 W". Copy the source's own level when it gives one, in this form, and leave its words in text too; for a range, give the lower one. Otherwise give your estimate, from what the step does and the heat the pan is already at. off is for food left in a pan off the heat.
 - Give a timer when the source gives a time. attention is always needed: "hands-on" when the cook stays at it, as in frying, and "walk-away" when they can leave, as in simmering, baking or soaking.
 - roundCapacity is for a step that fries in a frying-pan or fryer: how many times the whole recipe's food for that step fits at once, at about 500 g in a frying-pan and 300 g in a fryer. Give a whole number, rounded down, and 1 when even one doesn't fit.
@@ -93,6 +93,7 @@ YOUR PART ("additions")
 - servings is the source's number when it gives one, otherwise your estimate.
 - handsOnMinutes is always needed: the minutes the cook is busy, without the walk-away timers.
 - batchRating says how well the dish keeps and reheats. keepTime.days is whole days in the fridge, at least 1. Leave it out for less.
+- utensils has one item per entry, never two as alternatives ("whisk or fork"), and only what the dish can't be made without.
 - When you leave out or swap a food, say in adaptation what changed and which food that avoids.
 ${dietRules}
 INGREDIENTS

@@ -881,6 +881,18 @@ test("approving a pasted document whose id evey doesn't hold adds it under an id
   assert.equal((await backofficeApp.post("/plan", { recipe: id, multiplier: "2" })).status, 303);
 });
 
+test("a pasted document that still holds a dish category and a session ordering reaches review, and joins without them", async () => {
+  const backofficeApp = freshBackoffice();
+  const { additions, ...document } = toastDocument();
+  const older = { ...additions, category: "side", sessionOrdering: "Start it first." };
+  const pasted = JSON.stringify({ ...document, additions: older });
+  assert.equal((await backofficeApp.post("/recipes/review", { pasted })).status, 200);
+  const approval = await backofficeApp.post("/recipes/approve", { pasted });
+  assert.equal(approval.status, 303);
+  const id = (approval.headers.get("location") ?? "").replace("/recipes/", "");
+  assert.deepEqual(backofficeApp.store.recipe(id), { ...toastDocument(), id });
+});
+
 test("a pasted step needs a heat in a pan, pot, fryer, oven, air fryer or microwave, and none in a rice cooker or with no equipment", async () => {
   const backofficeApp = freshBackoffice();
   const statusOf = async (fields: { equipment?: string[]; heat?: string }) => {

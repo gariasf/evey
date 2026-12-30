@@ -29,10 +29,8 @@
     "displayOrder": ["rinse", "soak", "cook", "fluff"]
   },
   "additions": {
-    "category": "rice",
     "batchRating": "batch hero",
     "keepTime": { "days": 1 },
-    "handsOnMinutes": 5,
-    "sessionOrdering": "Start it first; other dishes fit inside its timers."
+    "handsOnMinutes": 5
   }
 }

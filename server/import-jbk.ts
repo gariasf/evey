@@ -14,7 +14,6 @@ type JbkRecipe = {
   d: number;
   n: string;
   en: string;
-  c: string;
   sv?: string;
   b: 1 | 2 | 3;
   k: string;
@@ -184,7 +183,6 @@ function recipeDocument(recipe: JbkRecipe, id: string, shippedSet: ShippedSet): 
       displayOrder: steps.map((step) => step.id),
     },
     additions: {
-      category: recipe.c,
       batchRating: batchRatings[recipe.b],
       keepTime: keepTime(recipe.k),
       servings: servingsCount === undefined ? undefined : Number(servingsCount),

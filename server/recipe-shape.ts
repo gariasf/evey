@@ -84,7 +84,6 @@ const source = {
 } satisfies Record<keyof RecipeDocument["source"], Shape>;
 
 const additions = {
-  category: optional(text),
   batchRating: optional(oneOf(...batchRatings)),
   keepTime: optional({ fields: { days: optional(count), note: optional(text) } }),
   servings: optional(amount),
@@ -92,7 +91,6 @@ const additions = {
   airFryerNote: optional(text),
   traditionalVersion: optional(text),
   tip: optional(text),
-  sessionOrdering: optional(text),
   utensils: optional(listOf(text)),
   adaptation: optional(text),
 } satisfies Record<keyof RecipeDocument["additions"], Shape>;

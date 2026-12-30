@@ -284,6 +284,28 @@ test("a store that holds version 1 documents opens with each at version 2, its v
   }
 });
 
+test("a store whose recipes hold a dish category and a session ordering opens without them and with the rest unchanged, and opens again as it was left", () => {
+  const storePath = join(temporaryDirectory, "dropped-additions.sqlite");
+  openLiveOrFixtureStore(undefined, storePath).close();
+  execFileSync("sqlite3", [
+    storePath,
+    `UPDATE recipes SET document = json_set(document, '$.additions.category', 'side');
+    UPDATE recipes SET document = json_set(document, '$.additions.sessionOrdering', 'Start it first.')
+      WHERE json_extract(document, '$.id') <> 'fixture-miso-soup';`,
+  ]);
+  const byId = (first: RecipeDocument, second: RecipeDocument) => first.id.localeCompare(second.id);
+  const firstOpening = openStore(storePath);
+  assert.deepEqual(firstOpening.recipes().sort(byId), fixtureRecipes.toSorted(byId));
+  const [recipe] = firstOpening.recipes();
+  const changed = { ...recipe, additions: { ...recipe.additions, tip: "Changed since." } };
+  assert.deepEqual(firstOpening.importRecipe(changed), []);
+  const left = firstOpening.recipes();
+  firstOpening.close();
+  const secondOpening = openStore(storePath);
+  assert.deepEqual(secondOpening.recipes(), left);
+  secondOpening.close();
+});
+
 test("a store that holds M1's single plan opens with that recipe as the plan's one entry, at its multiplier, and it leaves 7 days after the plan is first read", () => {
   const seeded = storeKnowingBreadAndButter("m1-plan");
   seeded.importRecipe(toastRecipe());
