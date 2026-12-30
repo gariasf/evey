@@ -30,6 +30,7 @@ const oneOf = (...values: string[]): Shape => ({
   accepts: (value) => values.some((allowed) => allowed === value),
 });
 export const heatLevels = ["low", "medium-low", "medium", "medium-high", "high", "off"];
+export const batchRatings = ["batch hero", "batch OK", "cook fresh"];
 const heat: Shape = {
   expects: `${heatLevels.join(", ")}, a temperature such as 180 °C or a power such as 600 W`,
   accepts: (value) =>
@@ -84,7 +85,7 @@ const source = {
 
 const additions = {
   category: optional(text),
-  batchRating: optional(oneOf("batch hero", "batch OK", "cook fresh")),
+  batchRating: optional(oneOf(...batchRatings)),
   keepTime: optional({ fields: { days: optional(count), note: optional(text) } }),
   servings: optional(amount),
   handsOnMinutes: optional(amount),
@@ -150,4 +151,14 @@ export function readShape(value: unknown): { document: RecipeDocument; problems:
     }
   }
   return { document, problems };
+}
+
+// The same for a document's additions alone. A problem starts with the addition's name and ": ".
+export function readAdditions(value: unknown): {
+  additions: RecipeDocument["additions"];
+  problems: string[];
+} {
+  const problems: string[] = [];
+  const read = shaped({ fields: additions }, value, "", problems);
+  return { additions: read as RecipeDocument["additions"], problems };
 }

@@ -21,6 +21,7 @@ import {
   withIngredientKeys,
 } from "../recipe-import.ts";
 import { recipePrompt } from "../recipe-prompt.ts";
+import { batchRatings, readAdditions } from "../recipe-shape.ts";
 import type { Renderer } from "../renderer.ts";
 import {
   equipmentWithHeat,
@@ -127,13 +128,20 @@ function ourAdditions({ additions }: RecipeDocument) {
     .map(([label, text]) => html`<li><span><b>${label}:</b> ${text}</span></li>`);
 }
 
+const recipePath = (recipeId: string) => `/recipes/${encodeURIComponent(recipeId)}`;
+const additionsPath = (recipeId: string) => `${recipePath(recipeId)}/additions`;
+
 type PlanState = { multiplier: number | undefined; control: unknown };
 
 function recipeText(
   store: Store,
   now: Date,
   recipe: RecipeDocument,
-  { plan, newIngredients = [] }: { plan?: PlanState; newIngredients?: Ingredient[] },
+  {
+    plan,
+    wayToChange,
+    newIngredients = [],
+  }: { plan?: PlanState; wayToChange?: unknown; newIngredients?: Ingredient[] },
 ) {
   const { source, additions } = recipe;
   const { name, reference, notes = [] } = source;
@@ -160,7 +168,7 @@ ${plan?.control}
 <h2>Steps</h2>
 <ol class="read">${stepsInDisplayOrder(source).map(stepLine)}</ol>
 ${notes.length > 0 && html`<h2>Notes from the source</h2><ul class="read">${notes.map((note) => html`<li>${note}</li>`)}</ul>`}
-<section class="ours"><h2>Added by evey, not the source</h2>
+<section class="ours"><div class="title-row"><h2>Added by evey, not the source</h2>${wayToChange}</div>
 <ul class="read">${ourAdditions(recipe)}</ul>
 <p class="quiet">Above, what is in italics is evey's too.</p></section>
 </section></div>`;
@@ -169,15 +177,80 @@ ${notes.length > 0 && html`<h2>Notes from the source</h2><ul class="read">${note
 function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackLink) {
   const multiplier = store.plan(now).find((entry) => entry.recipe.id === recipe.id)?.multiplier;
   const control = html`<div class="plan-control"><b>${multiplier === undefined ? "Not planned" : "Planned"}</b>${stepper(recipe.id, multiplier ?? 0)}</div>`;
+  const wayToChange = isBeingCooked(store.session(now), recipe.id)
+    ? html`<p class="quiet">It is being cooked: you can change these once the session ends.</p>`
+    : html`<p><a class="text-link" href="${additionsPath(recipe.id)}">Change</a></p>`;
   return page(
     back.section,
     html`<p class="back"><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
-${recipeText(store, now, recipe, { plan: { multiplier, control } })}
+${recipeText(store, now, recipe, { plan: { multiplier, control }, wayToChange })}
 <div class="folds"><details id="correct"><summary>Correct this recipe</summary>
 <p>Copy this document to an assistant and say what is wrong. Then <a class="text-link" href="/recipes/add">paste its answer</a>. You review it before it replaces this recipe.</p>
 <textarea id="document" class="prompt" readonly aria-label="The recipe's document">${JSON.stringify(recipe, null, 2)}</textarea>
 <p><button type="button" data-copies="document">Copy the document</button></p></details></div>`,
   );
+}
+
+// By the name of its field, which is the addition's place in the document.
+const additionLabels = {
+  batchRating: "Batch rating",
+  handsOnMinutes: "Hands-on minutes",
+  utensils: "Utensils, separated by commas",
+  airFryerNote: "Air-fryer note",
+  "keepTime.days": "Days it keeps",
+  "keepTime.note": "Note on keeping it",
+  servings: "Servings at ×1",
+  tip: "Tip",
+};
+
+function additionsPage({ id, source, additions }: RecipeDocument) {
+  const { batchRating, handsOnMinutes, utensils = [], airFryerNote, keepTime } = additions;
+  const ratings = batchRatings.map((rating) => option(rating, rating, rating === batchRating));
+  return page(
+    "recipes",
+    html`<p class="back"><a class="text-link" href="${recipePath(id)}">‹ ${source.name.english}</a></p>
+<h1>Change what evey added</h1>
+<form method="post" action="${additionsPath(id)}" class="stacked" data-opens-next-page>
+<label>${additionLabels.batchRating} <select name="batchRating">${option("", "Not rated", !batchRating)}${ratings}</select></label>
+<label>${additionLabels.handsOnMinutes} <input type="number" name="handsOnMinutes" value="${handsOnMinutes}" min="0" step="any" required></label>
+<label>${additionLabels.utensils} <input type="text" name="utensils" value="${utensils.join(", ")}" autocapitalize="off"></label>
+<label>${additionLabels.airFryerNote} <textarea name="airFryerNote" class="note">${airFryerNote}</textarea></label>
+<label>${additionLabels["keepTime.days"]} <input type="number" name="keepTime.days" value="${keepTime?.days}" min="1" step="1"></label>
+<label>${additionLabels["keepTime.note"]} <input type="text" name="keepTime.note" value="${keepTime?.note}"></label>
+<label>${additionLabels.servings} <input type="number" name="servings" value="${additions.servings}" min="0" step="any"></label>
+<label>${additionLabels.tip} <textarea name="tip" class="note">${additions.tip}</textarea></label>
+<button>Save</button>
+</form>`,
+  );
+}
+
+function additionsFrom(fields: Record<string, unknown>) {
+  const textOf = (name: string) => textIn(fields, name).replaceAll("\r\n", "\n") || undefined;
+  const numberOf = (name: string) => {
+    const text = textOf(name);
+    return text === undefined ? undefined : Number(text);
+  };
+  const utensils = textIn(fields, "utensils")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+  const days = numberOf("keepTime.days");
+  const note = textOf("keepTime.note");
+  return readAdditions({
+    batchRating: textOf("batchRating"),
+    handsOnMinutes: numberOf("handsOnMinutes") ?? NaN,
+    utensils: utensils.length > 0 ? [...new Set(utensils)] : undefined,
+    airFryerNote: textOf("airFryerNote"),
+    keepTime: days === undefined && note === undefined ? undefined : { days, note },
+    servings: numberOf("servings"),
+    tip: textOf("tip"),
+  });
+}
+
+// "Servings at ×1 should be a number above 0."
+function additionProblemText(problem: string) {
+  const [name, reason] = problem.split(": ");
+  return `${additionLabels[name as keyof typeof additionLabels]} ${reason}.`;
 }
 
 const wayBackToRecipes = html`<p class="back"><a class="text-link" href="/recipes">‹ Recipes</a></p>`;
@@ -300,6 +373,9 @@ async function readPaste(context: Context, store: Store) {
   return { fields, pastedText, read: readPastedRecipe(pastedText, store) };
 }
 
+const noSuchRecipe = () =>
+  refused("recipes", "No such recipe", "That recipe isn't one evey knows.");
+
 type BackLink = { section: Section; href: string };
 
 function backLink(from: string | undefined, within: string | undefined): BackLink {
@@ -362,14 +438,31 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
       const ticked = new URLSearchParams(ids.map((id) => ["recipe", id]));
       return context.redirect(`/recipes/delete?${ticked}`, 303);
     })
-    .get("/recipes/:id", (context) => {
+    .get("/recipes/:id/additions", (context) => {
       const recipe = store.recipe(context.req.param("id"));
-      if (recipe === undefined) {
+      if (recipe === undefined) return context.html(noSuchRecipe(), 404);
+      return context.html(additionsPage(recipe));
+    })
+    .post("/recipes/:id/additions", async (context) => {
+      const id = context.req.param("id");
+      const { additions, problems } = additionsFrom(await context.req.parseBody());
+      if (store.recipe(id) === undefined) return context.html(noSuchRecipe(), 404);
+      if (problems.length > 0) {
+        const reasons = problems.map(additionProblemText).join(" ");
+        return context.html(refused("recipes", "Not changed", reasons), 400);
+      }
+      const refusal = store.changeAdditions(id, additions, clock());
+      if (refusal !== undefined) {
         return context.html(
-          refused("recipes", "No such recipe", "That recipe isn't one evey knows."),
-          404,
+          refused("recipes", "Not changed", `Nothing was changed: ${refusal}.`),
+          409,
         );
       }
+      return context.redirect(recipePath(id), 303);
+    })
+    .get("/recipes/:id", (context) => {
+      const recipe = store.recipe(context.req.param("id"));
+      if (recipe === undefined) return context.html(noSuchRecipe(), 404);
       const back = backLink(context.req.query("from"), context.req.query("within"));
       return context.html(recipePage(store, clock(), recipe, back));
     });

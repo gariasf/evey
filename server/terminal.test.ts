@@ -1810,6 +1810,42 @@ test("Next on a session start drawn before its recipe was corrected answers the 
   assert.equal(terminal.store.session(fixedNow)?.recipeId, "fixture-ginger-pork-bowl");
 });
 
+// Leaves the recipe with these additions, of those its page changes, and no other.
+async function changeAdditions(
+  terminal: ReturnType<typeof freshTerminal>,
+  recipeId: string,
+  fields: Record<string, string>,
+) {
+  const saved = await terminal.postFromPhone(`/recipes/${recipeId}/additions`, fields);
+  assert.equal(saved.status, 303);
+}
+
+test("a planned recipe whose additions are changed stays planned at its multiplier; Next on its session start drawn before answers a new one, and Next there starts the session", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow, 3);
+  const home = await terminal.post();
+  const before = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  await changeAdditions(terminal, "fixture-ginger-pork-bowl", {
+    handsOnMinutes: "15",
+    utensils: "mortar",
+  });
+  assert.deepEqual(await planOnPhone(terminal), ["Ginger pork rice bowl ×3"]);
+  const after = await terminal.post(nextPress(before.headers.get(terminalHeaders.frameId)));
+  assert.equal(answersInSession(after), false);
+  assert.notDeepEqual(await frameOf(after.clone()), await frameOf(before.clone()));
+  const firstStep = await terminal.post(nextPress(after.headers.get(terminalHeaders.frameId)));
+  assert.equal(answersInSession(firstStep), true);
+});
+
+test("a long Move reopens a session that ended before its recipe's additions were changed", async () => {
+  const terminal = freshTerminal();
+  terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
+  const { lastStep, homeAfter } = await walkToSessionEnd(terminal, 4);
+  await changeAdditions(terminal, "fixture-ginger-pork-bowl", { handsOnMinutes: "40" });
+  const reopened = await terminal.post(undoPress(homeAfter.headers.get(terminalHeaders.frameId)));
+  assert.deepEqual(await frameOf(reopened), await frameOf(lastStep));
+});
+
 test("a long Move can't reopen a session of a recipe corrected since it ended", async () => {
   const terminal = freshTerminal();
   terminal.store.planRecipe("fixture-ginger-pork-bowl", fixedNow);
@@ -2023,7 +2059,7 @@ test("Next on home's batch row opens the batch start, which a wake keeps and Bac
   assert.equal(home.headers.get(terminalHeaders.moveStops)?.split(" ").length, 4);
 });
 
-test("Next on a batch start drawn before a dish was added, removed, corrected or planned at another multiplier starts nothing and answers the batch start as it now is, or home with one dish left", async () => {
+test("Next on a batch start drawn before a dish was added, removed, corrected, changed or planned at another multiplier starts nothing and answers the batch start as it now is, or home with one dish left", async () => {
   const terminal = freshTerminal();
   await planFromPhone(terminal, [riceId, 1], [porkBowlId, 1]);
   let batchStart = await openBatchStart(terminal);
@@ -2032,6 +2068,8 @@ test("Next on a batch start drawn before a dish was added, removed, corrected or
     removed: () => terminal.postFromPhone("/plan/remove", { recipe: pickleId }),
     "at another multiplier": () => planFromPhone(terminal, [riceId, 2]),
     corrected: () => correctPork(terminal.store),
+    "with other additions": () =>
+      changeAdditions(terminal, porkBowlId, { handsOnMinutes: "15", utensils: "mortar" }),
   };
   for (const [change, makeChange] of Object.entries(changes)) {
     await makeChange();
@@ -2134,6 +2172,17 @@ test("a dish rated cook fresh and one with a long wait stay out of a batch sessi
     "Chicken and cabbage pancake ×1",
     "Plain rice ×1",
   ]);
+});
+
+test("a dish rated cook fresh joins the batch start once its page rates it batch OK", async () => {
+  const terminal = freshTerminal();
+  await planFromPhone(terminal, [pancakeId, 1], [curryId, 1], [pickleId, 1]);
+  await openBatchStart(terminal);
+  assert.match(await textOnScreen(terminal), /Stays planned: Chikin okonomiyaki \(cook fresh\)/);
+  await changeAdditions(terminal, pancakeId, { handsOnMinutes: "20", batchRating: "batch OK" });
+  const batchStart = await textOnScreen(terminal);
+  assert.doesNotMatch(batchStart, /Stays planned/);
+  assert.match(batchStart, /Chikin okonomiyaki/);
 });
 
 test("a wait of 2 h partway keeps a dish out, and home has no batch row when that leaves one; a shorter wait, a range that starts under 2 h, a hands-on step, a last step of any length and no batch rating keep none out", async () => {

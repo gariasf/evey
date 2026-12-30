@@ -124,6 +124,7 @@ export const inputKinds = [
   "assistant imported",
   "count changed",
   "batch session started",
+  "additions changed",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -138,6 +139,17 @@ const putsOnHandByTapKind = {
 export type Tap = { kind: keyof typeof putsOnHandByTapKind; ingredientKey: string; at: Date };
 export type PlanEntry = { recipe: RecipeDocument; multiplier: number };
 export type Shop = { id: string; name: string };
+// What the owner changes on a recipe's page. The other additions change by a correction.
+const changeableAdditions = [
+  "batchRating",
+  "handsOnMinutes",
+  "utensils",
+  "airFryerNote",
+  "keepTime",
+  "servings",
+  "tip",
+] as const;
+type ChangeableAdditions = Pick<RecipeDocument["additions"], (typeof changeableAdditions)[number]>;
 // "session ended" shows home, where a long Move can still reopen the session that just ended.
 export type Opened =
   | { screen: "session start"; recipeId: string }
@@ -168,6 +180,9 @@ export function dishesOf(session: SessionProgress): DishProgress[] {
 export function isBeingCooked(session: SessionProgress | undefined, recipeId: string): boolean {
   return session !== undefined && dishesOf(session).some((dish) => dish.recipeId === recipeId);
 }
+
+const emptyAsMissing = (value: unknown) =>
+  Array.isArray(value) && value.length === 0 ? undefined : value;
 
 function hasStarted({ stepsDone, roundsDone }: DishProgress): boolean {
   return stepsDone.length > 0 || roundsDone > 0;
@@ -768,6 +783,25 @@ export function openStore(path: string) {
         joinCorpus(document, newIngredients);
         const kind = heldRow === undefined ? "recipe imported" : "recipe corrected";
         insertInput.run(kind, at.toISOString());
+      });
+    },
+    // Replaces the additions the owner changes, removing each one left out, or says why not. It checks
+    // neither their values nor the diet rules.
+    changeAdditions(recipeId: string, changed: ChangeableAdditions, at: Date): string | undefined {
+      return inTransaction(() => {
+        const row = selectRecipe.get(recipeId);
+        if (row === undefined) return "evey doesn't hold this recipe";
+        if (isBeingCooked(session(at), recipeId)) {
+          return "it is being cooked, and can be changed once the session ends";
+        }
+        const held: RecipeDocument = JSON.parse(row.document as string);
+        const isAsHeld = (name: (typeof changeableAdditions)[number]) =>
+          isDeepStrictEqual(emptyAsMissing(held.additions[name]), changed[name]);
+        if (changeableAdditions.every(isAsHeld)) return;
+        const replaced = changeableAdditions.map((name) => [name, changed[name]]);
+        const additions = { ...held.additions, ...Object.fromEntries(replaced) };
+        insertRecipe.run(recipeId, JSON.stringify({ ...held, additions }));
+        insertInput.run("additions changed", at.toISOString());
       });
     },
     // Adds a recipe the assistant sends, or answers false for an id evey holds, which stays as it is.

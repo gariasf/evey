@@ -87,6 +87,7 @@ const pages: Record<string, { path: string; act?: (page: Page) => Promise<void> 
   Kitchen: { path: "/kitchen" },
   Recipes: { path: "/recipes" },
   "a recipe": { path: `/recipes/${curry}` },
+  "a recipe's additions": { path: `/recipes/${curry}/additions` },
   "Add a recipe": { path: "/recipes/add" },
   review: {
     path: "/recipes/add",

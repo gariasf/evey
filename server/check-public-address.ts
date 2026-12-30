@@ -24,6 +24,7 @@ const homePaths = [
   "/recipes/add",
   "/recipes/delete",
   "/recipes/any",
+  "/recipes/any/additions",
   "/terminal",
   "/terminal/glyph-strip/any",
 ];
