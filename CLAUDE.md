@@ -68,7 +68,7 @@ A recipe is one document: a step tree with stable ids, its source part and its l
 
 The server runs at home on the owner's Umbrel as one Linux container; the backoffice answers on the home network only (ADR 0004). The owner's assistant reaches one path, `/mcp`, from the internet with a key (ADR 0011).
 
-The private store is one SQLite file on the server's data volume, the server its only writer, backed up nightly as a text dump to a private repo; recipes change only through import with review, except that the owner's assistant can add new ones, and leave only when the owner deletes them (ADR 0008, ADR 0011).
+The private store is one SQLite file on the server's data volume, the server its only writer, backed up nightly as a text dump to a private repo; the source's part of a recipe changes only through import with review, and its additions also on its page; the owner's assistant can add new recipes, and only the owner deletes them (ADR 0008, ADR 0011).
 
 ## Public code, private data
 
@@ -82,7 +82,7 @@ The repo is public under MIT. Recipe content and the owner's data stay out of it
 
 ## Domain rules (carried over from japanese-batch-kitchen)
 
-- **Recipes.** Quantities and methods are the source author's: transcribe, don't improve. This project's additions are labelled as such: batch ratings, keep times, air-fryer notes and session ordering on recipes; shop routing on ingredients.
+- **Recipes.** Quantities and methods are the source author's: transcribe, don't improve. This project's additions are labelled as such: batch ratings, keep times, utensils and air-fryer notes on recipes; shop routing on ingredients.
 - **Diet rules are data.** The owner's diet excludes shellfish, and surimi counts as shellfish. A recipe that breaks a diet rule is dropped or adapted, and the adaptation is labelled.
 - **Credit and link, don't copy.** Every recipe credits its author, and links to its source when it has a link. No copied video stills, thumbnails or audio.
 - **Units and language.** Metric units. English UI, and one name per ingredient.
