@@ -76,7 +76,6 @@ function tofuRiceBowl(id: string): RecipeDocument {
       displayOrder: ["s0", "s1", "s2", "s3"],
     },
     additions: {
-      category: "rice",
       batchRating: "batch hero",
       keepTime: { days: 2, note: "Tofu 4 days; rice 2 days" },
       servings: 2,
@@ -106,7 +105,6 @@ test("a fixture JBK checkout imports into ADR 0006 documents, reporting ids and 
   const bowl = recipes.get(7);
   assert.deepEqual(bowl, tofuRiceBowl(bowl?.id ?? ""));
   assert.deepEqual(recipes.get(9)?.additions, {
-    category: "side",
     batchRating: "cook fresh",
     keepTime: { note: "Eat fresh" },
     handsOnMinutes: 5,

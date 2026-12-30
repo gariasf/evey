@@ -21,7 +21,6 @@
     "displayOrder": ["simmer", "dissolve"]
   },
   "additions": {
-    "category": "soup",
     "batchRating": "cook fresh",
     "keepTime": { "days": 1 },
     "handsOnMinutes": 5

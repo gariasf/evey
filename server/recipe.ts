@@ -63,7 +63,6 @@ export type RecipeDocument = {
     notes?: string[];
   };
   additions: {
-    category?: string;
     batchRating?: "batch hero" | "batch OK" | "cook fresh";
     keepTime?: { days?: number; note?: string };
     servings?: number;
@@ -71,7 +70,6 @@ export type RecipeDocument = {
     airFryerNote?: string;
     traditionalVersion?: string;
     tip?: string;
-    sessionOrdering?: string;
     utensils?: string[];
     adaptation?: string;
   };

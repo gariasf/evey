@@ -259,6 +259,11 @@ export function openStore(path: string) {
       '$.source.reference.link', json_extract(document, '$.source.reference.video')
     ) WHERE json_extract(document, '$.schemaVersion') = 1`,
   );
+  database.exec(
+    `UPDATE recipes SET document = json_remove(document, '$.additions.category', '$.additions.sessionOrdering')
+    WHERE json_extract(document, '$.additions.category') IS NOT NULL
+      OR json_extract(document, '$.additions.sessionOrdering') IS NOT NULL`,
+  );
   const insertIngredient = database.prepare(
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );

@@ -38,7 +38,6 @@
     "displayOrder": ["batter", "fold", "heat", "cook", "finish"]
   },
   "additions": {
-    "category": "main",
     "batchRating": "cook fresh",
     "servings": 2,
     "handsOnMinutes": 20,

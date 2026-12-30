@@ -1129,17 +1129,21 @@ async function rulesTold(apps: ReturnType<typeof freshApps>): Promise<string> {
   return (await toolAnswer(apps, "how_to_write_a_recipe")).rules;
 }
 
-test("the assistant is told the rules Add a recipe's prompt gives, and to send the documents instead of answering with one", async () => {
-  const apps = freshApps();
+async function rulesInPrompt(apps: ReturnType<typeof freshApps>): Promise<string> {
   const page = await (await apps.backoffice.request("/recipes/add")).text();
   const [, shared = assert.fail("no rules in the prompt")] =
     page.match(/(THE SOURCE&#39;S PART[\s\S]*?)\n\nTHE RECIPE\n/) ?? [];
-  const sharedText = shared
+  return shared
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
+}
+
+test("the assistant is told the rules Add a recipe's prompt gives, and to send the documents instead of answering with one", async () => {
+  const apps = freshApps();
+  const sharedText = await rulesInPrompt(apps);
   const rules = await rulesTold(apps);
   assert.ok(rules.endsWith(sharedText));
   const opening = rules.slice(0, -sharedText.length);
@@ -1148,6 +1152,20 @@ test("the assistant is told the rules Add a recipe's prompt gives, and to send t
   assert.doesNotMatch(opening, /nothing else/);
   assert.ok(rules.includes("\nsoy-sauce: soy sauce\n"));
   assert.ok(rules.includes(`${apps.store.excludedFoods().join(", ")}.`));
+});
+
+test("the prompt and the assistant's rules ask for one utensil per entry in the same words, and for no dish category or session ordering", async () => {
+  const apps = freshApps();
+  const page = await (await apps.backoffice.request("/recipes/add")).text();
+  const rules = await rulesTold(apps);
+  for (const dropped of ["category", "sessionOrdering"]) {
+    assert.ok(!page.includes(dropped), `${dropped} in the prompt`);
+    assert.ok(!rules.includes(dropped), `${dropped} in the rules`);
+  }
+  const utensilRule =
+    /^- utensils .*one item per entry.*never two as alternatives.*only what the dish can't be made without\.$/m;
+  const [inRules = assert.fail("no utensil rule")] = rules.match(utensilRule) ?? [];
+  assert.equal((await rulesInPrompt(apps)).match(utensilRule)?.[0], inRules);
 });
 
 test("the rules follow a new ingredient and a food allowed again, and name the shops as Kitchen does", async () => {
@@ -1246,7 +1264,6 @@ function appsWithMarkedRecipes() {
         airFryerNote: "secret",
         traditionalVersion: "secret",
         tip: "secret",
-        sessionOrdering: "secret",
         adaptation: "secret",
       },
     };
