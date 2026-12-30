@@ -10,6 +10,10 @@ evey is a kitchen terminal on the fridge door and the backoffice behind it, for 
 The dedicated screen on the fridge door that shows the plan and its recipes, and runs sessions.
 _Avoid_: device, screen, display, kiosk
 
+**Firmware**:
+The terminal's own program. evey carries it and the terminal installs it by itself; what a screen shows is the server's.
+_Avoid_: update (that is evey's, which the owner presses on the Umbrel), app
+
 **Backoffice**:
 Where recipes, the pantry and plans are edited, from a phone or a computer.
 _Avoid_: admin, dashboard, web app
