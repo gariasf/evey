@@ -34,7 +34,8 @@ Amended 2026-12-26 ([owner's decision](https://github.com/gariasf/evey/issues/2#
   - full or partial refresh;
   - the next wake, and how long a press keeps the terminal awake (added 2026-12-08, [#115](https://github.com/gariasf/evey/issues/115));
   - the Move stops;
-  - the glyph strip's name.
+  - the glyph strip's name;
+  - the firmware to install, when there is one (see Firmware updates; added 2026-12-30).
 
   Until 2026-12-26 they also carried each timer slot and the timer that Next starts ([owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676)).
 
@@ -82,6 +83,18 @@ None (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/iss
 - **Reconnecting is the firmware's job.** Arduino-ESP32 3.3.13 stops reconnecting after one AUTH_FAIL (#21), so the firmware retries whatever the reason: after 1 s, then doubling to 30 s.
 - **The network runs in its own task,** with short timeouts (about 1 s to connect, 3 s for a reply), so the keys never wait on it.
 
+### Firmware updates
+
+Added 2026-12-30 ([M7 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8227202490)). Until M7's tickets land, firmware is flashed over USB.
+
+- **The terminal installs its own firmware from the server.** The server's image carries it, so the owner presses Update on the Umbrel and nothing else. The firmware's version is worked out from what it is built from, and the terminal sends its own with every request.
+- **Only when nobody is cooking.** The server names new firmware only in its reply to a wake the terminal scheduled, with home showing, no session open and the battery not low. A key pressed during the download cancels it and does its usual job, and the next scheduled wake tries again.
+- **A firmware that can't reach the server goes back** to the one before. It has 5 minutes to get a reply. The bootloader goes back by itself when an unconfirmed firmware resets, but not when it wakes from deep sleep (`CONFIG_BOOTLOADER_SKIP_VALIDATE_IN_DEEP_SLEEP` in core 3.3.13), so the firmware goes back itself before it would sleep. One that went back is not tried again; the next release replaces it.
+- **The server keeps working with the firmware before the one it carries,** because the terminal updates later than the server, or not at all.
+- **The terminal shows nothing about it.** Home flashes once as it restarts. When the terminal is still on the old firmware a day later, Week says so.
+- **Firmware is not signed.** Someone on the home network who poses as the server could install firmware of their own. That network already reaches a backoffice with no login. Signing would add a private key to keep in CI and never lose; it comes back if people the owner doesn't trust use the network.
+- *Not chosen:* installing only at night, which would hold every fix back until morning.
+
 ### Firmware
 
 - **Our own, MIT, on Seeed_GFX2** ([ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md)), built with arduino-cli on Arduino-ESP32 core 3.3.13. The core and the library are pinned. PNG decoding uses the ROM's inflate, and no other firmware library is added.
@@ -90,7 +103,7 @@ None (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/iss
 
 ## Consequences
 
-- **No auto light sleep.** Stock core 3.3.13 ships without `CONFIG_PM_ENABLE` (#21), so an awake session runs with power save off. Suppose [Current draw through a cooking session on the E1001](https://github.com/gariasf/evey/issues/40) finds that misses ADR 0005's week per charge. ADR 0005's fallback comes first: a cable or a larger battery. After that comes a core rebuilt with power management on, through pioarduino's hybrid compile or ESP-IDF with Arduino as a component. Neither was checked here.
+- **No auto light sleep.** Stock core 3.3.13 ships without `CONFIG_PM_ENABLE` (#21), so an awake session runs with power save off. Suppose the days between charges in real use miss ADR 0005's week per charge (amended 2026-12-30, [M7 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8227202490): [#40](https://github.com/gariasf/evey/issues/40) was to measure the current). ADR 0005's fallback comes first: a cable or a larger battery. After that comes a core rebuilt with power management on, through pioarduino's hybrid compile or ESP-IDF with Arduino as a component. Neither was checked here.
 - **Feedback after a wake:**
   - **A Move that wakes the terminal on home** should answer in under a second, with no network involved (estimated from #21's stage times, not measured).
   - **A Next, Grid or Back that wakes it** waits for Wi-Fi: 3.1 s at the median from deep sleep to first frame on the owner's network, up to 16 s when the first fetch stalled (#21).
@@ -101,8 +114,8 @@ None (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/iss
 
   ADR 0004's question of what the terminal shows while the host is down is answered above.
 - **Screens are drawn for this protocol.** Highlights are inverted rectangles, and the "as of" stamp's corner stays clear.
-- **Reconnect time is measured when the network layer is built.** That ticket's acceptance criteria include a router power-cycle during a session, timed from the last reply to the first frame after it.
+- **Reconnect time after a router power-cycle is not measured** (amended 2026-12-30, [M7 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8227202490): the network layer's ticket was to measure it, and the owner waived it in [#56](https://github.com/gariasf/evey/issues/56)). `drive.py <port> reconnect` times it if the terminal is ever slow or stuck after a router restart.
 - **Not decided here:**
-  - OTA updates; until then, firmware is flashed over USB.
+  - Firmware updates without USB. Decided since: see Firmware updates (amended 2026-12-30, [M7 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8227202490)).
   - When an abandoned session ends. Decided since (amended 2026-12-20, [#169](https://github.com/gariasf/evey/issues/169)): after 12 h with no press, counted from when a walk-away step's minutes are over (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/issues/2#issuecomment-8090295676): a running timer held it open), and the session still takes the fresh ingredients it used out of the pantry ([ADR 0002](0002-terminal-concept-card-led-step-screen-on-three-keys.md), [ADR 0007](0007-the-pantry-is-on-hand-or-not-and-leftovers-age-out.md)).
   - The screens themselves.

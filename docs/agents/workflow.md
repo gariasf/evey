@@ -18,6 +18,7 @@ Any other choice the agent makes itself and states, with its reason, in the PR b
   - Fog is charted into tickets when the milestone before it nears exit.
   - While the live milestone waits only on the owner, agents work the next one if it is charted. Milestones still close in order.
   - A ticket placed at a later milestone's charting carries the `fog` label and stays off the frontier.
+- **After the last milestone.** Work starts from trouble met while cooking, through `/triage`. The owner opens a new milestone when several of those point the same way.
 - **Exit criteria.** A milestone's exit criteria are commands plus observable results, written on the milestone before its first ticket opens.
   - It closes when every criterion has been run and its output pasted on the milestone.
   - "Looks done" never closes a milestone.
