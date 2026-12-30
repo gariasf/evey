@@ -147,7 +147,10 @@ const additionNames = {
   utensils: "the utensils",
 } satisfies Record<keyof RecipeDocument["additions"], string>;
 
-function namesOfChanged(held: RecipeDocument["additions"], pasted: RecipeDocument["additions"]) {
+function changedAdditionsText(
+  held: RecipeDocument["additions"],
+  pasted: RecipeDocument["additions"],
+) {
   const names = (Object.keys(additionNames) as (keyof typeof additionNames)[])
     .filter((addition) => !isDeepStrictEqual(held[addition], pasted[addition]))
     .map((addition) => additionNames[addition]);
@@ -402,7 +405,7 @@ function reviewPage(
 ) {
   const heldName = (replaces ?? store.recipe(recipe.id))?.source.name.english;
   const losesLink = replaces?.source.reference.link && !recipe.source.reference.link;
-  const changedAdditions = replaces && namesOfChanged(replaces.additions, recipe.additions);
+  const changedAdditions = replaces && changedAdditionsText(replaces.additions, recipe.additions);
   const standing = replaces
     ? [
         `This replaces ${heldName}, which evey already has.`,
