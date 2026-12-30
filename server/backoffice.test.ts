@@ -714,14 +714,17 @@ test("a recipe is credited by its place in the series when it has one and by its
   );
 });
 
+function additionsShown(page: string) {
+  const [, ours] = page.match(/<section class="ours">([\s\S]*?)<\/section>/) ?? [];
+  return linesUnder("Added by evey, not the source", `<main>${ours}</main>`);
+}
+
 test("a recipe's page shows our additions under a heading that says they are ours", async () => {
-  const oursOn = async (recipeId: string) => {
-    const page = await (await backoffice.request(`/recipes/${recipeId}`)).text();
-    const [, ours] = page.match(/<section class="ours">([\s\S]*?)<\/section>/) ?? [];
-    return linesUnder("Added by evey, not the source", `<main>${ours}</main>`);
-  };
+  const oursOn = async (recipeId: string) =>
+    additionsShown(await (await backoffice.request(`/recipes/${recipeId}`)).text());
   const italics = "Above, what is in italics is evey's too.";
   assert.deepEqual(await oursOn("fixture-chicken-vegetable-curry"), [
+    "Change",
     "Batch rating: batch hero",
     "Keeps: 4 days. Freezes well in portions.",
     "Servings: 4 at ×1",
@@ -730,12 +733,14 @@ test("a recipe's page shows our additions under a heading that says they are our
     italics,
   ]);
   assert.deepEqual(await oursOn("fixture-chicken-cabbage-pancake"), [
+    "Change",
     "Batch rating: cook fresh",
     "Servings: 2 at ×1",
     "Air fryer: Reheat at 180 °C for 4 minutes.",
     italics,
   ]);
   assert.deepEqual(await oursOn("fixture-plain-rice"), [
+    "Change",
     "Batch rating: batch hero",
     "Keeps: 1 day.",
     italics,
@@ -2793,11 +2798,14 @@ async function editOnKitchen(
 }
 
 function formFields(page: string) {
-  const inputs = [...page.matchAll(/<input type="(?:text|number)" name="(\w+)" value="(.*?)"/g)];
+  const inputs = [...page.matchAll(/<input type="(?:text|number)" name="([\w.]+)" value="(.*?)"/g)];
   const selects = [...page.matchAll(/<select name="(\w+)">(.*?)<\/select>/g)].map(
     ([, name, options]) => [name, name, options.match(/value="([^"]*)" selected/)?.[1] ?? ""],
   );
-  return Object.fromEntries([...inputs, ...selects].map(([, name, value]) => [name, value]));
+  const longTexts = [...page.matchAll(/<textarea name="([\w.]+)"[^>]*>([^<]*)</g)];
+  return Object.fromEntries(
+    [...inputs, ...selects, ...longTexts].map(([, name, value]) => [name, value]),
+  );
 }
 
 test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and Shopping show them", async () => {
@@ -3065,4 +3073,249 @@ test("an ingredient or a shop posted from another site is refused", async () => 
   }
   assert.equal(store.ingredient("cabbage")?.owner?.staple, false);
   assert.ok(store.shops().some(({ name }) => name === "market"));
+});
+
+// The form behind a recipe page's Change link as a browser would post it, with the given fields changed.
+async function changeAdditions(
+  { page, post }: ReturnType<typeof freshBackoffice>,
+  recipeId: string,
+  changes: Record<string, string> = {},
+) {
+  const [, path] =
+    (await page(`/recipes/${recipeId}`)).match(/<a [^>]*href="([^"]*)">Change</) ??
+    assert.fail(`no way to change ${recipeId}`);
+  return post(path, { ...formFields(await page(path)), ...changes });
+}
+
+const curryId = "fixture-chicken-vegetable-curry";
+
+test("a recipe's form opens with what evey added, and each addition changed there reads with its new value on the recipe's page and on the form, with the rest of the document as it was", async () => {
+  let expected: Record<string, string> = {
+    batchRating: "batch hero",
+    handsOnMinutes: "30",
+    utensils: "wooden spatula, grater",
+    airFryerNote: "",
+    "keepTime.days": "4",
+    "keepTime.note": "Freezes well in portions.",
+    servings: "4",
+    tip: "",
+  };
+  const changes: [Record<string, string>, string][] = [
+    [{ batchRating: "batch OK" }, "Batch rating: batch OK"],
+    [{ handsOnMinutes: "42.5" }, "about 65 min · 42.5 hands-on · batch OK"],
+    [{ utensils: "ladle, grater" }, "Utensils: ladle, grater"],
+    [{ airFryerNote: "Crisp it at 200 °C." }, "Air fryer: Crisp it at 200 °C."],
+    [{ "keepTime.days": "1" }, "Keeps: 1 day. Freezes well in portions."],
+    [{ "keepTime.note": "Best the day after." }, "Keeps: 1 day. Best the day after."],
+    [{ servings: "6" }, "Servings: 6 at ×1"],
+    [{ tip: 'Salt it late & "lightly".' }, "Tip: Salt it late &amp; &quot;lightly&quot;."],
+  ];
+  const backofficeApp = freshBackoffice();
+  const { store, page } = backofficeApp;
+  const before = store.recipe(curryId) ?? assert.fail("no curry");
+  const formPath = `/recipes/${curryId}/additions`;
+  assert.deepEqual(formFields(await page(formPath)), expected);
+  for (const [change, shown] of changes) {
+    const saved = await changeAdditions(backofficeApp, curryId, change);
+    assert.equal(saved.status, 303, shown);
+    assert.equal(saved.headers.get("location"), `/recipes/${curryId}`);
+    const recipePage = await page(`/recipes/${curryId}`);
+    assert.ok(
+      linesShown(recipePage).some((line) => line.includes(shown)),
+      shown,
+    );
+    expected = { ...expected, ...change };
+    const fields = formFields(await page(formPath));
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, unescaped(value)])),
+      expected,
+    );
+  }
+  const { source, additions } = store.recipe(curryId) ?? assert.fail("no curry");
+  assert.deepEqual(source, before.source);
+  assert.equal(additions.traditionalVersion, before.additions.traditionalVersion);
+});
+
+test("emptying a field removes that addition and nothing else", async () => {
+  const everyAddition = {
+    batchRating: "batch OK",
+    handsOnMinutes: "20",
+    utensils: "ladle",
+    airFryerNote: "Reheat at 180 °C.",
+    "keepTime.days": "2",
+    "keepTime.note": "Keep it covered.",
+    servings: "3",
+    tip: "Rest it a minute.",
+  };
+  const removals: [string, string[]][] = [
+    ["Batch rating", ["batchRating"]],
+    ["Utensils", ["utensils"]],
+    ["Air fryer", ["airFryerNote"]],
+    ["Keeps", ["keepTime.days", "keepTime.note"]],
+    ["Servings", ["servings"]],
+    ["Tip", ["tip"]],
+  ];
+  const pancakeId = "fixture-chicken-cabbage-pancake";
+  const backofficeApp = freshBackoffice();
+  const shownNow = async () => additionsShown(await backofficeApp.page(`/recipes/${pancakeId}`));
+  const before = backofficeApp.store.recipe(pancakeId) ?? assert.fail("no pancake");
+  for (const [label, names] of removals) {
+    await changeAdditions(backofficeApp, pancakeId, everyAddition);
+    const shownBefore = await shownNow();
+    assert.ok(shownBefore.some((line) => line.startsWith(`${label}: `)));
+    const emptied = Object.fromEntries(names.map((name) => [name, " "]));
+    assert.equal((await changeAdditions(backofficeApp, pancakeId, emptied)).status, 303);
+    assert.deepEqual(
+      await shownNow(),
+      shownBefore.filter((line) => !line.startsWith(`${label}: `)),
+    );
+  }
+  const { source, additions } = backofficeApp.store.recipe(pancakeId) ?? assert.fail("no pancake");
+  assert.deepEqual(source, before.source);
+  assert.equal(additions.adaptation, before.additions.adaptation);
+});
+
+test("utensils are saved without empty entries or repeats, and Kitchen lists each", async () => {
+  const backofficeApp = freshBackoffice();
+  await changeAdditions(backofficeApp, porkId, { utensils: "mortar, , grater,mortar" });
+  assert.deepEqual(backofficeApp.store.recipe(porkId)?.additions.utensils, ["mortar", "grater"]);
+  const { lines } = foldShown("equipment", await backofficeApp.page("/kitchen"));
+  assert.deepEqual(lines.slice(-3), ["✓ grater", "✓ mortar", "✓ wooden spatula"]);
+});
+
+test("a value the form can't take is refused with the reason, and changes and logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  const held = backofficeApp.store.recipe(porkId);
+  const refusals: [Record<string, string>, string][] = [
+    [{ handsOnMinutes: "" }, "Hands-on minutes should be a number above 0."],
+    [{ handsOnMinutes: "0" }, "Hands-on minutes should be a number above 0."],
+    [{ "keepTime.days": "0.5" }, "Days it keeps should be a whole number above 0."],
+    [{ batchRating: "batch fine" }, "Batch rating should be batch hero or batch OK or cook fresh."],
+    [{ servings: "0" }, "Servings at ×1 should be a number above 0."],
+    [{ servings: "two", tip: "Slice it thin." }, "Servings at ×1 should be a number above 0."],
+  ];
+  for (const [change, reason] of refusals) {
+    const refused = await changeAdditions(backofficeApp, porkId, change);
+    assert.equal(refused.status, 400, reason);
+    assert.ok(linesShown(await refused.text()).includes(reason), reason);
+  }
+  assert.deepEqual(backofficeApp.store.recipe(porkId), held);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
+});
+
+test("a Save that changes an addition logs it once, and one that changes nothing logs nothing", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  const riceId = "fixture-plain-rice";
+  const rice = store.recipe(riceId) ?? assert.fail("no rice");
+  const withNoUtensils = { ...rice, additions: { ...rice.additions, utensils: [] } };
+  assert.deepEqual(store.importRecipe(withNoUtensils), []);
+  for (const { id } of store.recipes()) await changeAdditions(backofficeApp, id);
+  assert.deepEqual(inputKindsLogged(store), []);
+  const change = { tip: "Rinse it.\r\nThen soak it.", servings: "3" };
+  await changeAdditions(backofficeApp, riceId, change);
+  await changeAdditions(backofficeApp, riceId, change);
+  assert.equal(store.recipe(riceId)?.additions.tip, "Rinse it.\nThen soak it.");
+  assert.deepEqual(inputKindsLogged(store), ["additions changed"]);
+});
+
+test("a Save leaves an addition whose field was not touched exactly as held, a utensil with a comma in its name included", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store } = backofficeApp;
+  const pork = store.recipe(porkId) ?? assert.fail("no pork");
+  const oddAdditions = {
+    ...pork.additions,
+    utensils: ["whisk, or a fork", "grater", "grater"],
+    keepTime: { note: "Keep it cold.\nEat it soon." },
+    airFryerNote: " Reheat it. ",
+  };
+  assert.deepEqual(store.importRecipe({ ...pork, additions: oddAdditions }), []);
+  await changeAdditions(backofficeApp, porkId);
+  assert.deepEqual(inputKindsLogged(store), []);
+  await changeAdditions(backofficeApp, porkId, { tip: "Slice it thin." });
+  assert.deepEqual(store.recipe(porkId)?.additions, { ...oddAdditions, tip: "Slice it thin." });
+  await changeAdditions(backofficeApp, porkId, { utensils: "whisk, fork, grater" });
+  assert.deepEqual(store.recipe(porkId)?.additions.utensils, ["whisk", "fork", "grater"]);
+});
+
+test("while a recipe is any dish of the open session its page says when it can be changed, in place of the link, and a posted form changes nothing; once the session ends it saves", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store, page, post } = backofficeApp;
+  const path = `/recipes/${porkId}/additions`;
+  const form = { ...formFields(await page(path)), tip: "Slice it thin." };
+  const held = store.recipe(porkId);
+  const pork = { recipeId: porkId, stepsDone: ["grate"], roundsDone: 0 };
+  const pickle = { recipeId: cucumberId, stepsDone: [], roundsDone: 0 };
+  for (const session of [pork, { ...pickle, otherDishes: [pork] }]) {
+    store.saveSession({ ...session, idleFrom: fixedNow });
+    const cookingPage = await page(`/recipes/${porkId}`);
+    assert.doesNotMatch(cookingPage, />Change</);
+    assert.equal(
+      additionsShown(cookingPage)[0],
+      "It is being cooked: you can change these once the session ends.",
+    );
+    const refused = await post(path, form);
+    assert.equal(refused.status, 409);
+    assert.ok((await refused.text()).includes("it is being cooked"));
+    assert.deepEqual(store.recipe(porkId), held);
+  }
+  assert.deepEqual(inputKindsLogged(store), []);
+  store.endSession(fixedNow);
+  assert.equal((await changeAdditions(backofficeApp, porkId, form)).status, 303);
+  assert.equal(store.recipe(porkId)?.additions.tip, "Slice it thin.");
+});
+
+test("a recipe kept out of can cook now only by a utensil that is not owned is in it once that utensil is taken off the recipe", async () => {
+  const backofficeApp = await weekWithOnHand(...porkBowl);
+  const pork = "Ginger pork rice bowl";
+  await backofficeApp.tapOnEquipment("grater");
+  const before = pickerGroups(await backofficeApp.page("/week"));
+  assert.ok(before["The rest"].includes(`${pork} | needs: grater`));
+  await changeAdditions(backofficeApp, porkId, { utensils: "" });
+  const after = pickerGroups(await backofficeApp.page("/week"));
+  assert.ok(after["Can cook now"].includes(pork));
+});
+
+test("new hands-on minutes move a recipe out of a time chip it no longer fits", async () => {
+  const backofficeApp = freshBackoffice();
+  const porkUnder = async (within: string) =>
+    pickerListed(await backofficeApp.page(`/week?within=${within}`)).filter((line) =>
+      line.startsWith("Ginger pork"),
+    );
+  assert.equal((await porkUnder("20")).length, 1);
+  await changeAdditions(backofficeApp, porkId, { handsOnMinutes: "25" });
+  assert.deepEqual(await porkUnder("20"), []);
+  assert.deepEqual(await porkUnder("30"), [
+    "Ginger pork rice bowl: about 25 min · 25 hands-on · batch OK",
+  ]);
+});
+
+test("a held recipe that names a food excluded since can be changed", async () => {
+  const backofficeApp = freshBackoffice();
+  await backofficeApp.post("/kitchen/diet-rules", { exclude: "ginger" });
+  const saved = await changeAdditions(backofficeApp, porkId, { tip: "Slice it thin." });
+  assert.equal(saved.status, 303);
+  assert.equal(backofficeApp.store.recipe(porkId)?.additions.tip, "Slice it thin.");
+});
+
+test("the form of a recipe evey doesn't hold answers 404, opened or posted", async () => {
+  const { post, store } = freshBackoffice();
+  const path = "/recipes/none-such/additions";
+  const opened = await backoffice.request(path);
+  assert.equal(opened.status, 404);
+  assert.match(await opened.text(), /href="\/recipes">Back to Recipes</);
+  assert.equal((await post(path, { handsOnMinutes: "5" })).status, 404);
+  assert.equal((await post(path, {})).status, 404);
+  assert.deepEqual(inputKindsLogged(store), []);
+});
+
+test("a change to a recipe's additions posted from another site is refused", async () => {
+  const held = store.recipe(porkId);
+  const response = await backoffice.request(`/recipes/${porkId}/additions`, {
+    method: "POST",
+    headers: { Origin: "https://elsewhere.example" },
+    body: new URLSearchParams({ handsOnMinutes: "5" }),
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(store.recipe(porkId), held);
 });

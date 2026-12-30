@@ -107,7 +107,10 @@ a.chevron { width: var(--tap-target); line-height: var(--tap-target); margin-rig
 .detail { display: block; }
 .on-hand { flex: none; margin-left: auto; color: var(--have); font-size: 0.85rem; }
 .ours { border: 1px dashed var(--field-edge); border-radius: var(--corner); padding: 0 12px 0.6rem; margin-top: 1.75rem; }
-.ours h2 { margin: 0.7rem 0 0; }
+.ours .title-row { flex-wrap: wrap; margin: 0.4rem 0 0; }
+.ours :is(h2, p) { margin: 0; }
+/* Leaves room beside it for a link, and none for a sentence. */
+.ours h2 { flex: 1 1 60%; }
 .ours .read { background: none; border: 0; padding: 0; }
 
 button, .control { min-width: var(--tap-target); min-height: var(--tap-target); padding: 0 0.7rem; border: 1px solid var(--field-edge); border-radius: var(--corner); background: var(--sheet); font-weight: 600; touch-action: manipulation; cursor: pointer; }
@@ -151,6 +154,7 @@ input[type="search"] { margin-bottom: 0.5rem; }
 select { -webkit-appearance: none; appearance: none; padding-right: 2.2rem; text-overflow: ellipsis; background: var(--sheet) var(--select-arrow) right 0.8rem center / 0.8rem no-repeat; }
 textarea { min-height: 12rem; padding: 0.7rem; }
 .prompt { min-height: 7rem; color: var(--quiet); }
+.note { min-height: 5rem; }
 form.stacked { display: grid; gap: 0.9rem; }
 form.stacked > p { margin: 0 4px; }
 form.stacked > h2 { margin-bottom: 0; }
