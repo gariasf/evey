@@ -1461,6 +1461,62 @@ test("review says when a correction takes away the recipe's link to its source, 
   assert.ok(dropped.review.includes(warning));
 });
 
+const additionsNamed = (review: string) => review.match(/This also changes [^.]*\./)?.[0];
+
+test("review names each addition a correction changes, adds or leaves out", async () => {
+  const backofficeApp = freshBackoffice();
+  const mixed = await correctionOf(backofficeApp, porkId, ({ additions }) => {
+    additions.batchRating = "cook fresh";
+    additions.airFryerNote = "Crisp it at 200 °C.";
+    delete additions.tip;
+  });
+  assert.equal(
+    additionsNamed(mixed.review),
+    "This also changes the batch rating, the air-fryer note and the tip.",
+  );
+  const others = await correctionOf(backofficeApp, porkId, ({ additions }) => {
+    additions.handsOnMinutes = 25;
+    additions.adaptation = "Pork in place of beef.";
+    additions.keepTime = { days: 3 };
+    additions.servings = 3;
+    additions.traditionalVersion = "Fry it in lard.";
+    additions.utensils = ["grater", "mortar"];
+  });
+  assert.equal(
+    additionsNamed(others.review),
+    "This also changes the hands-on minutes, the adaptation, how long it keeps, the servings, the traditional version and the utensils.",
+  );
+});
+
+test("review says nothing about additions when a correction changes only a step, or when the recipe is new", async () => {
+  const backofficeApp = freshBackoffice();
+  const { review } = await correctionOf(backofficeApp, porkId, ({ source }) => {
+    source.steps[0].text = "Grate the ginger finely";
+  });
+  assert.ok(review.includes("This replaces Ginger pork rice bowl"));
+  assert.equal(additionsNamed(review), undefined);
+  const pasted = JSON.stringify(toastDocument());
+  const newRecipe = await (await backofficeApp.post("/recipes/review", { pasted })).text();
+  assert.ok(newRecipe.includes("Not in evey yet."));
+  assert.equal(additionsNamed(newRecipe), undefined);
+});
+
+test("a document copied before the owner changed the batch rating has it named in review, and approving it brings back the document's rating", async () => {
+  const backofficeApp = freshBackoffice();
+  const { store, page } = backofficeApp;
+  const copied = JSON.parse(documentOnPage(await page(`/recipes/${porkId}`)));
+  await changeAdditions(backofficeApp, porkId, { batchRating: "cook fresh" });
+  const { review, approve } = await correctionOf(backofficeApp, porkId, (document) => {
+    Object.assign(document, copied);
+    document.source.steps[0].text = "Grate the ginger finely";
+  });
+  assert.equal(additionsNamed(review), "This also changes the batch rating.");
+  assert.equal(store.recipe(porkId)?.additions.batchRating, "cook fresh");
+  assert.equal((await approve()).status, 303);
+  assert.equal(store.recipe(porkId)?.additions.batchRating, "batch OK");
+  assert.equal(store.recipe(porkId)?.source.steps[0].text, "Grate the ginger finely");
+});
+
 test("a corrected recipe replaces the held one under its id, logs it once, and stays planned at its multiplier", async () => {
   const backofficeApp = freshBackoffice();
   const { store, page } = backofficeApp;
