@@ -2,23 +2,22 @@
 // arduino-cli, so `--upload -p <port>` flashes it too.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 const board = "esp32:esp32:XIAO_ESP32S3:PSRAM=opi,CDCOnBoot=cdc";
-// The core offers 460800 only on Linux and macOS, and 512000 only on Windows.
-const uploadSpeed = process.platform === "win32" ? 512000 : 460800;
+// The core offers other speeds on Windows.
+const uploadSpeedBaud = process.platform === "win32" ? 512000 : 460800;
 
 function output(command: string, ...commandArguments: string[]): string {
   return execFileSync(command, commandArguments, { encoding: "utf8" }).trim();
 }
 
-/** Changes with the sketch, the board, and the installed core and library. */
 function workOutVersion(): string {
   const boardDetails = output("arduino-cli", "board", "details", "--json", "--fqbn", board);
   const coreVersion = JSON.parse(boardDetails).version;
   const library = `${output("arduino-cli", "config", "get", "directories.user")}/libraries/Seeed_GFX2`;
-  const describeCommit = ["describe", "--always", "--dirty", "--abbrev=40", "--exclude=*"];
-  const libraryCommit = output("git", "-C", library, ...describeCommit);
+  const commitOptions = ["--always", "--dirty", "--abbrev=40", "--exclude=*"];
+  const libraryCommit = output("git", "-C", library, "describe", ...commitOptions);
   // Must leave out what CI's runtime_sources leaves out.
   const sources = readdirSync("firmware")
     .filter((name) => name !== "drive.py" && !name.startsWith("."))
@@ -29,12 +28,13 @@ function workOutVersion(): string {
 }
 
 const version = workOutVersion();
+rmSync("build/firmware/version", { force: true });
 const compile = spawnSync(
   "arduino-cli",
   [
     "compile",
     "--quiet",
-    `--fqbn=${board},UploadSpeed=${uploadSpeed}`,
+    `--fqbn=${board},UploadSpeed=${uploadSpeedBaud}`,
     `--build-property=compiler.cpp.extra_flags=-DFIRMWARE_VERSION="${version}"`,
     "--build-path=build/firmware",
     ...process.argv.slice(2),

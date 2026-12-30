@@ -99,7 +99,7 @@ Added 2026-12-30 ([M7 charting](https://github.com/gariasf/evey/issues/2#issueco
 
 - **Our own, MIT, on Seeed_GFX2** ([ADR 0005](0005-the-terminal-is-a-reterminal-e1001.md)), built with arduino-cli on Arduino-ESP32 core 3.3.13. The core and the library are pinned. PNG decoding uses the ROM's inflate, and no other firmware library is added.
 - **The core is LGPL-2.1.** Publishing the firmware's MIT source lets anyone relink it.
-- **`npm run verify` builds the firmware** with arduino-cli, in the stage that evey's image takes it from ([ADR 0009](0009-the-server-is-typescript-on-node-rendering-with-headless-chromium.md)).
+- **`npm run verify` builds the firmware** with arduino-cli, in the stage that evey's image takes it from ([ADR 0009](0009-the-server-is-typescript-on-node-rendering-with-headless-chromium.md); amended 2026-12-30, [#338](https://github.com/gariasf/evey/issues/338)).
 
 ## Consequences
 

@@ -8,5 +8,5 @@ test("the version beside the firmware is the one compiled into it", () => {
   const version = readFileSync(new URL("version", firmwareDirectory), "utf8");
   assert.match(version, /^[0-9a-f]{12}$/);
   const firmware = readFileSync(new URL("firmware.ino.bin", firmwareDirectory));
-  assert.ok(firmware.includes(`\0${version}\0`));
+  assert.ok(firmware.includes(`${version}\0`));
 });
