@@ -3,3 +3,5 @@ node_modules
 fixtures/diffs
 docs
 data
+build
+firmware/drive.py

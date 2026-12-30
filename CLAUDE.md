@@ -54,9 +54,9 @@ Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/a
 
 ## Stack
 
-The server is TypeScript run directly by Node 24 (erasable syntax only), with Hono and server-rendered pages for the backoffice. Frames come from a long-lived headless Chromium with fontconfig anti-aliasing off, so they are only right in the Linux image. One Dockerfile builds the host's `runtime` image and a `verify` image that adds the firmware toolchain; development and `npm run verify` use `verify`. The dependencies are the ones ADR 0009 lists; adding one is a roadmap decision (ADR 0009).
+The server is TypeScript run directly by Node 24 (erasable syntax only), with Hono and server-rendered pages for the backoffice. Frames come from a long-lived headless Chromium with fontconfig anti-aliasing off, so they are only right in the Linux image. One Dockerfile builds the host's `runtime` image and a `verify` image that adds the checks; development and `npm run verify` use `verify`. The firmware both carry is built in stages of its own, the only ones with its toolchain. The dependencies are the ones ADR 0009 lists; adding one is a roadmap decision (ADR 0009).
 
-Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++), `fixtures/` (fixture recipes and golden PNGs), `host/` (the wizard that moves the server to the Umbrel, from M1), with `package.json` and `Dockerfile` at the root. The backoffice is `server/backoffice.ts` plus one file per section in `server/backoffice/`, each holding that section's page and routes.
+Layout, created in M0: `server/` (TypeScript), `firmware/` (the terminal's C++ and the command that builds it into `build/`), `fixtures/` (fixture recipes and golden PNGs), `host/` (the wizard that moves the server to the Umbrel, from M1), with `package.json` and `Dockerfile` at the root. The backoffice is `server/backoffice.ts` plus one file per section in `server/backoffice/`, each holding that section's page and routes.
 
 The terminal is a Seeed reTerminal E1001 running our own MIT firmware on Seeed_GFX2 (ADR 0005).
 

@@ -15,7 +15,10 @@ Seeed_GFX display(Seeed_Product::reTerminal_E1001);
 Preferences preferences;
 WiFiClient client;
 
-constexpr char firmwareVersion[] = "0.1.0";
+#ifndef FIRMWARE_VERSION
+#define FIRMWARE_VERSION "unversioned"
+#endif
+constexpr char firmwareVersion[] = FIRMWARE_VERSION;
 constexpr char mdnsSuffix[] = ".local";
 constexpr uint8_t clockPin = 7;
 constexpr uint8_t misoPin = 8;

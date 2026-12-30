@@ -78,8 +78,10 @@ jobs:
       - name: Offer the image to the Umbrel as an update
         working-directory: store/guillem-evey
         run: |
-          # Keep in step with the Dockerfile: every COPY source of its runtime target, and what filters them.
-          runtime_sources=(Dockerfile .dockerignore package.json package-lock.json server fixtures/store)
+          # Keep in step with the Dockerfile: every COPY source of its runtime target
+          # and of the stages it takes from, and what filters them.
+          runtime_sources=(Dockerfile .dockerignore package.json package-lock.json LICENSE server fixtures/store
+            firmware ':(exclude)firmware/drive.py')
           offered_version=$(yq '.version' umbrel-app.yml)
           if git -C "$GITHUB_WORKSPACE/evey" diff --quiet "$offered_version...$GITHUB_SHA" -- "${runtime_sources[@]}"; then
             echo "The runtime image's sources are unchanged since $offered_version: nothing to offer"

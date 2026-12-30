@@ -132,12 +132,15 @@ arduino-cli compile --upload -p /dev/cu.usbserial-10 \
 
 ## Flash and set up evey's firmware
 
+`npm run firmware` builds evey's firmware into `build/firmware` and prints its version, as `firmware=e5b796f39626`. With `--upload` it flashes it too:
+
 ```sh
 npm run firmware -- --upload -p /dev/cu.usbserial-10
 "$(brew --prefix esptool)/libexec/bin/python" -I firmware/drive.py /dev/cu.usbserial-10 \
   setup ~/.config/evey/wifi "$(scutil --get LocalHostName).local"
 ```
 
+- **The version** comes from everything in `firmware/` but `drive.py`, the board's options, and the core and Seeed_GFX2 as they are installed. The same commit with the versions of "Tools, once" gives the version in evey's image, on the Mac and on Windows. The board prints it as `ready firmware=…` and in `status`, and sends it with every request. A firmware built with `arduino-cli` alone says `unversioned`.
 - **Start the server first** (`npm run serve`): setup mints the terminal's token with `npm run token`, then resets the board, which fetches its first frame.
 - **The Wi-Fi file** sits outside the repo: the SSID on line 1, the password on line 2, mode 600. The script sends it to the board and never prints it.
 - **The fourth argument is the server's name.** A name ending in `.local` is looked up over mDNS each time Wi-Fi comes up and after a request fails to connect (ADR 0010); anything else is used as an address or a DNS name. When the lookup fails, the board uses the last address that answered for that name. A Mac whose `/Library/Preferences/com.apple.mDNSResponder.plist` sets `NoMulticastAdvertisements` never answers for its own name, so pass its address instead, `"$(ipconfig getifaddr en0)"`, and run setup again when the router reboots and the address changes.
@@ -167,15 +170,15 @@ npm run firmware -- --upload -p /dev/cu.usbserial-10
 - **What the panel shows:** `drive.py <port> frame <file.png>` saves the frame the board last drew, with the stamp it added, as an 800×480 1-bit PNG. `drive.py <port> frame <file.png> saved` saves the frame the board kept in flash at its last sleep, which is what the panel showed while it slept. From a reset until the next sleep the board has none to send, and logs `frame_failed reason=unsaved`. The dump takes about 9 s, and the board does nothing else meanwhile; log lines that land between its rows are printed. Opening the port usually resets the board, so a frame that depends on what came before is saved by the command that made it, as `press` does.
 - **Reconnect:** `drive.py <port> reconnect` times a router power-cycle. It runs on the Mac only: it asks `ipconfig getifaddr` and `route` for addresses and speaks with `say`. While it runs, the board's server name is `evey.local`, and the driver answers mDNS for that name with the Mac's current address, for a Mac that sets `NoMulticastAdvertisements`. It shows one frame, then says "Unplug now" aloud and in its output. After the router stops answering it presses Next every 2 s, which the board ignores while one press is unanswered, and says "Plug it back in now" 20 s later. It ends at the first frame after a failed press or after the router answers again, and prints `reconnect last_reply_to_frame_s=… router_back_to_frame_s=… presses=… failed=… retries_ms=… host_address_before=… after=… changed=yes|no`. `changed=no` means the Mac kept its address, so the run didn't show a lookup of a new one. On the way out it sets the server name back to the Mac's address.
 
-On Windows, in Git Bash. Untested on Windows: `setup`, `latency` and sending other lines. Tested: the compile, the upload at 512000 baud, `status` and `reset` (#156).
+On Windows, in Git Bash. Untested on Windows: `npm run firmware`, `setup`, `latency` and sending other lines. Tested: `arduino-cli`'s compile and upload at 512000 baud, `status` and `reset` (#156).
 
 ```sh
-arduino-cli compile --upload -p COM3 \
-  --fqbn esp32:esp32:XIAO_ESP32S3:PSRAM=opi,CDCOnBoot=cdc,UploadSpeed=512000 firmware
+npm run firmware -- --upload -p COM3
 ~/esptool/Scripts/python -I -X utf8 firmware/drive.py COM3 setup ~/.config/evey/wifi <server-address> "$(npm run --silent token)"
 ```
 
-- **Not `npm run firmware`.** Its board names `UploadSpeed=460800`, which the ESP32 core offers only on Linux and macOS, so on Windows it stops with `invalid value '460800' for option 'UploadSpeed'`. Windows offers 115200, 230400, 256000, 512000 and 921600. Verify compiles the firmware in Linux, so this touches only an upload from Windows. The first compile on Windows took 6.5 minutes.
+- **The upload speed** is 512000 on Windows and 460800 elsewhere, which `npm run firmware` picks by itself. The ESP32 core offers 460800 only on Linux and macOS, and stops on Windows with `invalid value '460800' for option 'UploadSpeed'`; there it offers 115200, 230400, 256000, 512000 and 921600. The first compile on Windows took 6.5 minutes.
+- **The same version as in evey's image** needs LF line endings (`docs/windows.md`).
 - **Pass the token** as the fifth argument. `drive.py` mints one by running `npm` without a shell, and Windows finds no `npm` that way.
 - **The server's address** for a server on the PC is in `docs/windows.md`.
 
