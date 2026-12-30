@@ -135,6 +135,25 @@ function ourAdditions({ additions }: RecipeDocument) {
     .map(([label, text]) => html`<li><span><b>${label}:</b> ${text}</span></li>`);
 }
 
+const additionNames = {
+  handsOnMinutes: "the hands-on minutes",
+  adaptation: "the adaptation",
+  batchRating: "the batch rating",
+  keepTime: "how long it keeps",
+  servings: "the servings",
+  airFryerNote: "the air-fryer note",
+  traditionalVersion: "the traditional version",
+  tip: "the tip",
+  utensils: "the utensils",
+} satisfies Record<keyof RecipeDocument["additions"], string>;
+
+function namesOfChanged(held: RecipeDocument["additions"], pasted: RecipeDocument["additions"]) {
+  const names = (Object.keys(additionNames) as (keyof typeof additionNames)[])
+    .filter((addition) => !isDeepStrictEqual(held[addition], pasted[addition]))
+    .map((addition) => additionNames[addition]);
+  return new Intl.ListFormat("en-GB").format(names);
+}
+
 const recipePath = (recipeId: string) => `/recipes/${encodeURIComponent(recipeId)}`;
 const additionsPath = (recipeId: string) => `${recipePath(recipeId)}/additions`;
 
@@ -383,8 +402,15 @@ function reviewPage(
 ) {
   const heldName = (replaces ?? store.recipe(recipe.id))?.source.name.english;
   const losesLink = replaces?.source.reference.link && !recipe.source.reference.link;
+  const changedAdditions = replaces && namesOfChanged(replaces.additions, recipe.additions);
   const standing = replaces
-    ? `This replaces ${heldName}, which evey already has.${losesLink ? " It no longer links to its source." : ""}`
+    ? [
+        `This replaces ${heldName}, which evey already has.`,
+        losesLink && "It no longer links to its source.",
+        changedAdditions && `This also changes ${changedAdditions}.`,
+      ]
+        .filter(Boolean)
+        .join(" ")
     : heldName
       ? `evey already has this as ${heldName}, and approving it changes nothing.`
       : "Not in evey yet.";
