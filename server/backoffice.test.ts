@@ -884,8 +884,8 @@ test("approving a pasted document whose id evey doesn't hold adds it under an id
 test("a pasted document that still holds a dish category and a session ordering reaches review, and joins without them", async () => {
   const backofficeApp = freshBackoffice();
   const { additions, ...document } = toastDocument();
-  const older = { ...additions, category: "side", sessionOrdering: "Start it first." };
-  const pasted = JSON.stringify({ ...document, additions: older });
+  const olderAdditions = { ...additions, category: "side", sessionOrdering: "Start it first." };
+  const pasted = JSON.stringify({ ...document, additions: olderAdditions });
   assert.equal((await backofficeApp.post("/recipes/review", { pasted })).status, 200);
   const approval = await backofficeApp.post("/recipes/approve", { pasted });
   assert.equal(approval.status, 303);

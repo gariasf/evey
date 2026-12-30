@@ -1162,7 +1162,8 @@ test("the prompt and the assistant's rules ask for one utensil per entry in the 
     assert.ok(!page.includes(dropped), `${dropped} in the prompt`);
     assert.ok(!rules.includes(dropped), `${dropped} in the rules`);
   }
-  const utensilRule = /^- utensils .*one item per entry.*never two as alternatives.*only what .*$/m;
+  const utensilRule =
+    /^- utensils .*one item per entry.*never two as alternatives.*only what the dish can't be made without\.$/m;
   const [inRules = assert.fail("no utensil rule")] = rules.match(utensilRule) ?? [];
   assert.equal((await rulesInPrompt(apps)).match(utensilRule)?.[0], inRules);
 });
