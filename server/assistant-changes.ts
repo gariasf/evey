@@ -1,5 +1,5 @@
-// What the assistant says is on hand or out: finds the ingredients its names mean, adds the foods evey
-// doesn't hold, changes them in the store, and answers what became of each name.
+// What the assistant says is on hand or out, or is one food under two names: finds the ingredients its
+// names mean, adds the foods evey doesn't hold, changes the store, and answers what became of each name.
 import { holdsOnly, isKind, isText } from "./assistant-recipes.ts";
 import { kitchenIngredients } from "./backoffice/kitchen.ts";
 import {
@@ -10,10 +10,12 @@ import {
   joinedAs,
   type KindAndShop,
 } from "./new-ingredients.ts";
-import type { Ingredient } from "./recipe.ts";
+import type { HeldIngredient, Ingredient } from "./recipe.ts";
 import type { Shop, Store } from "./store.ts";
 
 type NewFood = KindAndShop & { name: string };
+type NamesToLink = { nameThatStays: string; otherName: string };
+type NameToSeparate = { otherName: string };
 type NamesToChange = { putOnHand?: string[]; takeOut?: string[]; newIngredients?: NewFood[] };
 
 const isListOf = (isItem: (value: unknown) => boolean) => (value: unknown) =>
@@ -110,4 +112,56 @@ export function changeWhatIsOnHand(
       inBothLists: namesOf([...inBothLists]),
     },
   };
+}
+
+export function areNamesToLink(given: unknown): given is NamesToLink {
+  const isValidByField = { nameThatStays: isText, otherName: isText };
+  return holdsOnly(given, isValidByField, Object.keys(isValidByField));
+}
+
+export function isNameToSeparate(given: unknown): given is NameToSeparate {
+  return holdsOnly(given, { otherName: isText }, ["otherName"]);
+}
+
+// The one ingredient a name or a key means, or why there isn't one.
+function oneNamed(ingredients: Ingredient[], givenName: string, whyNone: string) {
+  const fitting = ingredientsNamed(ingredients, givenName);
+  if (fitting.length === 0) return whyNone;
+  if (fitting.length === 1) return fitting[0];
+  const withKey = fitting.find(({ key }) => key === givenName);
+  const keys = keysOf(fitting).join(" or ");
+  return withKey ?? `${givenName} fits several: name one by its key, ${keys}`;
+}
+
+function oneShown(held: HeldIngredient[], givenName: string) {
+  const shown = held.map(({ otherNames: _otherNames, ...ingredient }): Ingredient => ingredient);
+  const [linkedTo] = ingredientsNamed(held, givenName);
+  const whyNone = linkedTo
+    ? `${givenName} is already another name of ${linkedTo.name}`
+    : `evey has no ingredient called ${givenName}`;
+  return oneNamed(shown, givenName, whyNone);
+}
+
+export function linkTwoNames(store: Store, now: Date, { nameThatStays, otherName }: NamesToLink) {
+  const held = nameableIngredients(store, now);
+  const staying = oneShown(held, nameThatStays);
+  if (typeof staying === "string") return { notLinked: staying };
+  const other = oneShown(held, otherName);
+  if (typeof other === "string") return { notLinked: other };
+  if (staying.key === other.key) {
+    return { notLinked: `both names are of one ingredient, ${staying.name}` };
+  }
+  store.linkNames(other.key, staying.key, now);
+  const otherNames = store.ingredient(staying.key)?.otherNames ?? [];
+  return { linked: { name: staying.name, otherNames: namesOf(otherNames) } };
+}
+
+export function separateTwoNames(store: Store, now: Date, { otherName }: NameToSeparate) {
+  const otherNames = nameableIngredients(store, now).flatMap((held) => held.otherNames ?? []);
+  const whyNone = `${otherName} is not another name of any ingredient`;
+  const other = oneNamed(otherNames, otherName, whyNone);
+  if (typeof other === "string") return { notSeparated: other };
+  const staying = store.ingredient(other.key) ?? other;
+  store.separateNames(other.key, "assistant separated", now);
+  return { separated: namesOf([staying, other]) };
 }

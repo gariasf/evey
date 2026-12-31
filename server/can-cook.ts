@@ -2,7 +2,12 @@
 // order. pantry.ts holds the on-hand rules and owned.ts what counts as owned.
 import { dayOf } from "./days.ts";
 import { notOwned } from "./owned.ts";
-import { byEnglishName, type Ingredient, type RecipeDocument } from "./recipe.ts";
+import {
+  byEnglishName,
+  type Ingredient,
+  type IngredientLine,
+  type RecipeDocument,
+} from "./recipe.ts";
 import type { Store } from "./store.ts";
 import { timeToEatingMinutes } from "./time-to-eating.ts";
 
@@ -33,7 +38,7 @@ export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): 
   return store
     .recipes()
     .map((recipe) => {
-      const { missing, goesWithout } = missingIngredients(recipe, notOnHandByKey);
+      const { missing, goesWithout } = missingIngredients(store, recipe, notOnHandByKey);
       const itemsNotOwned = notOwned(store, recipe);
       return {
         recipe,
@@ -58,12 +63,16 @@ export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): 
     );
 }
 
-function missingIngredients(recipe: RecipeDocument, notOnHandByKey: Map<string, Ingredient>) {
+function missingIngredients(
+  store: Store,
+  recipe: RecipeDocument,
+  notOnHandByKey: Map<string, Ingredient>,
+) {
   const lines = recipe.source.ingredients.filter((line) => line.subRecipeId === undefined);
-  const neededKeys = new Set(
-    lines.filter(({ optional }) => !optional).map((line) => line.ingredientKey),
-  );
-  const optionalKeys = new Set(lines.map((line) => line.ingredientKey)).difference(neededKeys);
+  const keysOf = (someLines: IngredientLine[]) =>
+    new Set(someLines.map((line) => store.shownKey(line.ingredientKey)));
+  const neededKeys = keysOf(lines.filter(({ optional }) => !optional));
+  const optionalKeys = keysOf(lines).difference(neededKeys);
   const notOnHand = (keys: Set<string>) =>
     [...keys].flatMap((key) => notOnHandByKey.get(key) ?? []);
   return { missing: notOnHand(neededKeys), goesWithout: notOnHand(optionalKeys) };

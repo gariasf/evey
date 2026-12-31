@@ -1,6 +1,6 @@
 // How a food evey doesn't hold joins as an ingredient: whether evey holds its name, the key it gets, and
 // its owner half, the assistant's choice included. recipe-import.ts reads the ones a recipe brings.
-import type { Ingredient, OwnerHalf } from "./recipe.ts";
+import type { HeldIngredient, Ingredient, OwnerHalf } from "./recipe.ts";
 import { plainText, type Shop } from "./store.ts";
 
 export type KindAndShop = { kind?: "staple" | "fresh"; shop?: string };
@@ -18,16 +18,21 @@ function keyFor(name: string): string | undefined {
   return isKey(key) ? key : undefined;
 }
 
-// The ingredients called this, in any letter case. Without any, those whose name makes the same key,
-// and without those the one that has it.
-export function ingredientsNamed<Held extends Ingredient>(ingredients: Held[], givenName: string) {
+// The ingredients called this, also as another name, in any letter case. Without any, those whose name
+// makes the same key, and without those the one that has it.
+export function ingredientsNamed<Held extends HeldIngredient>(
+  ingredients: Held[],
+  givenName: string,
+) {
+  const withNameThat = (fits: (named: Ingredient) => boolean) =>
+    ingredients.filter((ingredient) => [ingredient, ...(ingredient.otherNames ?? [])].some(fits));
   const name = plainText(tidyName(givenName));
-  const called = ingredients.filter((ingredient) => plainText(ingredient.name) === name);
+  const called = withNameThat((named) => plainText(named.name) === name);
   const key = keyFor(givenName);
   if (called.length > 0 || key === undefined) return called;
-  const spelledAlike = ingredients.filter((ingredient) => keyFor(ingredient.name) === key);
+  const spelledAlike = withNameThat((named) => keyFor(named.name) === key);
   if (spelledAlike.length > 0) return spelledAlike;
-  return ingredients.filter((ingredient) => keyFor(ingredient.key) === key);
+  return withNameThat((named) => keyFor(named.key) === key);
 }
 
 // Undefined for a name that makes no key: one with no letters, or with some a key can't hold.

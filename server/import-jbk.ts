@@ -213,7 +213,7 @@ for (const [key, [name, , shop, buyCode]] of Object.entries(shippedSet.ingredien
     key: ingredientKey(key),
     name,
     units: unitsByIngredientKey[key],
-    owner: store.ingredient(ingredientKey(key))?.owner ?? {
+    owner: store.ingredientWithKey(ingredientKey(key))?.owner ?? {
       ...(shop !== "-" && { shop }),
       staple: stapleByBuyCode[buyCode],
     },
