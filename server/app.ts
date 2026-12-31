@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { createBackoffice } from "./backoffice.ts";
 import { type Clock, plausibleTime } from "./clock.ts";
+import type { Firmware } from "./firmware.ts";
 import { createMcp } from "./mcp.ts";
 import { encodePng } from "./png.ts";
 import type { Rectangle, Renderer } from "./renderer.ts";
@@ -24,6 +25,7 @@ export const terminalHeaders = {
   utcOffsetMinutes: "Utc-Offset-Minutes",
   nextWakeSeconds: "Next-Wake-Seconds",
   stayAwakeSeconds: "Stay-Awake-Seconds",
+  firmwareToInstall: "Firmware-To-Install",
 } as const;
 
 export const tokenScheme = "Bearer";
@@ -75,6 +77,7 @@ export function createApp(
   store: Store,
   clock: Clock,
   lastBackup: () => Date | undefined = () => undefined,
+  firmware?: Firmware,
 ) {
   let renderedGlyphStrip: ReturnType<typeof renderGlyphStrip> | undefined;
   function loadGlyphStrip() {
@@ -111,6 +114,10 @@ export function createApp(
         context.req.header(terminalHeaders.batteryMillivolts) || NaN,
       );
       if (Number.isFinite(batteryMillivolts)) store.recordBatteryMillivolts(batteryMillivolts);
+      const reportedVersion = context.req.header(terminalHeaders.firmwareVersion);
+      if (firmware && reportedVersion) {
+        store.recordFirmware(reportedVersion === firmware.version, clock());
+      }
       const presses = (await context.req.text())
         .split("\n")
         .filter((line) => line.trim() !== "")
@@ -163,6 +170,16 @@ export function createApp(
       const now = clock();
       // Must match what the firmware's requestScheduledFrame sends.
       const scheduledWake = context.req.header(terminalHeaders.wakeReason) === "refresh";
+      const session = store.session(now);
+      const offersFirmware =
+        firmware !== undefined &&
+        reportedVersion &&
+        reportedVersion !== firmware.version &&
+        scheduledWake &&
+        presses.length === 0 &&
+        shown.home &&
+        !session &&
+        !store.batteryLow();
       return context.body(frame, 200, {
         "Content-Type": "image/png",
         [terminalHeaders.frameId]: frameId,
@@ -172,8 +189,9 @@ export function createApp(
         [terminalHeaders.utcOffsetMinutes]: String(-clock().getTimezoneOffset()),
         [terminalHeaders.nextWakeSeconds]: String(longestSleepSeconds),
         [terminalHeaders.stayAwakeSeconds]: String(
-          store.session(now) ? stayAwakeSeconds.inSession : stayAwakeSeconds.betweenSessions,
+          session ? stayAwakeSeconds.inSession : stayAwakeSeconds.betweenSessions,
         ),
+        ...(offersFirmware && { [terminalHeaders.firmwareToInstall]: firmware.version }),
         Date: clock().toUTCString(),
       });
     })
@@ -184,6 +202,10 @@ export function createApp(
         "Content-Type": "image/png",
         [terminalHeaders.glyphs]: glyphs,
       });
+    })
+    .get("/terminal/firmware/:version", (context) => {
+      if (context.req.param("version") !== firmware?.version) return context.notFound();
+      return context.body(firmware.bytes, 200, { "Content-Type": "application/octet-stream" });
     });
   return {
     terminal,

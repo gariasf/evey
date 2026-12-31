@@ -18,7 +18,8 @@ import {
   weekPickerPath,
 } from "./page.ts";
 
-const backupStaleMs = 3 * 24 * 60 * 60 * 1000;
+const dayMs = 24 * 60 * 60 * 1000;
+const backupStaleMs = 3 * dayMs;
 
 function cookedLabel(timesCooked: number) {
   if (timesCooked === 0) return "";
@@ -69,6 +70,9 @@ function weekPage(
   const backupDay = lastBackup?.toISOString().slice(0, 10);
   const backupStale =
     lastBackup === undefined || now.getTime() - lastBackup.getTime() >= backupStaleMs;
+  const oldFirmwareSince = store.oldFirmwareSince();
+  const missedFirmware =
+    oldFirmwareSince !== undefined && now.getTime() - oldFirmwareSince.getTime() >= dayMs;
   const session = store.session(now);
   const dishCount = session ? dishesOf(session).length : 0;
   const cookingLabel =
@@ -110,6 +114,7 @@ ${lines.length > 0 ? html`<ul class="lines">${lines}</ul>` : emptyFirstGroup}</s
     "week",
     html`<h1>Week</h1>
 ${store.batteryLow() && html`<p role="alert"><b>Low battery:</b> charge the terminal.</p>`}
+${missedFirmware && html`<p role="alert"><b>Old firmware:</b> the terminal still hasn't installed the new one.</p>`}
 ${backupDay === undefined ? html`<p role="alert"><b>No backup yet.</b></p>` : backupStale && html`<p role="alert"><b>Backup stale:</b> last pushed ${backupDay}.</p>`}
 ${cookingLabel && html`<form method="post" action="/session/end" class="cooking"><span><span class="quiet">Cooking now</span><b>${cookingLabel}</b></span><button>End session</button></form>`}
 <div class="columns"><section class="keeps-in-view">

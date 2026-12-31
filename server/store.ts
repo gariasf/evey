@@ -251,6 +251,7 @@ export function openStore(path: string) {
   addColumnIfMissing("session", "other_dishes", "TEXT NOT NULL DEFAULT '[]'");
   addColumnIfMissing("session", "batch_session", "TEXT");
   addColumnIfMissing("terminal", "battery_millivolts", "INTEGER");
+  addColumnIfMissing("terminal", "old_firmware_since", "TEXT");
   database.exec(`
     DELETE FROM opened WHERE screen IN ('put away', 'leftover detail');
     DELETE FROM trail WHERE id <= (SELECT max(id) FROM trail WHERE json_extract(entry, '$.leftoverId') IS NOT NULL);
@@ -363,6 +364,11 @@ export function openStore(path: string) {
   const selectAssistantKeyHash = database.prepare("SELECT 1 FROM assistant_key WHERE key_hash = ?");
   const updateBattery = database.prepare("UPDATE terminal SET battery_millivolts = ?");
   const selectBattery = database.prepare("SELECT battery_millivolts FROM terminal");
+  const startOldFirmware = database.prepare(
+    "UPDATE terminal SET old_firmware_since = ? WHERE old_firmware_since IS NULL",
+  );
+  const clearOldFirmware = database.prepare("UPDATE terminal SET old_firmware_since = NULL");
+  const selectOldFirmware = database.prepare("SELECT old_firmware_since FROM terminal");
   const replaceFrame = database.prepare("INSERT OR REPLACE INTO frames (id, shown) VALUES (?, ?)");
   const selectFrame = database.prepare("SELECT shown FROM frames WHERE id = ?");
   const selectLastSequence = database.prepare(
@@ -1062,6 +1068,15 @@ export function openStore(path: string) {
     batteryLow(): boolean {
       const millivolts = selectBattery.get()?.battery_millivolts;
       return typeof millivolts === "number" && millivolts < lowBatteryMillivolts;
+    },
+    recordFirmware(isCarriedVersion: boolean, at: Date) {
+      if (isCarriedVersion) clearOldFirmware.run();
+      else startOldFirmware.run(at.toISOString());
+    },
+    // The first request since the terminal last reported the firmware evey carries.
+    oldFirmwareSince(): Date | undefined {
+      const since = selectOldFirmware.get()?.old_firmware_since;
+      return typeof since === "string" ? new Date(since) : undefined;
     },
     opened(): Opened {
       const row = selectOpened.get();

@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { lastBackup, startNightlyBackup } from "./backup.ts";
 import { systemClock } from "./clock.ts";
+import { carriedFirmware } from "./firmware.ts";
 import { listenAddress } from "./listen-address.ts";
 import { createRenderer } from "./renderer.ts";
 import { openLiveOrFixtureStore } from "./store.ts";
@@ -10,8 +11,12 @@ import { openLiveOrFixtureStore } from "./store.ts";
 const liveStorePath = process.env.EVEY_LIVE_STORE_PATH;
 const store = openLiveOrFixtureStore(liveStorePath);
 console.log(`evey time zone ${Intl.DateTimeFormat().resolvedOptions().timeZone}`);
-const { terminal, backoffice, mcp } = createApp(createRenderer(), store, systemClock, () =>
-  liveStorePath ? lastBackup(dirname(liveStorePath)) : undefined,
+const { terminal, backoffice, mcp } = createApp(
+  createRenderer(),
+  store,
+  systemClock,
+  () => (liveStorePath ? lastBackup(dirname(liveStorePath)) : undefined),
+  carriedFirmware(),
 );
 if (liveStorePath) startNightlyBackup(liveStorePath, systemClock);
 const mcpAddress = process.env.EVEY_MCP_ADDRESS;
