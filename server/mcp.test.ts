@@ -133,6 +133,23 @@ test("what is on hand names every ingredient Kitchen lists, follows a tap there,
   assert.ok(!answerAfter.notOnHand.includes("egg"));
 });
 
+test("an ingredient on hand stays so on Kitchen and for the assistant once the only recipe that used it is deleted, and the assistant can still change it", async () => {
+  const apps = freshApps();
+  await tapOnKitchen(apps, "put-on cucumber");
+  const deletedAt = new Date("2026-12-06T18:30:00Z");
+  assert.ok(apps.store.deleteRecipes(["fixture-cucumber-pickle"], deletedAt));
+  const usesCucumber = apps.store
+    .recipes()
+    .some(({ source }) => source.ingredients.some((line) => line.ingredientKey === "cucumber"));
+  assert.equal(usesCucumber, false);
+  assert.deepEqual(await keysOnHand(apps), ["cucumber"]);
+  assert.ok((await onHandAnswer(apps)).onHand.includes("cucumber"));
+
+  assert.deepEqual((await changeAnswer(apps, { takeOut: ["cucumber"] })).takenOut, ["cucumber"]);
+  assert.deepEqual(await keysOnHand(apps), []);
+  assert.ok((await onHandAnswer(apps)).notOnHand.includes("cucumber"));
+});
+
 async function appsWithLapsedSession() {
   const apps = freshApps();
   await tapOnKitchen(apps, "put-on cucumber");
@@ -336,6 +353,9 @@ const nothingChanged = {
   notApplied: { unknown: [], fitsSeveral: [], inBothLists: [] },
 };
 
+const toAddFrom = (shopNames: string) =>
+  `for a food evey doesn't have, name it in English and give its kind and shop in newIngredients, the shop one of ${shopNames}`;
+
 async function toolAnswer(apps: ReturnType<typeof freshApps>, name: string, given: object = {}) {
   const call = request("tools/call", { name, arguments: given });
   const { result } = await (await apps.post(call)).json();
@@ -393,7 +413,11 @@ test("a shelf name an older store holds is a name evey doesn't have", async () =
   apps.store.putIngredient({ ...egg, owner });
   assert.deepEqual(await changeAnswer(apps, { putOnHand: ["Large ones"], takeOut: [] }), {
     ...nothingChanged,
-    notApplied: { ...nothingChanged.notApplied, unknown: ["Large ones"] },
+    notApplied: {
+      ...nothingChanged.notApplied,
+      unknown: ["Large ones"],
+      toAdd: toAddFrom("supermarket, market, asian-grocer"),
+    },
   });
   assert.deepEqual(await keysOnHand(apps), []);
 });
@@ -418,6 +442,7 @@ test("an unknown name, one that fits two ingredients and one in both lists chang
     flaggedOut: ["salt"],
     notApplied: {
       unknown: ["dragon fruit", "eggz"],
+      toAdd: toAddFrom("supermarket, market, asian-grocer"),
       fitsSeveral: [{ name: "ROOT ginger", ingredients: ["root ginger", "Root ginger"] }],
       inBothLists: ["cucumber"],
     },
@@ -433,6 +458,114 @@ test("an ingredient with no shop stays on hand, and the answer says it always is
     alwaysOnHand: ["cooked rice", "water"],
   });
   assert.ok((await onHandAnswer(apps)).onHand.includes("water"));
+});
+
+const olives = { name: "black olives", kind: "fresh", shop: "The MARKET" };
+
+function appsWithNamedShops() {
+  const apps = freshApps();
+  apps.store.saveShops(apps.store.shops().map(({ id }) => ({ id, name: `The ${id}` })));
+  return apps;
+}
+
+test("one call puts a food evey has and a new one on hand, and the answer says what the new one joined as", async () => {
+  const apps = appsWithNamedShops();
+  const answer = await changeAnswer(apps, {
+    putOnHand: ["egg", "Black olives", "sesame oil"],
+    takeOut: ["salt"],
+    newIngredients: [olives, { name: "sesame oil", kind: "staple", shop: "The asian-grocer" }],
+  });
+  assert.deepEqual(answer, {
+    ...nothingChanged,
+    putOnHand: ["egg", "black olives", "sesame oil"],
+    flaggedOut: ["salt"],
+    newIngredients: [
+      { name: "black olives", kind: "fresh", shop: "The market" },
+      { name: "sesame oil", kind: "staple", shop: "The asian-grocer" },
+    ],
+  });
+  assert.deepEqual(await keysOnHand(apps), ["black-olives", "egg", "sesame-oil"]);
+  assert.ok((await onHandAnswer(apps)).onHand.includes("black olives"));
+  assert.deepEqual(apps.store.ingredient("sesame-oil")?.owner, {
+    staple: true,
+    shop: "asian-grocer",
+  });
+  apps.passSeconds(6 * daySeconds);
+  assert.deepEqual(await keysOnHand(apps), ["egg", "sesame-oil"]);
+});
+
+test("a new food with no kind, or a shop evey doesn't have, is not added, the answer says what to give, and the rest applies", async () => {
+  const undecided = [
+    [],
+    [{ name: "black olives", shop: "The market" }],
+    [{ name: "black olives", kind: "fresh" }],
+    [{ ...olives, shop: "bakery" }],
+    [{ ...olives, name: "green olives" }],
+  ];
+  for (const newIngredients of undecided) {
+    const apps = appsWithNamedShops();
+    const { putOnHand, notApplied } = await changeAnswer(apps, {
+      putOnHand: ["black olives", "egg"],
+      newIngredients,
+    });
+    assert.ok(putOnHand.includes("egg"));
+    assert.deepEqual(notApplied, {
+      ...nothingChanged.notApplied,
+      unknown: ["black olives"],
+      toAdd: toAddFrom("The supermarket, The market, The asian-grocer"),
+    });
+    assert.equal(apps.store.ingredient("black-olives"), undefined);
+    assert.ok((await keysOnHand(apps)).includes("egg"));
+  }
+});
+
+test("a new food is added when only newIngredients names it, and not when the call also takes it out or its name makes no key", async () => {
+  const apps = appsWithNamedShops();
+  const answer = await changeAnswer(apps, {
+    takeOut: ["Sesame oil"],
+    newIngredients: [
+      olives,
+      { ...olives, name: "Black-Olives", kind: "staple" },
+      { ...olives, name: "sesame oil" },
+      { ...olives, name: "?!" },
+    ],
+  });
+  assert.deepEqual(answer.putOnHand, ["black olives"]);
+  assert.deepEqual(answer.newIngredients, [
+    { name: "black olives", kind: "fresh", shop: "The market" },
+  ]);
+  assert.deepEqual(answer.notApplied.unknown, ["?!"]);
+  assert.deepEqual(answer.notApplied.inBothLists, ["sesame oil"]);
+  assert.equal(apps.store.ingredient("sesame-oil"), undefined);
+});
+
+test("a kind and shop given for a food evey has put it on hand and leave it as it is", async () => {
+  const apps = freshApps();
+  const heldBefore = apps.store.ingredients();
+  const newIngredients = [{ name: "CABBAGE", kind: "staple", shop: "supermarket" }];
+  assert.deepEqual(await changeAnswer(apps, { newIngredients }), {
+    ...nothingChanged,
+    putOnHand: ["cabbage"],
+  });
+  assert.deepEqual(apps.store.ingredients(), heldBefore);
+});
+
+test("with no shops on Kitchen, a new food needs only its kind and is always on hand", async () => {
+  const apps = freshApps(openStore(join(temporaryDirectory, "no-shops-to-buy-at.sqlite")));
+  const undecided = await changeAnswer(apps, { putOnHand: ["olives"] });
+  assert.equal(
+    undecided.notApplied.toAdd,
+    "for a food evey doesn't have, name it in English and give its kind in newIngredients",
+  );
+  assert.deepEqual(
+    await changeAnswer(apps, { newIngredients: [{ name: "olives", kind: "fresh" }] }),
+    {
+      ...nothingChanged,
+      alwaysOnHand: ["olives"],
+      newIngredients: [{ name: "olives", kind: "fresh" }],
+    },
+  );
+  assert.deepEqual((await onHandAnswer(apps)).onHand, ["olives"]);
 });
 
 const daySeconds = 24 * 60 * 60;
@@ -499,6 +632,24 @@ test("the usage report counts the assistant's changes apart from the owner's tap
   assert.deepEqual(weekCounts(apps), countsOnce);
 });
 
+test("the usage report counts foods added on Kitchen and foods the assistant added, each under a kind of its own", async () => {
+  const apps = freshApps();
+  const newIngredients = [
+    { name: "black olives", kind: "fresh", shop: "market" },
+    { name: "sesame oil", kind: "staple", shop: "asian-grocer" },
+  ];
+  await changeAnswer(apps, { newIngredients });
+  await changeAnswer(apps, { newIngredients });
+  for (const name of ["capers", "Capers"]) {
+    await apps.backoffice.request("/kitchen/ingredients", {
+      method: "POST",
+      headers: { Origin: "http://localhost" },
+      body: new URLSearchParams({ name, kind: "staple", shop: "market" }),
+    });
+  }
+  assert.deepEqual(weekCounts(apps), { "ingredient added": 1, "assistant added": 2 });
+});
+
 test("a tick made before the assistant's change, and sent after it, is ignored", async () => {
   const apps = freshApps();
   const tickedMs = new Date("2026-12-06T18:30:00Z").getTime();
@@ -513,7 +664,7 @@ test("a tick made before the assistant's change, and sent after it, is ignored",
   assert.deepEqual(await keysOnHand(apps), []);
 });
 
-test("a change with anything but two lists of names is refused, and changes nothing", async () => {
+test("a change with anything but two lists of names and one of new ingredients is refused, and changes nothing", async () => {
   const apps = freshApps();
   const refused = [
     "egg",
@@ -522,6 +673,10 @@ test("a change with anything but two lists of names is refused, and changes noth
     { putOnHand: ["egg", 7] },
     { putOnHand: ["egg"], takeOut: null },
     { putOnHand: ["egg"], quantity: 2 },
+    { putOnHand: ["egg"], newIngredients: olives },
+    { putOnHand: ["egg"], newIngredients: [{ kind: "fresh", shop: "market" }] },
+    { putOnHand: ["egg"], newIngredients: [{ ...olives, kind: "frozen" }] },
+    { putOnHand: ["egg"], newIngredients: [{ ...olives, quantity: 2 }] },
   ];
   for (const given of refused) {
     const { result } = await (await apps.post(changeCall(given as object))).json();
@@ -1098,6 +1253,25 @@ test("a choice for an ingredient evey holds changes nothing", async () => {
   assert.deepEqual(apps.store.ingredient("egg"), eggBefore);
 });
 
+test("a recipe imported after its ingredient was put on hand counts it as on hand, on Week and for the assistant, and leaves its kind and shop as they were", async () => {
+  const apps = freshApps();
+  await changeAnswer(apps, {
+    putOnHand: ["cabbage"],
+    newIngredients: [{ name: "sesame dressing", kind: "fresh", shop: "market" }],
+  });
+  const addedBefore = apps.store.ingredient("sesame-dressing");
+  assert.deepEqual(addedBefore?.owner, { staple: false, shop: "market" });
+  const [{ imported }] = await importOutcomes(apps, saladDocument());
+  assert.deepEqual(imported.newIngredients, []);
+  assert.deepEqual(apps.store.ingredient("sesame-dressing"), addedBefore);
+  const { canCookNow } = await toolAnswer(apps, "what_can_be_cooked");
+  assert.deepEqual(
+    canCookNow.map(({ name }: { name: string }) => name),
+    ["Cabbage salad"],
+  );
+  assert.deepEqual((await namesInWeeksGroups(apps))[0], ["Cabbage salad"]);
+});
+
 test("with no shops on Kitchen, a new ingredient joins with none, and the rules name none", async () => {
   const apps = freshApps(openStore(join(temporaryDirectory, "no-shops.sqlite")));
   const keys = ["cabbage", "sesame-dressing"];
@@ -1193,7 +1367,7 @@ test("the example in the rules can be imported", async () => {
 const allowedFields = [
   ...["onHand", "notOnHand"],
   ...["putOnHand", "takenOut", "flaggedOut", "alreadySo", "alwaysOnHand"],
-  ...["notApplied", "unknown", "fitsSeveral", "ingredients", "inBothLists"],
+  ...["notApplied", "unknown", "fitsSeveral", "ingredients", "inBothLists", "toAdd"],
   ...["canCookNow", "oneItemAway", "theRest", "minutesToEating", "missing", "notOwned"],
   "goesWithout",
   ...["planned", "alreadyPlanned", "multiplier", "notPlanned", "ids"],
@@ -1214,6 +1388,13 @@ async function everyAnswer(apps: ReturnType<typeof freshApps>) {
   const calls: [string, object][] = [
     ["change_what_is_on_hand", { putOnHand: ["egg", "salt", "water", "tofu"], takeOut: ["miso"] }],
     ["change_what_is_on_hand", { putOnHand: ["egg", "eggz", "rice"], takeOut: ["rice"] }],
+    [
+      "change_what_is_on_hand",
+      {
+        putOnHand: ["capers"],
+        newIngredients: [{ name: "olives", kind: "fresh", shop: "market" }],
+      },
+    ],
     ["what_is_on_hand", {}],
     ["what_can_be_cooked", {}],
     ["plan_a_recipe", { recipe: "tofu miso soup", multiplier: 2 }],

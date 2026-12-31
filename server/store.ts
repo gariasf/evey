@@ -125,6 +125,8 @@ export const inputKinds = [
   "count changed",
   "batch session started",
   "additions changed",
+  "ingredient added",
+  "assistant added",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -620,6 +622,19 @@ export function openStore(path: string) {
     });
   }
 
+  // Adds a food with a key evey doesn't hold, on hand from that day.
+  function addIngredient(
+    newIngredient: Ingredient,
+    kind: "ingredient added" | "assistant added",
+    at: Date,
+  ) {
+    inTransaction(() => {
+      putIngredient(newIngredient);
+      putOnHand(newIngredient.key, at);
+      insertInput.run(kind, at.toISOString());
+    });
+  }
+
   // Says why these recipes can't be deleted together, if they can't.
   function deletionRefusal(ids: string[], at: Date): string | undefined {
     return inTransaction(() => {
@@ -643,6 +658,7 @@ export function openStore(path: string) {
   return {
     inTransaction,
     putIngredient,
+    addIngredient,
     ingredient,
     editIngredient(key: string, owner: OwnerHalf, at: Date) {
       inTransaction(() => {

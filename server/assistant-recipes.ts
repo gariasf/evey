@@ -2,14 +2,15 @@
 // and importing new ones. Its answers hold only what ADR 0011 lets the key read.
 import { isDeepStrictEqual } from "node:util";
 import { type CookGroup, cookOptions } from "./can-cook.ts";
-import type { OwnerHalf, RecipeDocument } from "./recipe.ts";
+import { choiceNeeded, chosenOwnerHalf, joinedAs, type KindAndShop } from "./new-ingredients.ts";
+import type { RecipeDocument } from "./recipe.ts";
 import { fitProblems, readPastedRecipe } from "./recipe-import.ts";
 import type { Renderer } from "./renderer.ts";
-import { multipliers, plainText, type Shop, type Store } from "./store.ts";
+import { multipliers, plainText, type Store } from "./store.ts";
 
 type CookLimit = { withinMinutes?: number };
 type RecipeToPlan = { recipe: string; multiplier?: number };
-type IngredientChoice = { key: string; kind: "staple" | "fresh"; shop?: string };
+type IngredientChoice = KindAndShop & { key: string };
 type RecipesToImport = { recipes: object[]; newIngredients?: IngredientChoice[] };
 
 export const mostRecipesPerImport = 5;
@@ -19,9 +20,11 @@ const isWholeFrom1 = (value: unknown) => Number.isInteger(value) && Number(value
 const isObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isText = (value: unknown) => typeof value === "string";
+export const isText = (value: unknown) => typeof value === "string";
 
-function holdsOnly(
+export const isKind = (value: unknown) => value === "staple" || value === "fresh";
+
+export function holdsOnly(
   given: unknown,
   isValidByField: Record<string, (value: unknown) => boolean>,
   neededFields: string[] = [],
@@ -101,11 +104,7 @@ export function planByNameOrId(
 }
 
 const isIngredientChoice = (value: unknown) =>
-  holdsOnly(
-    value,
-    { key: isText, kind: (kind) => kind === "staple" || kind === "fresh", shop: isText },
-    ["key", "kind"],
-  );
+  holdsOnly(value, { key: isText, kind: isKind, shop: isText }, ["key", "kind"]);
 
 export function areRecipesToImport(given: unknown): given is RecipesToImport {
   return holdsOnly(
@@ -120,18 +119,6 @@ export function areRecipesToImport(given: unknown): given is RecipesToImport {
     },
     ["recipes"],
   );
-}
-
-// Undefined without a choice, or when the owner has shops and the choice names none of them.
-function chosenOwnerHalf(
-  choice: IngredientChoice | undefined,
-  shops: Shop[],
-): OwnerHalf | undefined {
-  if (choice === undefined) return undefined;
-  const staple = choice.kind === "staple";
-  if (shops.length === 0) return { staple };
-  const shop = shops.find(({ name }) => plainText(name) === plainText(choice.shop ?? ""));
-  return shop && { staple, shop: shop.id };
 }
 
 async function importDocument(
@@ -159,11 +146,7 @@ async function importDocument(
   });
   const undecided = joining.filter(({ owner }) => owner === undefined);
   if (undecided.length > 0) {
-    const shopNames = shops.map(({ name }) => name).join(", ");
-    const needed =
-      shops.length > 0
-        ? `give its kind and shop in newIngredients, the shop one of ${shopNames}`
-        : "give its kind in newIngredients";
+    const needed = choiceNeeded(shops);
     return { notImported: undecided.map(({ key }) => `new ingredient ${key}: ${needed}`) };
   }
   const problems = await fitProblems(read, store, renderer);
@@ -173,11 +156,7 @@ async function importDocument(
     return { alreadyHeld: named(recipe) };
   }
   // Read back, since one that joined during the fit check stays as it is.
-  const joined = joining.map((chosen) => {
-    const { name, owner } = store.ingredient(chosen.key) ?? chosen;
-    const shop = shops.find(({ id }) => id === owner?.shop)?.name;
-    return { name, kind: owner?.staple ? "staple" : "fresh", shop };
-  });
+  const joined = joining.map((chosen) => joinedAs(store.ingredient(chosen.key) ?? chosen, shops));
   return { imported: { ...named(recipe), newIngredients: joined } };
 }
 

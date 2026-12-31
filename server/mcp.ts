@@ -56,7 +56,7 @@ const tools: Tool[] = [
   {
     name: "what_is_on_hand",
     description:
-      "Lists every ingredient the owner's recipes use, by name: the ones on hand in the kitchen, and the ones not on hand.",
+      "Lists every ingredient evey holds, by name, whether or not a recipe uses it: the ones on hand in the kitchen, and the ones not on hand.",
     inputSchema: { type: "object", additionalProperties: false },
     annotations: { readOnlyHint: true },
     takes: "no arguments",
@@ -74,7 +74,7 @@ const tools: Tool[] = [
   {
     name: "change_what_is_on_hand",
     description:
-      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that isn't one changes nothing, and the others still apply. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
+      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that isn't one changes nothing, and the others still apply. A food the owner has that isn't listed under any name is added by newIngredients, whether or not a recipe uses it. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what each new ingredient joined as, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -82,11 +82,36 @@ const tools: Tool[] = [
           "Ingredients the owner has now, such as food just bought, bought again included.",
         ),
         takeOut: nameList("Ingredients the owner has run out of."),
+        newIngredients: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "The food's name in English, in lower case." },
+              kind: {
+                type: "string",
+                enum: ["staple", "fresh"],
+                description:
+                  "Always needed. staple for what keeps for weeks, such as oil, spices, and dry, tinned and frozen food; fresh for what spoils sooner, such as meat, fish and most vegetables.",
+              },
+              shop: {
+                type: "string",
+                description:
+                  "The name of one of the owner's shops, where they would buy it. Needed when they have any: the answer names them if this is left out.",
+              },
+            },
+            required: ["name"],
+            additionalProperties: false,
+          },
+          description:
+            "Foods the owner has now that evey doesn't hold under any name. Each joins on hand, so it needn't be in putOnHand too. One evey holds keeps its kind and shop.",
+        },
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false },
-    takes: "two lists of names, putOnHand and takeOut",
+    takes:
+      "two lists of names, putOnHand and takeOut, and a list, newIngredients, each with a name, a kind (staple or fresh) and a shop",
     answer: (store, now, given) =>
       areNamesToChange(given) ? changeWhatIsOnHand(store, now, given) : undefined,
   },

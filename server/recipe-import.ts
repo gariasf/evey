@@ -1,6 +1,7 @@
 // Reads a recipe document, pasted with other text around it or sent by the assistant, and says what
 // keeps it out of the corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
 import { dietBreaches } from "./diet-rules.ts";
+import { startingOwnerHalf } from "./new-ingredients.ts";
 import {
   type Breach,
   breaches,
@@ -71,8 +72,7 @@ function malformedKeys(keys: string[]) {
 }
 
 function newIngredient(key: string, shops: Shop[]): Ingredient {
-  const owner = { staple: false, ...(shops.length > 0 && { shop: shops[0].id }) };
-  return { key, name: key.replaceAll("-", " "), owner };
+  return { key, name: key.replaceAll("-", " "), owner: startingOwnerHalf(shops) };
 }
 
 const breachText = ({ rule, where }: Breach) => `${rule}: ${where}`;
