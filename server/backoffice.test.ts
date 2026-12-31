@@ -3100,11 +3100,11 @@ test("Add an ingredient opens as fresh food from the first shop, and as always o
   emptyStore.close();
 });
 
-test("a name evey has, added on Kitchen in any letter case, puts that ingredient on hand and adds none", async () => {
+test("a name evey has, added on Kitchen in any letter case and with or without its dashes, puts that ingredient on hand and adds none", async () => {
   const backofficeApp = freshBackoffice();
   const { store, page } = backofficeApp;
   const held = store.ingredients();
-  const namesTyped = ["CABBAGE", "neutral  Oil", "Chicken stock", "Rice", "water"];
+  const namesTyped = ["CABBAGE", "neutral  Oil", "Chicken stock", "Short grain rice", "water"];
   for (const name of [...namesTyped, "cabbage"]) {
     const response = await addOnKitchen(backofficeApp, { name, kind: "staple" });
     assert.equal(response.status, 303, name);
@@ -3127,6 +3127,7 @@ test("Add an ingredient with no name, or a kind or shop it doesn't offer, change
     { name: "" },
     { name: "  " },
     { name: "?!" },
+    { name: "miso 白" },
     { name: "olives", kind: "frozen" },
     { name: "olives", shop: "no-such-shop" },
     { name: "cabbage", shop: "no-such-shop" },
@@ -3137,7 +3138,7 @@ test("Add an ingredient with no name, or a kind or shop it doesn't offer, change
     assert.match(await response.text(), /href="\/kitchen">Back to Kitchen</);
   }
   assert.deepEqual(store.ingredients(), held);
-  assert.equal(store.onHand("cabbage", "2026-12-06"), false);
+  for (const key of ["cabbage", "miso"]) assert.equal(store.onHand(key, "2026-12-06"), false, key);
   assert.deepEqual(inputKindsLogged(store), []);
 });
 

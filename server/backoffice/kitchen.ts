@@ -1,6 +1,5 @@
-// Kitchen: what is on hand, how much equipment and how many burners there are, and which utensils are
-// owned, one tap to change each; a form to add an ingredient and one for each held, the diet rules,
-// the shops and the defaults.
+// Kitchen: what is on hand, how much equipment and how many burners there are and which utensils are
+// owned, one tap to change each; and forms for new and held ingredients, diet rules, shops and defaults.
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { html } from "hono/html";
@@ -115,11 +114,11 @@ function kitchenPage(store: Store, now: Date) {
   const noShop = ingredients.filter(({ owner }) => !owner?.shop);
   const bought = ingredients.filter(({ owner }) => owner?.shop);
   const onHand = bought.filter(({ key }) => store.onHand(key, today));
-  const out = bought.filter(({ key }) => !store.onHand(key, today));
-  const notOnHand = out
+  const notOnHand = bought.filter(({ key }) => !store.onHand(key, today));
+  const inRecipes = notOnHand
     .filter(({ recipeCount }) => recipeCount > 0)
     .sort((first, second) => stapleUses(second) - stapleUses(first));
-  const inNoRecipe = out.filter(({ recipeCount }) => recipeCount === 0);
+  const inNoRecipe = notOnHand.filter(({ recipeCount }) => recipeCount === 0);
   const defaultFields = defaultNames.map(
     (name) =>
       html`<label>${defaultLabels[name]} <input type="number" name="${name}" value="${defaults[name]}" min="1" max="${largestDefault}" step="1" required></label>`,
@@ -133,8 +132,8 @@ ${nameFilter("ingredients")}
 <form method="post" action="/kitchen/taps">
 <h2>On hand <span class="count">${onHand.length}</span></h2>
 <ul class="lines" id="on-hand">${onHand.map((ingredient) => ingredientLine(ingredient, true))}</ul>
-<h2>Not on hand <span class="count">${notOnHand.length}</span></h2>
-<ul class="lines" id="not-on-hand">${notOnHand.map((ingredient) => ingredientLine(ingredient, false))}</ul>
+<h2>Not on hand <span class="count">${inRecipes.length}</span></h2>
+<ul class="lines" id="not-on-hand">${inRecipes.map((ingredient) => ingredientLine(ingredient, false))}</ul>
 <div class="folds"><details id="no-recipe"><summary>In no recipe <span class="count">${inNoRecipe.length}</span></summary>
 <ul class="lines">${inNoRecipe.map((ingredient) => ingredientLine(ingredient, false))}</ul></details></div>
 </form>
@@ -178,7 +177,7 @@ function addPage(shops: Shop[]) {
     html`${wayBackToKitchen}
 <h1>Add an ingredient</h1>
 <form method="post" action="/kitchen/ingredients" class="stacked" data-opens-next-page>
-<p class="quiet">For food you have now: it is on hand from today.</p>
+<p class="quiet">For food you have now: it joins what is on hand.</p>
 <label>Name <input type="text" name="name" required autocapitalize="off"></label>
 ${kindField(owner)}
 ${shopField(owner, shops)}
@@ -214,8 +213,7 @@ function tapFrom(tapText: string, store: Store, at: Date): Tap[] {
   return [{ kind: staple ? "flagged out" : "marked not on hand", ingredientKey, at }];
 }
 
-// Puts the named food on hand, adding it if evey doesn't hold it. False when it can't be added.
-function addFood(name: string, owner: OwnerHalf, store: Store, at: Date): boolean {
+function putFoodOnHand(name: string, owner: OwnerHalf, store: Store, at: Date): boolean {
   const held = ingredientsNamed(store.ingredients(), name);
   if (held.length > 0) {
     store.applyTaps(held.map(({ key }) => ({ kind: "marked on hand", ingredientKey: key, at })));
@@ -272,7 +270,7 @@ export function kitchen(store: Store, clock: Clock) {
     .post("/kitchen/ingredients", async (context) => {
       const fields = await context.req.parseBody();
       const owner = ownerHalfFrom(fields, store.shops());
-      if (owner === undefined || !addFood(textIn(fields, "name"), owner, store, clock())) {
+      if (owner === undefined || !putFoodOnHand(textIn(fields, "name"), owner, store, clock())) {
         return context.html(
           refused(
             "kitchen",

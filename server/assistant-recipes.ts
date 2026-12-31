@@ -24,6 +24,7 @@ export const isText = (value: unknown) => typeof value === "string";
 
 export const isKind = (value: unknown) => value === "staple" || value === "fresh";
 
+// Whether an object has the needed fields and no field but these, each with a valid value.
 export function holdsOnly(
   given: unknown,
   isValidByField: Record<string, (value: unknown) => boolean>,

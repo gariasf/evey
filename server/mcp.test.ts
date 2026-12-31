@@ -528,13 +528,14 @@ test("a new food is added when only newIngredients names it, and not when the ca
       { ...olives, name: "Black-Olives", kind: "staple" },
       { ...olives, name: "sesame oil" },
       { ...olives, name: "?!" },
+      { ...olives, name: "white miso (白)" },
     ],
   });
   assert.deepEqual(answer.putOnHand, ["black olives"]);
   assert.deepEqual(answer.newIngredients, [
     { name: "black olives", kind: "fresh", shop: "The market" },
   ]);
-  assert.deepEqual(answer.notApplied.unknown, ["?!"]);
+  assert.deepEqual(answer.notApplied.unknown, ["?!", "white miso (白)"]);
   assert.deepEqual(answer.notApplied.inBothLists, ["sesame oil"]);
   assert.equal(apps.store.ingredient("sesame-oil"), undefined);
 });
@@ -542,10 +543,14 @@ test("a new food is added when only newIngredients names it, and not when the ca
 test("a kind and shop given for a food evey has put it on hand and leave it as it is", async () => {
   const apps = freshApps();
   const heldBefore = apps.store.ingredients();
-  const newIngredients = [{ name: "CABBAGE", kind: "staple", shop: "supermarket" }];
+  const newIngredients = ["CABBAGE", "firm-tofu"].map((name) => ({
+    name,
+    kind: "staple",
+    shop: "supermarket",
+  }));
   assert.deepEqual(await changeAnswer(apps, { newIngredients }), {
     ...nothingChanged,
-    putOnHand: ["cabbage"],
+    putOnHand: ["cabbage", "firm tofu"],
   });
   assert.deepEqual(apps.store.ingredients(), heldBefore);
 });

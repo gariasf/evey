@@ -15,7 +15,7 @@ import {
 } from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
-import { rulesForAssistant } from "./recipe-prompt.ts";
+import { kindMeanings, rulesForAssistant } from "./recipe-prompt.ts";
 import type { Renderer } from "./renderer.ts";
 import { multipliers, type Store } from "./store.ts";
 
@@ -91,8 +91,7 @@ const tools: Tool[] = [
               kind: {
                 type: "string",
                 enum: ["staple", "fresh"],
-                description:
-                  "Always needed. staple for what keeps for weeks, such as oil, spices, and dry, tinned and frozen food; fresh for what spoils sooner, such as meat, fish and most vegetables.",
+                description: `Always needed. staple is for ${kindMeanings.staple}. fresh is for ${kindMeanings.fresh}.`,
               },
               shop: {
                 type: "string",

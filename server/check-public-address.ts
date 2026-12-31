@@ -19,6 +19,7 @@ const homePaths = [
   "/week",
   "/shopping",
   "/kitchen",
+  "/kitchen/add",
   "/kitchen/ingredients/any",
   "/recipes",
   "/recipes/add",

@@ -7,23 +7,33 @@ export type KindAndShop = { kind?: "staple" | "fresh"; shop?: string };
 
 const tidyName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ");
 
-// Empty for a name with no letter or digit a key can hold.
-const keyFor = (name: string) =>
-  (plainText(name.normalize("NFC")).match(/[\p{Ll}\d]+/gu) ?? []).join("-");
+// Whether a new ingredient may have this key: lower-case words joined by dashes.
+export const isKey = (text: string) => /^[\p{Ll}\d]+(-[\p{Ll}\d]+)*$/u.test(text);
 
-// The ingredients called this, in any letter case, or without any the one whose key it makes.
+function keyFor(name: string): string | undefined {
+  const words = tidyName(name)
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu);
+  const key = words?.join("-") ?? "";
+  return isKey(key) ? key : undefined;
+}
+
+// The ingredients called this, in any letter case. Without any, those whose name makes the same key,
+// and without those the one that has it.
 export function ingredientsNamed<Held extends Ingredient>(ingredients: Held[], givenName: string) {
   const name = plainText(tidyName(givenName));
   const called = ingredients.filter((ingredient) => plainText(ingredient.name) === name);
-  if (called.length > 0) return called;
   const key = keyFor(givenName);
-  return ingredients.filter((ingredient) => key !== "" && keyFor(ingredient.key) === key);
+  if (called.length > 0 || key === undefined) return called;
+  const spelledAlike = ingredients.filter((ingredient) => keyFor(ingredient.name) === key);
+  if (spelledAlike.length > 0) return spelledAlike;
+  return ingredients.filter((ingredient) => keyFor(ingredient.key) === key);
 }
 
-// Undefined for a name that makes no key.
+// Undefined for a name that makes no key: one with no letters, or with some a key can't hold.
 export function ingredientFrom(givenName: string, owner: OwnerHalf): Ingredient | undefined {
   const key = keyFor(givenName);
-  return key === "" ? undefined : { key, name: tidyName(givenName), owner };
+  return key === undefined ? undefined : { key, name: tidyName(givenName), owner };
 }
 
 // The owner half an ingredient starts with until someone chooses.

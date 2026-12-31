@@ -19,7 +19,7 @@ type NamesToChange = { putOnHand?: string[]; takeOut?: string[]; newIngredients?
 const isListOf = (isItem: (value: unknown) => boolean) => (value: unknown) =>
   Array.isArray(value) && value.every(isItem);
 
-// One with no kind or shop is taken, so that the rest of the call still applies.
+// Needing a kind here would refuse the whole call, held food included.
 const isNewFood = (value: unknown) =>
   holdsOnly(value, { name: isText, kind: isKind, shop: isText }, ["name"]);
 
@@ -40,7 +40,6 @@ export function nameableIngredients(store: Store, now: Date) {
 const namesOf = (ingredients: Ingredient[]) => ingredients.map(({ name }) => name);
 const keysOf = (ingredients: Ingredient[]) => ingredients.map(({ key }) => key);
 
-// The ingredients these foods would join as, without those evey holds or can't add.
 function newcomersAmong(newFoods: NewFood[], held: Ingredient[], shops: Shop[]): Ingredient[] {
   const newcomers: Ingredient[] = [];
   for (const newFood of newFoods) {
