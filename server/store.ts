@@ -364,11 +364,11 @@ export function openStore(path: string) {
   const selectAssistantKeyHash = database.prepare("SELECT 1 FROM assistant_key WHERE key_hash = ?");
   const updateBattery = database.prepare("UPDATE terminal SET battery_millivolts = ?");
   const selectBattery = database.prepare("SELECT battery_millivolts FROM terminal");
-  const startOldFirmware = database.prepare(
+  const keepOldFirmwareSince = database.prepare(
     "UPDATE terminal SET old_firmware_since = ? WHERE old_firmware_since IS NULL",
   );
-  const clearOldFirmware = database.prepare("UPDATE terminal SET old_firmware_since = NULL");
-  const selectOldFirmware = database.prepare("SELECT old_firmware_since FROM terminal");
+  const clearOldFirmwareSince = database.prepare("UPDATE terminal SET old_firmware_since = NULL");
+  const selectOldFirmwareSince = database.prepare("SELECT old_firmware_since FROM terminal");
   const replaceFrame = database.prepare("INSERT OR REPLACE INTO frames (id, shown) VALUES (?, ?)");
   const selectFrame = database.prepare("SELECT shown FROM frames WHERE id = ?");
   const selectLastSequence = database.prepare(
@@ -1069,13 +1069,15 @@ export function openStore(path: string) {
       const millivolts = selectBattery.get()?.battery_millivolts;
       return typeof millivolts === "number" && millivolts < lowBatteryMillivolts;
     },
-    recordFirmware(isCarriedVersion: boolean, at: Date) {
-      if (isCarriedVersion) clearOldFirmware.run();
-      else startOldFirmware.run(at.toISOString());
+    // Keeps the time of the first note since the last clear.
+    noteOldFirmware(at: Date) {
+      keepOldFirmwareSince.run(at.toISOString());
     },
-    // The first request since the terminal last reported the firmware evey carries.
+    clearOldFirmware() {
+      clearOldFirmwareSince.run();
+    },
     oldFirmwareSince(): Date | undefined {
-      const since = selectOldFirmware.get()?.old_firmware_since;
+      const since = selectOldFirmwareSince.get()?.old_firmware_since;
       return typeof since === "string" ? new Date(since) : undefined;
     },
     opened(): Opened {

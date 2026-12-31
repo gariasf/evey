@@ -262,14 +262,14 @@ function terminalWithFirmware(clock?: Clock, storePath?: string, firmware = carr
 
 async function offeredFirmware(
   terminal: ReturnType<typeof freshTerminal>,
-  changes: Record<string, string> = {},
+  headers: Record<string, string> = {},
   body?: string,
 ) {
   const response = await terminal.post(body, {
     [terminalHeaders.wakeReason]: "refresh",
     [terminalHeaders.firmwareVersion]: otherVersion,
     [terminalHeaders.batteryMillivolts]: "4012",
-    ...changes,
+    ...headers,
   });
   assert.equal(response.status, 200);
   return response.headers.get(terminalHeaders.firmwareToInstall);
@@ -282,7 +282,9 @@ test("a scheduled wake on home that reports another version than evey's is answe
 test("no firmware is offered with a press, at a boot or a key's wake, on a low battery, to the version carried, to no version, or by an evey that carries none", async () => {
   const terminal = terminalWithFirmware();
   const home = (await terminal.post()).headers.get(terminalHeaders.frameId);
-  assert.equal(await offeredFirmware(terminal, {}, backPress(home)), null, "a press");
+  const body = backPress(home);
+  assert.equal(await offeredFirmware(terminal, {}, body), null, "a press");
+  assert.equal(await offeredFirmware(terminal, {}, body), null, "a replayed press");
   const unoffered: Record<string, Record<string, string>> = {
     "a boot": { [terminalHeaders.wakeReason]: "boot" },
     "a key": { [terminalHeaders.wakeReason]: "key" },
@@ -290,8 +292,8 @@ test("no firmware is offered with a press, at a boot or a key's wake, on a low b
     "the version carried": { [terminalHeaders.firmwareVersion]: carriedFirmware.version },
     "no version": { [terminalHeaders.firmwareVersion]: "" },
   };
-  for (const [condition, changes] of Object.entries(unoffered)) {
-    assert.equal(await offeredFirmware(terminal, changes), null, condition);
+  for (const [condition, headers] of Object.entries(unoffered)) {
+    assert.equal(await offeredFirmware(terminal, headers), null, condition);
     assert.equal(await offeredFirmware(terminal), carriedFirmware.version, `after ${condition}`);
   }
   assert.equal(await offeredFirmware(freshTerminal()), null, "none carried");
@@ -357,25 +359,32 @@ test("Week says the terminal is on the old firmware a day after its first reques
   assert.equal(await saidAfter(26 * hourMs, carriedFirmware.version), false);
   assert.equal(await saidAfter(60 * hourMs, ""), false, "no version changes nothing");
   assert.equal(await saidAfter(61 * hourMs, otherVersion), false, "the day starts again");
+  assert.equal(await saidAfter(85 * hourMs - 1), false);
   assert.equal(await saidAfter(85 * hourMs), true);
 });
 
-test("the day on the old firmware counts from its first request across a server restart", async () => {
+test("the day on the old firmware counts from its first request across a server restart, and an evey that carries no firmware ends it", async () => {
   let now = fixedNow;
   const terminal = terminalWithFirmware(() => now);
   await terminal.post(undefined, reporting(otherVersion));
   const restartedStore = openLiveOrFixtureStore(undefined, terminal.storePath);
   freshStores.push(restartedStore);
-  const restarted = createApp(renderer, restartedStore, () => now, undefined, carriedFirmware);
+  const restartWith = (firmware?: Firmware) =>
+    createApp(renderer, restartedStore, () => now, undefined, firmware);
+  const reportOtherVersion = async (apps: ReturnType<typeof createApp>) => {
+    const headers = { ...terminal.token, ...reporting(otherVersion) };
+    const response = await apps.terminal.request("/terminal", { method: "POST", headers });
+    assert.equal(response.status, 200);
+  };
+  const restarted = restartWith(carriedFirmware);
   now = new Date(fixedNow.getTime() + 23 * hourMs);
-  const response = await restarted.terminal.request("/terminal", {
-    method: "POST",
-    headers: { ...terminal.token, ...reporting(otherVersion) },
-  });
-  assert.equal(response.status, 200);
+  await reportOtherVersion(restarted);
   assert.equal(await weekSaysOldFirmware(restarted), false);
   now = new Date(fixedNow.getTime() + 24 * hourMs);
   assert.equal(await weekSaysOldFirmware(restarted), true);
+  const withoutFirmware = restartWith();
+  await reportOtherVersion(withoutFirmware);
+  assert.equal(await weekSaysOldFirmware(withoutFirmware), false);
 });
 
 test("a store saved before evey noted the old firmware opens with no line on Week, and counts a day from then", async () => {

@@ -115,9 +115,10 @@ export function createApp(
       );
       if (Number.isFinite(batteryMillivolts)) store.recordBatteryMillivolts(batteryMillivolts);
       const reportedVersion = context.req.header(terminalHeaders.firmwareVersion);
-      if (firmware && reportedVersion) {
-        store.recordFirmware(reportedVersion === firmware.version, clock());
-      }
+      const firmwareToInstall =
+        reportedVersion && reportedVersion !== firmware?.version ? firmware : undefined;
+      if (firmwareToInstall) store.noteOldFirmware(clock());
+      else if (reportedVersion) store.clearOldFirmware();
       const presses = (await context.req.text())
         .split("\n")
         .filter((line) => line.trim() !== "")
@@ -172,9 +173,7 @@ export function createApp(
       const scheduledWake = context.req.header(terminalHeaders.wakeReason) === "refresh";
       const session = store.session(now);
       const offersFirmware =
-        firmware !== undefined &&
-        reportedVersion &&
-        reportedVersion !== firmware.version &&
+        firmwareToInstall &&
         scheduledWake &&
         presses.length === 0 &&
         shown.home &&
@@ -191,7 +190,7 @@ export function createApp(
         [terminalHeaders.stayAwakeSeconds]: String(
           session ? stayAwakeSeconds.inSession : stayAwakeSeconds.betweenSessions,
         ),
-        ...(offersFirmware && { [terminalHeaders.firmwareToInstall]: firmware.version }),
+        ...(offersFirmware && { [terminalHeaders.firmwareToInstall]: firmwareToInstall.version }),
         Date: clock().toUTCString(),
       });
     })
