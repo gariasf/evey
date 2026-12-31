@@ -23,6 +23,12 @@ const { id: _id, ...example } = JSON.parse(
 
 const heatedKinds = Object.keys(equipmentKinds).filter((kind) => equipmentKinds[kind].needsHeat);
 
+// What the assistant is told each kind of ingredient is for.
+export const kindMeanings = {
+  staple: "what keeps for weeks: oil, spices, sauces, dry, tinned and frozen food, onions, garlic",
+  fresh: "what spoils sooner: meat, fish, herbs, most vegetables",
+};
+
 type FoodStore = Pick<Store, "excludedFoods" | "ingredients">;
 
 export const recipePrompt = (
@@ -46,7 +52,7 @@ export function rulesForAssistant(store: FoodStore & Pick<Store, "shops">): stri
 NEW INGREDIENTS
 For each ingredient you write a new key for, give an entry in newIngredients when you call import_recipes. An ingredient evey knows stays as it is, and a new one isn't on hand until I say so.
 - key is the new key.
-- kind is staple for what keeps for weeks: oil, spices, sauces, dry, tinned and frozen food, onions, garlic. Once on hand, it stays so until I say it has run out. kind is fresh for what spoils sooner: meat, fish, herbs, most vegetables. Once on hand, evey takes it out after a few days.${shopRule}
+- kind is staple for ${kindMeanings.staple}. Once on hand, it stays so until I say it has run out. kind is fresh for ${kindMeanings.fresh}. Once on hand, evey takes it out after a few days.${shopRule}
 
 ${documentRules(store)}`;
 }
