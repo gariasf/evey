@@ -1,7 +1,7 @@
 // What an assistant outside evey is told so that it turns a source into a recipe document, as a prompt
 // the owner copies or as rules it asks for. It says them in words; recipe-import.ts checks them.
 import { readFileSync } from "node:fs";
-import { equipmentKinds, schemaVersion } from "./recipe.ts";
+import { equipmentKinds, type ShownIngredient, schemaVersion } from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
 import type { Store } from "./store.ts";
 
@@ -31,11 +31,12 @@ export const kindMeanings = {
 
 type FoodStore = Pick<Store, "excludedFoods" | "ingredients">;
 
+// Leaves out other names, since no page but an ingredient's own shows them.
 export const recipePrompt = (
   store: FoodStore,
 ) => `Turn the recipe I give you into one JSON document. Answer with the JSON document and nothing else. If I haven't given you a recipe, or you can't open its link, say so and stop: never fill in a recipe from memory.
 
-${documentRules(store)}
+${documentRules(store, ({ key, name }) => `${key}: ${name}`)}
 
 THE RECIPE
 `;
@@ -54,11 +55,16 @@ For each ingredient you write a new key for, give an entry in newIngredients whe
 - key is the new key.
 - kind is staple for ${kindMeanings.staple}. Once on hand, it stays so until I say it has run out. kind is fresh for ${kindMeanings.fresh}. Once on hand, evey takes it out after a few days.${shopRule}
 
-${documentRules(store)}`;
+${documentRules(store, ingredientWithOtherNames)}`;
 }
 
-function documentRules(store: FoodStore): string {
-  const ingredients = store.ingredients().map(({ key, name }) => `${key}: ${name}`);
+function ingredientWithOtherNames({ key, name, otherNames = [] }: ShownIngredient) {
+  const others = otherNames.map((other) => `, also called ${other.name}`).join("");
+  return `${key}: ${name}${others}`;
+}
+
+function documentRules(store: FoodStore, listed: (ingredient: ShownIngredient) => string): string {
+  const ingredients = store.ingredients().map(listed);
   const excludedFoods = store.excludedFoods();
   const dietRules =
     excludedFoods.length > 0

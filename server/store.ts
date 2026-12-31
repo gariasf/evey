@@ -23,6 +23,7 @@ import {
   type OwnerHalf,
   type RecipeDocument,
   type Rule,
+  type ShownIngredient,
 } from "./recipe.ts";
 import type { ReadRecipe } from "./recipe-import.ts";
 
@@ -127,6 +128,9 @@ export const inputKinds = [
   "additions changed",
   "ingredient added",
   "assistant added",
+  "assistant linked",
+  "assistant separated",
+  "ingredient separated",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -206,6 +210,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS trail (id INTEGER PRIMARY KEY, entry TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS other_names (ingredient_key TEXT PRIMARY KEY, shown_key TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS not_owned (name TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS kitchen_counts (counted TEXT PRIMARY KEY, count INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS cooked_sessions (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_at TEXT NOT NULL);
@@ -270,7 +275,20 @@ export function openStore(path: string) {
     "INSERT OR REPLACE INTO ingredients (key, ingredient) VALUES (?, ?)",
   );
   const selectIngredient = database.prepare("SELECT ingredient FROM ingredients WHERE key = ?");
-  const selectIngredients = database.prepare("SELECT ingredient FROM ingredients ORDER BY key");
+  const selectIngredients = database.prepare("SELECT key FROM ingredients ORDER BY key");
+  const selectShownKey = database.prepare(
+    "SELECT shown_key FROM other_names WHERE ingredient_key = ?",
+  );
+  const selectOtherNames = database.prepare(
+    `WITH RECURSIVE linked(key) AS (
+      SELECT ingredient_key FROM other_names WHERE shown_key = ?
+      UNION SELECT ingredient_key FROM other_names JOIN linked ON shown_key = linked.key
+    ) SELECT ingredient FROM ingredients JOIN linked USING (key) ORDER BY key`,
+  );
+  const insertOtherName = database.prepare(
+    "INSERT INTO other_names (ingredient_key, shown_key) VALUES (?, ?)",
+  );
+  const deleteOtherName = database.prepare("DELETE FROM other_names WHERE ingredient_key = ?");
   const addMissingShops = database.prepare(
     `INSERT INTO shops (id, name, position)
     SELECT shop, shop, (SELECT coalesce(max(position), 0) FROM shops) + row_number() OVER (ORDER BY shop)
@@ -381,14 +399,22 @@ export function openStore(path: string) {
   const replaceLatestChange = database.prepare(
     "INSERT OR REPLACE INTO pantry_changes (ingredient_key, at) VALUES (?, ?)",
   );
+  const selectLatestChange = database.prepare(
+    "SELECT max(at) AS at FROM pantry_changes WHERE ingredient_key IN (?, ?)",
+  );
+  const deleteLatestChange = database.prepare(
+    "DELETE FROM pantry_changes WHERE ingredient_key = ?",
+  );
   const selectLaterChange = database.prepare(
     "SELECT 1 FROM pantry_changes WHERE ingredient_key = ? AND at > ?",
   );
   const deletePantryRow = database.prepare(
     "DELETE FROM pantry WHERE ingredient_key = ? RETURNING put_on",
   );
+  // Never brings back food taken out since: the max of null and a day is null.
   const putBackPantryRow = database.prepare(
-    "INSERT OR IGNORE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
+    `INSERT INTO pantry (ingredient_key, put_on) VALUES (?, ?)
+    ON CONFLICT (ingredient_key) DO UPDATE SET put_on = max(put_on, excluded.put_on)`,
   );
   const selectPantry = database.prepare(
     "SELECT ingredient_key, put_on FROM pantry ORDER BY ingredient_key",
@@ -413,9 +439,28 @@ export function openStore(path: string) {
     "UPDATE kitchen_counts SET count = ? WHERE counted = ? AND count != ?",
   );
 
-  function ingredient(key: string): Ingredient | undefined {
+  // The key of the ingredient evey shows for this one: its own, unless it is another's other name.
+  function shownKey(key: string): string {
+    const link = selectShownKey.get(key);
+    return link === undefined ? key : shownKey(link.shown_key as string);
+  }
+
+  // The ingredient held under this very key, another's other name included.
+  function ingredientWithKey(key: string): Ingredient | undefined {
     const row = selectIngredient.get(key);
     return row && JSON.parse(row.ingredient as string);
+  }
+
+  // The ingredient evey shows for this key. Its units stay those of the key, since a recipe's amounts
+  // are written in them.
+  function ingredient(key: string): ShownIngredient | undefined {
+    const stayingKey = shownKey(key);
+    const shown = ingredientWithKey(stayingKey);
+    const otherNames = selectOtherNames
+      .all(stayingKey)
+      .map((row): Ingredient => JSON.parse(row.ingredient as string));
+    if (shown === undefined || otherNames.length === 0) return shown;
+    return { ...shown, units: ingredientWithKey(key)?.units, otherNames };
   }
 
   function excludedFoods(): string[] {
@@ -517,10 +562,12 @@ export function openStore(path: string) {
     const plannedDish = withPlanEntry(dish);
     deletePlanEntry.run(dish.recipeId);
     const document: RecipeDocument = JSON.parse(recipe.document as string);
+    // The recipe's own key is kept, since a link can come or go before a long Move takes the end back.
     const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
-      if (selectLaterChange.get(ingredientKey, at.toISOString())) return [];
-      replaceLatestChange.run(ingredientKey, at.toISOString());
-      const pantryRow = deletePantryRow.get(ingredientKey);
+      const pantryKey = shownKey(ingredientKey);
+      if (selectLaterChange.get(pantryKey, at.toISOString())) return [];
+      replaceLatestChange.run(pantryKey, at.toISOString());
+      const pantryRow = deletePantryRow.get(pantryKey);
       return pantryRow ? [{ ingredientKey, putOn: pantryRow.put_on as string | null }] : [];
     });
     const cookedSessionId = cooked
@@ -583,10 +630,14 @@ export function openStore(path: string) {
     upsertPlanEntry.run(recipeId, multiplier, at.toISOString());
   }
 
+  function putOnOf(ingredientKey: string): PutOn {
+    return selectPutOn.get(shownKey(ingredientKey))?.put_on as PutOn;
+  }
+
   function onHand(ingredientKey: string, today: string): boolean {
     return isOnHand(
       ingredient(ingredientKey),
-      selectPutOn.get(ingredientKey)?.put_on as PutOn,
+      putOnOf(ingredientKey),
       today,
       defaultValue("fresh shelf life days"),
     );
@@ -595,15 +646,16 @@ export function openStore(path: string) {
   function lastDay(ingredientKey: string): string | undefined {
     return lastDayOnHand(
       ingredient(ingredientKey),
-      selectPutOn.get(ingredientKey)?.put_on as PutOn,
+      putOnOf(ingredientKey),
       defaultValue("fresh shelf life days"),
     );
   }
 
   function changePantry(ingredientKey: string, putOn: string | null, at: Date) {
+    const pantryKey = shownKey(ingredientKey);
     inTransaction(() => {
-      replacePantryRow.run(ingredientKey, putOn);
-      replaceLatestChange.run(ingredientKey, at.toISOString());
+      replacePantryRow.run(pantryKey, putOn);
+      replaceLatestChange.run(pantryKey, at.toISOString());
     });
   }
 
@@ -613,6 +665,19 @@ export function openStore(path: string) {
 
   function takeOut(ingredientKey: string, at: Date) {
     changePantry(ingredientKey, null, at);
+  }
+
+  function currentPutOn(ingredientKey: string, today: string): PutOn {
+    const putOn = putOnOf(ingredientKey);
+    if (onHand(ingredientKey, today)) return putOn ?? today;
+    return isFlaggedOut(ingredient(ingredientKey), putOn) ? null : undefined;
+  }
+
+  function carryPutOn(ingredientKey: string, putOn: PutOn, today: string) {
+    if (putOn === undefined) deletePantryRow.get(ingredientKey);
+    else replacePantryRow.run(ingredientKey, putOn);
+    // The day may be past the shelf life the food has under this name.
+    if (putOn && !onHand(ingredientKey, today)) replacePantryRow.run(ingredientKey, today);
   }
 
   function putIngredient(ingredient: Ingredient) {
@@ -660,9 +725,50 @@ export function openStore(path: string) {
     putIngredient,
     addIngredient,
     ingredient,
+    ingredientWithKey,
+    shownKey,
+    // Makes one ingredient only another name of a second, or answers false unless evey shows both.
+    linkNames({ stayingKey, otherKey }: Record<"stayingKey" | "otherKey", string>, at: Date) {
+      return inTransaction(() => {
+        const isShown = (key: string) => shownKey(key) === key;
+        if (stayingKey === otherKey || !isShown(stayingKey) || !isShown(otherKey)) return false;
+        const today = dayOf(at);
+        const putOns = [currentPutOn(stayingKey, today), currentPutOn(otherKey, today)];
+        const laterDay = putOns
+          .filter((putOn) => typeof putOn === "string")
+          .sort()
+          .at(-1);
+        const latestChange = selectLatestChange.get(stayingKey, otherKey)?.at;
+        insertOtherName.run(otherKey, stayingKey);
+        deletePantryRow.get(otherKey);
+        deleteLatestChange.run(otherKey);
+        carryPutOn(stayingKey, laterDay ?? (putOns.includes(null) ? null : undefined), today);
+        if (latestChange) replaceLatestChange.run(stayingKey, latestChange);
+        insertInput.run("assistant linked", at.toISOString());
+        return true;
+      });
+    },
+    // Takes back the link that made an ingredient another's other name. It is then on hand, or out, as
+    // the one was.
+    separateNames(
+      otherKey: string,
+      kind: "assistant separated" | "ingredient separated",
+      at: Date,
+    ) {
+      inTransaction(() => {
+        const today = dayOf(at);
+        const putOn = currentPutOn(otherKey, today);
+        const latestChange = selectLatestChange.get(shownKey(otherKey), otherKey)?.at;
+        if (deleteOtherName.run(otherKey).changes === 0) return;
+        carryPutOn(otherKey, putOn, today);
+        if (latestChange) replaceLatestChange.run(otherKey, latestChange);
+        insertInput.run(kind, at.toISOString());
+      });
+    },
+    // Changes the ingredient with this very key, whose own kind and shop count again once separated.
     editIngredient(key: string, owner: OwnerHalf, at: Date) {
       inTransaction(() => {
-        const held = ingredient(key);
+        const held = ingredientWithKey(key);
         if (held === undefined) return;
         // Fields only an older evey wrote stay as they are.
         const heldOwner = { ...emptyOwnerHalf, ...held.owner };
@@ -671,7 +777,7 @@ export function openStore(path: string) {
         if (owner.staple && !held.owner?.staple) {
           // As a staple, the row of fresh food that has left would read as on hand or flagged out.
           const heldWithShop = { ...held, owner: { staple: false, ...held.owner, shop: "any" } };
-          const putOn = selectPutOn.get(key)?.put_on as PutOn;
+          const putOn = putOnOf(key);
           const shelfLifeDays = defaultValue("fresh shelf life days");
           if (!isOnHand(heldWithShop, putOn, dayOf(at), shelfLifeDays)) deletePantryRow.get(key);
         }
@@ -698,7 +804,8 @@ export function openStore(path: string) {
         const tapsOldestFirst = taps.toSorted(
           (first, second) => first.at.getTime() - second.at.getTime(),
         );
-        for (const { kind, ingredientKey, at } of tapsOldestFirst) {
+        for (const { kind, ingredientKey: tappedKey, at } of tapsOldestFirst) {
+          const ingredientKey = shownKey(tappedKey);
           if (!ingredient(ingredientKey)?.owner?.shop) continue;
           if (selectLaterChange.get(ingredientKey, at.toISOString())) continue;
           replaceLatestChange.run(ingredientKey, at.toISOString());
@@ -716,7 +823,7 @@ export function openStore(path: string) {
       return inTransaction(() => {
         const standingOf = (key: string) => {
           const isOn = onHand(key, dayOf(at));
-          const putOn = selectPutOn.get(key)?.put_on as PutOn;
+          const putOn = putOnOf(key);
           return {
             isOn,
             lastDay: isOn && lastDay(key),
@@ -776,8 +883,13 @@ export function openStore(path: string) {
           insertInput.run(owned ? "marked owned" : "marked not owned", at.toISOString());
       });
     },
-    ingredients(): Ingredient[] {
-      return selectIngredients.all().map((row) => JSON.parse(row.ingredient as string));
+    // Every ingredient evey shows, by key.
+    ingredients(): ShownIngredient[] {
+      return selectIngredients
+        .all()
+        .map((row) => row.key as string)
+        .filter((key) => key === shownKey(key))
+        .flatMap((key) => ingredient(key) ?? []);
     },
     importRecipe,
     // Imports a recipe the owner approved in review, with the ingredients it brings, or
@@ -1002,7 +1114,7 @@ export function openStore(path: string) {
         if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
         putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
         for (const { ingredientKey, putOn } of usedUp ?? []) {
-          putBackPantryRow.run(ingredientKey, putOn);
+          if (putOn !== null) putBackPantryRow.run(shownKey(ingredientKey), putOn);
         }
       }
     },

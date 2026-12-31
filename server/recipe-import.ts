@@ -1,7 +1,7 @@
 // Reads a recipe document, pasted with other text around it or sent by the assistant, and says what
 // keeps it out of the corpus. Rules every stored recipe keeps are recipe.ts's; the store does the storing.
 import { dietBreaches } from "./diet-rules.ts";
-import { isKey, startingOwnerHalf } from "./new-ingredients.ts";
+import { ingredientsNamed, isKey, startingOwnerHalf } from "./new-ingredients.ts";
 import {
   type Breach,
   breaches,
@@ -94,14 +94,24 @@ export function dietProblems(
   return dietBreaches(read.recipe, store.excludedFoods(), ingredientByKey).map(breachText);
 }
 
-// What stops a recipe that evey could store and the terminal couldn't show whole.
+// What stops a recipe that evey could store and the terminal couldn't show whole, also once the links of
+// its ingredients are taken back.
 export async function fitProblems(
   read: ReadRecipe,
-  store: Pick<Store, "ingredient">,
+  store: Pick<Store, "ingredient" | "ingredientWithKey" | "shownKey">,
   renderer: Renderer,
 ): Promise<string[]> {
-  const stepIds = await unfitSteps(read.recipe, ingredientLookup(read, store), renderer);
-  return stepIds.map((id) => `too long for the terminal, split it in two: step ${id}`);
+  const { recipe } = read;
+  const isLinked = recipe.source.ingredients.some(
+    ({ ingredientKey }) => store.shownKey(ingredientKey) !== ingredientKey,
+  );
+  const lookups = [store.ingredient, ...(isLinked ? [store.ingredientWithKey] : [])];
+  const stepIds = new Set<string>();
+  for (const ingredient of lookups) {
+    const ingredientByKey = ingredientLookup(read, { ingredient });
+    for (const id of await unfitSteps(recipe, ingredientByKey, renderer)) stepIds.add(id);
+  }
+  return [...stepIds].map((id) => `too long for the terminal, split it in two: step ${id}`);
 }
 
 export function withIngredientKeys(
@@ -115,11 +125,25 @@ export function withIngredientKeys(
   return { ...recipe, source: { ...recipe.source, ingredients } };
 }
 
+// A new key made of an other name means the ingredient evey holds that name for.
+function withKeysOfOtherNames(
+  recipe: RecipeDocument,
+  store: Pick<Store, "ingredient" | "ingredients">,
+): RecipeDocument {
+  const allOtherNames = store.ingredients().flatMap(({ otherNames = [] }) => otherNames);
+  const keysByPastedKey = new Map<string, string>();
+  for (const key of unknownKeys(recipe, store)) {
+    const [named] = ingredientsNamed(allOtherNames, key);
+    if (named) keysByPastedKey.set(key, named.key);
+  }
+  return withIngredientKeys(recipe, keysByPastedKey);
+}
+
 // A document keeps the id of a recipe evey holds. Any other gets one made from its text, so the same
 // document always gets the same id.
 export function readPastedRecipe(
   pastedText: string,
-  store: Pick<Store, "excludedFoods" | "ingredient" | "recipe" | "shops">,
+  store: Pick<Store, "excludedFoods" | "ingredient" | "ingredients" | "recipe" | "shops">,
 ): PastedRecipe {
   let parsed: Partial<RecipeDocument>;
   try {
@@ -135,8 +159,9 @@ export function readPastedRecipe(
   }
   const replaces = typeof parsed.id === "string" ? store.recipe(parsed.id) : undefined;
   const id = replaces?.id ?? contentHash(parsed);
-  const { document: recipe, problems: shapeProblems } = readShape({ ...parsed, id });
+  const { document, problems: shapeProblems } = readShape({ ...parsed, id });
   if (shapeProblems.length > 0) return { problems: shapeProblems };
+  const recipe = withKeysOfOtherNames(document, store);
   const newKeys = unknownKeys(recipe, store);
   const problems = [
     ...breaches(recipe, () => true).map(breachText),

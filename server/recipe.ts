@@ -82,6 +82,9 @@ export type Ingredient = {
   owner?: OwnerHalf;
 };
 
+// An ingredient evey shows, with those linked to it as other names of the same food.
+export type ShownIngredient = Ingredient & { otherNames?: Ingredient[] };
+
 export type OwnerHalf = {
   shop?: string;
   staple: boolean;

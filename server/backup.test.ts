@@ -88,6 +88,7 @@ test("a dump restored into a fresh store has the same rows in every dumped table
   store.putOnHand("cabbage", evening);
   store.putOnHand("soy-sauce", evening);
   store.takeOut("soy-sauce", evening);
+  store.linkNames({ stayingKey: "ketchup", otherKey: "honey" }, evening);
   store.setOwned("grater", false, evening);
   store.setCount("frying-pan", 2, evening);
   const restoredPath = join(temporaryDirectory, "fresh", "live.sqlite");

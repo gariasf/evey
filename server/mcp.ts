@@ -3,7 +3,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { areNamesToChange, changeWhatIsOnHand, nameableIngredients } from "./assistant-changes.ts";
+import {
+  areNamesToChange,
+  areNamesToLink,
+  changeWhatIsOnHand,
+  isNameToSeparate,
+  linkTwoNames,
+  nameableIngredients,
+  separateTwoNames,
+} from "./assistant-changes.ts";
 import {
   areRecipesToImport,
   importRecipes,
@@ -56,7 +64,7 @@ const tools: Tool[] = [
   {
     name: "what_is_on_hand",
     description:
-      "Lists every ingredient evey holds, by name, whether or not a recipe uses it: the ones on hand in the kitchen, and the ones not on hand.",
+      "Lists every ingredient evey holds, by name, whether or not a recipe uses it: the ones on hand in the kitchen, and the ones not on hand. One with other names is listed once, under the name that stays.",
     inputSchema: { type: "object", additionalProperties: false },
     annotations: { readOnlyHint: true },
     takes: "no arguments",
@@ -74,7 +82,7 @@ const tools: Tool[] = [
   {
     name: "change_what_is_on_hand",
     description:
-      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that isn't one changes nothing, and the others still apply. A food the owner has that isn't listed under any name is added by newIngredients, whether or not a recipe uses it. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what each new ingredient joined as, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
+      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that is neither one nor another name of one changes nothing, and the others still apply. A food the owner has that isn't listed under any name is added by newIngredients, whether or not a recipe uses it. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what each new ingredient joined as, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -113,6 +121,52 @@ const tools: Tool[] = [
       "two lists of names, putOnHand and takeOut, and a list, newIngredients, each with a name, a kind (staple or fresh) and a shop",
     answer: (store, now, given) =>
       areNamesToChange(given) ? changeWhatIsOnHand(store, now, given) : undefined,
+  },
+  {
+    name: "link_two_names",
+    description:
+      "Makes two ingredients evey holds one, at once, because they are the same food under two names. One name stays, with its kind and shop, and is the only one shown. The other is only matched: a recipe that uses it counts as using the one that stays, and so does a name you give. The food is then on hand if either was. Link only names that surely mean the same food, and keep the more usual one. The answer gives the name that stays with its other names, or says why nothing was linked. separate_two_names takes a link back.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        nameThatStays: {
+          type: "string",
+          description: "The ingredient whose name is kept, as what_is_on_hand lists it.",
+        },
+        otherName: {
+          type: "string",
+          description:
+            "The ingredient that becomes another name of it, as what_is_on_hand lists it.",
+        },
+      },
+      required: ["nameThatStays", "otherName"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+    takes: "two names of ingredients, nameThatStays and otherName",
+    answer: (store, now, given, renderer) =>
+      areNamesToLink(given) ? linkTwoNames(store, now, given, renderer) : undefined,
+  },
+  {
+    name: "separate_two_names",
+    description:
+      "Takes back a link link_two_names made, at once, for two foods that turn out not to be the same. They are two ingredients again, each with the kind and shop it had, and each recipe misses the one it names. Both are then on hand, or out, as the one was: put right the one that isn't with change_what_is_on_hand. The answer gives both names, or says why nothing changed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        otherName: {
+          type: "string",
+          description:
+            "The name that isn't shown. how_to_write_a_recipe gives each ingredient's other names.",
+        },
+      },
+      required: ["otherName"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+    takes: "another name of an ingredient, otherName",
+    answer: (store, now, given) =>
+      isNameToSeparate(given) ? separateTwoNames(store, now, given) : undefined,
   },
   {
     name: "what_can_be_cooked",

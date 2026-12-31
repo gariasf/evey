@@ -5,6 +5,8 @@ import { requestLimits } from "./mcp.ts";
 const servedTools = [
   "what_is_on_hand",
   "change_what_is_on_hand",
+  "link_two_names",
+  "separate_two_names",
   "what_can_be_cooked",
   "plan_a_recipe",
   "how_to_write_a_recipe",

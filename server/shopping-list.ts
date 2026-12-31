@@ -22,9 +22,10 @@ export function shoppingList(store: Store, now: Date): ShopLines[] {
   for (const { recipe, multiplier } of store.plan(now)) {
     for (const line of recipe.source.ingredients) {
       if (line.subRecipeId !== undefined) continue;
-      if (!line.optional) neededKeys.add(line.ingredientKey);
-      const totalsByUnit = totalsByUnitByKey.get(line.ingredientKey) ?? new Map<string, number>();
-      totalsByUnitByKey.set(line.ingredientKey, totalsByUnit);
+      const key = store.shownKey(line.ingredientKey);
+      if (!line.optional) neededKeys.add(key);
+      const totalsByUnit = totalsByUnitByKey.get(key) ?? new Map<string, number>();
+      totalsByUnitByKey.set(key, totalsByUnit);
       if (line.quantity === undefined) continue;
       const lineUnit = line.unit ?? "pc";
       const boughtGrams = store.ingredient(line.ingredientKey)?.units?.[lineUnit]?.boughtGrams;

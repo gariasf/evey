@@ -67,6 +67,8 @@ test("initialize, notifications/initialized, tools/list and tools/call each answ
     [
       "what_is_on_hand",
       "change_what_is_on_hand",
+      "link_two_names",
+      "separate_two_names",
       "what_can_be_cooked",
       "plan_a_recipe",
       "how_to_write_a_recipe",
@@ -76,7 +78,7 @@ test("initialize, notifications/initialized, tools/list and tools/call each answ
   assert.equal(listed.tools[0].inputSchema.type, "object");
   assert.deepEqual(
     listed.tools.map((tool: { annotations: object }) => tool.annotations),
-    [true, false, true, false, true, false].map((readOnlyHint) => ({ readOnlyHint })),
+    [true, false, false, false, true, false, true, false].map((readOnlyHint) => ({ readOnlyHint })),
   );
 
   const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -239,6 +241,17 @@ test("initialize for a version evey doesn't have is answered with one it has, an
 
 test("a tool called with arguments it doesn't take says so, and gives no answer", async () => {
   const { post } = freshApps();
+  for (const [name, given, takes] of [
+    ["link_two_names", { nameThatStays: "egg" }, "two names of ingredients"],
+    ["link_two_names", { nameThatStays: "egg", otherName: 7 }, "two names of ingredients"],
+    ["separate_two_names", {}, "another name of an ingredient"],
+    ["separate_two_names", { otherName: "egg", shop: "market" }, "another name of an ingredient"],
+  ] as const) {
+    const call = request("tools/call", { name, arguments: given });
+    const { result } = await (await post(call)).json();
+    assert.equal(result.isError, true, JSON.stringify(given));
+    assert.ok(result.content[0].text.startsWith(`${name} takes ${takes}, `));
+  }
   for (const name of ["what_is_on_hand", "how_to_write_a_recipe"]) {
     for (const given of [{ shop: "market" }, "market", ["market"]]) {
       const call = request("tools/call", { name, arguments: given });
@@ -1117,6 +1130,16 @@ test("an import may start drawing for 45 seconds, and what it had no time for ca
   assert.deepEqual(again.flatMap(Object.keys), ["alreadyHeld", "imported"]);
 });
 
+test("a link whose check of the recipes runs out of time changes nothing, and the answer says so", async () => {
+  const apps = freshApps();
+  apps.drawing.before = () => apps.passSeconds(46);
+  const names = { nameThatStays: "honey", otherName: "ketchup" };
+  assert.deepEqual(await toolAnswer(apps, "link_two_names", names), {
+    notLinked: "evey couldn't finish checking that its recipes still fit the terminal",
+  });
+  assert.equal(apps.store.shownKey("ketchup"), "ketchup");
+});
+
 test("a second import is refused while one is under way, and accepted after it", async () => {
   const apps = freshApps();
   const [[salad], [slaw]] = await Promise.all([
@@ -1378,6 +1401,7 @@ const allowedFields = [
   ...["planned", "alreadyPlanned", "multiplier", "notPlanned", "ids"],
   ...["rules", "outcomes", "imported", "newIngredients", "alreadyHeld", "notImported", "id"],
   ...["kind", "shop"],
+  ...["linked", "otherNames", "notLinked", "separated", "notSeparated"],
   "name",
 ];
 
@@ -1400,6 +1424,11 @@ async function everyAnswer(apps: ReturnType<typeof freshApps>) {
         newIngredients: [{ name: "olives", kind: "fresh", shop: "market" }],
       },
     ],
+    ["link_two_names", { nameThatStays: "ketchup", otherName: "honey" }],
+    ["link_two_names", { nameThatStays: "ketchup", otherName: "honey" }],
+    ["separate_two_names", { otherName: "honey" }],
+    ["separate_two_names", { otherName: "honey" }],
+    ["link_two_names", { nameThatStays: "garlic", otherName: "ginger" }],
     ["what_is_on_hand", {}],
     ["what_can_be_cooked", {}],
     ["plan_a_recipe", { recipe: "tofu miso soup", multiplier: 2 }],
@@ -1468,7 +1497,7 @@ test("no tool answers with a field that is not allowed, a quantity, a step's tex
   assert.doesNotMatch(JSON.stringify(answers), /secret|7919/);
 });
 
-test("no tool takes a dish off the plan, or changes a shop, a setting, or a recipe or ingredient evey holds", async () => {
+test("no tool takes a dish off the plan, or changes a shop, a setting, or a recipe or ingredient evey holds, except that a link shows one ingredient instead of two", async () => {
   const apps = appsWithMarkedRecipes();
   const { store } = apps;
   store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"), 4);
@@ -1477,7 +1506,7 @@ test("no tool takes a dish off the plan, or changes a shop, a setting, or a reci
   const ingredientKeys = store.ingredients().map(({ key }) => key);
   const heldAsIs = () => ({
     recipes: recipeIds.map(store.recipe),
-    ingredients: ingredientKeys.map(store.ingredient),
+    ingredients: ingredientKeys.map(store.ingredientWithKey),
     shops: store.shops(),
     defaults: store.defaults(),
     excludedFoods: store.excludedFoods(),
@@ -1486,6 +1515,11 @@ test("no tool takes a dish off the plan, or changes a shop, a setting, or a reci
   const heldBefore = heldAsIs();
   await everyAnswer(apps);
   assert.deepEqual(heldAsIs(), heldBefore);
+  const keysAfter = store.ingredients().map(({ key }) => key);
+  assert.deepEqual(
+    ingredientKeys.filter((key) => !keysAfter.includes(key)),
+    ["ginger"],
+  );
   assert.equal(store.recipes().length, recipeIds.length + 1);
   assert.deepEqual(await planOnWeek(apps), ["Quick cucumber pickle ×4", "Tofu miso soup ×2"]);
 });

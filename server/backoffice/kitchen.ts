@@ -7,7 +7,7 @@ import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
 import { ingredientFrom, ingredientsNamed, startingOwnerHalf } from "../new-ingredients.ts";
 import { utensilNames } from "../owned.ts";
-import { equipmentName, type Ingredient, type OwnerHalf } from "../recipe.ts";
+import { equipmentName, type Ingredient, type OwnerHalf, type ShownIngredient } from "../recipe.ts";
 import {
   type DefaultName,
   type Defaults,
@@ -27,13 +27,15 @@ const defaultLabels: Record<DefaultName, string> = {
 
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
 
-type KitchenIngredient = Ingredient & { recipeCount: number };
+type KitchenIngredient = ShownIngredient & { recipeCount: number };
 
-// Every ingredient evey holds, by name.
+// Every ingredient evey shows, by name.
 export function kitchenIngredients(store: Store): KitchenIngredient[] {
   const recipeCounts = new Map<string, number>();
   for (const { source } of store.recipes()) {
-    for (const key of new Set(source.ingredients.map((line) => line.ingredientKey))) {
+    for (const key of new Set(
+      source.ingredients.map((line) => store.shownKey(line.ingredientKey)),
+    )) {
       recipeCounts.set(key, (recipeCounts.get(key) ?? 0) + 1);
     }
   }
@@ -186,7 +188,17 @@ ${shopField(owner, shops)}
   );
 }
 
-function ingredientPage(store: Store, { key, name, owner }: Ingredient) {
+function otherNamesSection({ key, name, otherNames = [] }: ShownIngredient) {
+  if (otherNames.length === 0) return undefined;
+  return html`<h2>Other names</h2>
+<p class="quiet">evey counts each of these as ${name}. Separate one that is another food.</p>
+<form method="post" action="${ingredientPath(key)}/other-names">
+<ul class="lines">${otherNames.map((other) => html`<li><span class="line-text">${other.name}</span><button name="separate" value="${other.key}" aria-label="Separate ${other.name}">Separate</button></li>`)}</ul>
+</form>`;
+}
+
+function ingredientPage(store: Store, ingredient: ShownIngredient) {
+  const { key, name, owner } = ingredient;
   return page(
     "kitchen",
     html`${wayBackToKitchen}
@@ -196,7 +208,7 @@ ${kindField(owner)}
 <label>Shelf life in days, when fresh <input type="number" name="shelfLifeDays" value="${owner?.shelfLifeDays}" min="1" max="${largestDefault}" step="1" placeholder="${store.defaults()["fresh shelf life days"]}, the default"></label>
 ${shopField(owner, store.shops())}
 <button>Save</button>
-</form>`,
+</form>${otherNamesSection(ingredient)}`,
   );
 }
 
@@ -303,6 +315,13 @@ export function kitchen(store: Store, clock: Clock) {
       }
       store.editIngredient(key, owner, clock());
       return context.redirect("/kitchen", 303);
+    })
+    .post("/kitchen/ingredients/:key/other-names", async (context) => {
+      const ingredient = store.ingredient(context.req.param("key"));
+      if (ingredient === undefined) return context.html(noSuchIngredient(), 404);
+      const { separate } = await context.req.parseBody();
+      store.separateNames(String(separate), "ingredient separated", clock());
+      return context.redirect(ingredientPath(ingredient.key), 303);
     })
     .post("/kitchen/diet-rules", async (context) => {
       const { allow, exclude } = await context.req.parseBody();

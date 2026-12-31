@@ -19,11 +19,11 @@ Where recipes, the pantry and plans are edited, from a phone or a computer.
 _Avoid_: admin, dashboard, web app
 
 **Kitchen**:
-The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group how many of each equipment kind and how many burners there are, and which utensils are owned. It also adds and edits ingredients, and edits diet rules, shops and defaults.
+The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group how many of each equipment kind and how many burners there are, and which utensils are owned. It also adds and edits ingredients, takes back a link between two, and edits diet rules, shops and defaults.
 _Avoid_: pantry page, inventory
 
 **Assistant**:
-The AI assistant the owner already talks to, outside evey. It tells evey what is on hand, foods new to evey included, asks what can be cooked now, plans a recipe, and imports new ones.
+The AI assistant the owner already talks to, outside evey. It tells evey what is on hand, foods new to evey included, says when two ingredients are the same food, asks what can be cooked now, plans a recipe, and imports new ones.
 _Avoid_: agent (that builds evey), bot, chatbot
 
 **Server**:
@@ -64,6 +64,10 @@ _Avoid_: private corpus, private repo
 
 **Ingredient**:
 A food evey knows, whether or not a recipe uses it, known by one name everywhere: on the terminal and in recipes, the pantry and the shopping list. It joins with the first recipe that uses it, or when the owner or the assistant adds it as on hand, and stays when its recipes are deleted.
+
+**Other name**:
+What an ingredient becomes when the assistant links it to another as the same food: a name evey matches, in recipes and in what it is told, and shows on no screen and no page but that of the ingredient whose name stays. That one's kind, shop and shelf life count for both. **Separating** them, by the assistant or on Kitchen, takes the link back, and they are two ingredients again.
+_Avoid_: alias, synonym, duplicate, merge (nothing is rewritten)
 
 **Optional ingredient**:
 An ingredient a recipe can be cooked without, marked on the recipe's own ingredient line: the source says so, or the dish is whole without it. The same ingredient may be needed in another recipe.
