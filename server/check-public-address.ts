@@ -30,6 +30,7 @@ const homePaths = [
   "/recipes/any/additions",
   "/terminal",
   "/terminal/glyph-strip/any",
+  "/terminal/firmware/any",
 ];
 
 // What the assistant's client calls itself. Cloudflare may refuse it by name on any path but /mcp.

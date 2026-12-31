@@ -12,6 +12,7 @@ import { PNG } from "pngjs";
 import { createApp, pressFields, terminalHeaders, tokenScheme } from "./app.ts";
 import type { Clock } from "./clock.ts";
 import { conduct } from "./conductor.ts";
+import type { Firmware } from "./firmware.ts";
 import { encodePng } from "./png.ts";
 import { contentHash, type Step, type Timer } from "./recipe.ts";
 import { type Bitmap, createRenderer } from "./renderer.ts";
@@ -111,20 +112,31 @@ function planOnly(recipeId: string, multiplier = 1) {
 function freshTerminal(
   clock: Clock = fixedClock,
   storePath = join(temporaryDirectory, `fresh-${freshStores.length}.sqlite`),
+  firmware?: Firmware,
 ) {
   const freshStore = openLiveOrFixtureStore(undefined, storePath);
   freshStores.push(freshStore);
-  const apps = createApp(renderer, freshStore, clock);
+  const apps = createApp(renderer, freshStore, clock, undefined, firmware);
   const token = withToken(freshStore.mintToken());
   const post = (body?: string, headers: Record<string, string> = {}) =>
     apps.terminal.request("/terminal", { method: "POST", headers: { ...token, ...headers }, body });
+  const getFirmware = (version: string, headers: Record<string, string> = token) =>
+    apps.terminal.request(`/terminal/firmware/${version}`, { headers });
   const postFromPhone = (path: string, fields: Record<string, string> = {}) =>
     apps.backoffice.request(path, {
       method: "POST",
       headers: { Origin: "http://localhost" },
       body: new URLSearchParams(fields),
     });
-  return { store: freshStore, storePath, post, postFromPhone, backoffice: apps.backoffice };
+  return {
+    store: freshStore,
+    storePath,
+    token,
+    post,
+    getFirmware,
+    postFromPhone,
+    backoffice: apps.backoffice,
+  };
 }
 
 function difference(expected: Buffer, actual: Buffer): Bitmap {
@@ -238,7 +250,159 @@ test("a scheduled wake gets a full refresh on home and a partial one on a step s
   assert.equal(await refreshKindOnScheduledWake(), "partial");
 });
 
+const carriedFirmware: Firmware = {
+  version: "5d1c0a9be274",
+  bytes: Buffer.from([0xe9, 0x00, 0xff, 0x0a, 0x0d, 0x80]),
+};
+const otherVersion = "a3f27c60d81e";
+
+function terminalWithFirmware(clock?: Clock, storePath?: string, firmware = carriedFirmware) {
+  return freshTerminal(clock, storePath, firmware);
+}
+
+async function offeredFirmware(
+  terminal: ReturnType<typeof freshTerminal>,
+  headers: Record<string, string> = {},
+  body?: string,
+) {
+  const response = await terminal.post(body, {
+    [terminalHeaders.wakeReason]: "refresh",
+    [terminalHeaders.firmwareVersion]: otherVersion,
+    [terminalHeaders.batteryMillivolts]: "4012",
+    ...headers,
+  });
+  assert.equal(response.status, 200);
+  return response.headers.get(terminalHeaders.firmwareToInstall);
+}
+
+test("a scheduled wake on home that reports another version than evey's is answered with the version to install", async () => {
+  assert.equal(await offeredFirmware(terminalWithFirmware()), carriedFirmware.version);
+});
+
+test("no firmware is offered with a press, at a boot or a key's wake, on a low battery, to the version carried, to no version, or by an evey that carries none", async () => {
+  const terminal = terminalWithFirmware();
+  const home = (await terminal.post()).headers.get(terminalHeaders.frameId);
+  const body = backPress(home);
+  assert.equal(await offeredFirmware(terminal, {}, body), null, "a press");
+  assert.equal(await offeredFirmware(terminal, {}, body), null, "a replayed press");
+  const unoffered: Record<string, Record<string, string>> = {
+    "a boot": { [terminalHeaders.wakeReason]: "boot" },
+    "a key": { [terminalHeaders.wakeReason]: "key" },
+    "a low battery": { [terminalHeaders.batteryMillivolts]: "3489" },
+    "the version carried": { [terminalHeaders.firmwareVersion]: carriedFirmware.version },
+    "no version": { [terminalHeaders.firmwareVersion]: "" },
+  };
+  for (const [condition, headers] of Object.entries(unoffered)) {
+    assert.equal(await offeredFirmware(terminal, headers), null, condition);
+    assert.equal(await offeredFirmware(terminal), carriedFirmware.version, `after ${condition}`);
+  }
+  assert.equal(await offeredFirmware(freshTerminal()), null, "none carried");
+});
+
+test("no firmware is offered on session start, on batch start or in a session", async () => {
+  const terminal = terminalWithFirmware();
+  await planFromPhone(terminal, [riceId, 1], [curryId, 1]);
+  const batchStart = await openBatchStart(terminal);
+  assert.equal(await offeredFirmware(terminal), null, "batch start");
+  const home = await back(terminal, batchStart);
+  assert.equal(await offeredFirmware(terminal), carriedFirmware.version, "home again");
+  const sessionStart = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assert.equal(await offeredFirmware(terminal), null, "session start");
+  await terminal.post(nextPress(sessionStart.headers.get(terminalHeaders.frameId)));
+  assert.equal(await offeredFirmware(terminal), null, "a session");
+});
+
+test("the token fetches the carried version's bytes whole; another version is not found", async () => {
+  const terminal = terminalWithFirmware();
+  const response = await terminal.getFirmware(carriedFirmware.version);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "application/octet-stream");
+  assert.deepEqual(await frameOf(response), carriedFirmware.bytes);
+  assert.equal((await terminal.getFirmware(otherVersion)).status, 404);
+  assert.equal((await terminal.getFirmware(carriedFirmware.version, {})).status, 401);
+  assert.equal((await freshTerminal().getFirmware(carriedFirmware.version)).status, 404);
+});
+
+test("a release taken back offers the firmware it had before", async () => {
+  const newer = terminalWithFirmware(fixedClock, undefined, {
+    version: otherVersion,
+    bytes: Buffer.from("newer"),
+  });
+  assert.equal(await offeredFirmware(newer), null);
+  const takenBack = terminalWithFirmware(fixedClock, newer.storePath);
+  assert.equal(await offeredFirmware(takenBack), carriedFirmware.version);
+});
+
 const hourMs = 60 * 60 * 1000;
+
+async function weekSaysOldFirmware({
+  backoffice,
+}: Pick<ReturnType<typeof createApp>, "backoffice">) {
+  return (await (await backoffice.request("/week")).text()).includes("Old firmware");
+}
+
+const reporting = (version: string) => ({ [terminalHeaders.firmwareVersion]: version });
+
+test("Week says the terminal is on the old firmware a day after its first request with another version, until one reports the right version", async () => {
+  let now = fixedNow;
+  const terminal = terminalWithFirmware(() => now);
+  const saidAfter = async (elapsedMs: number, version?: string) => {
+    now = new Date(fixedNow.getTime() + elapsedMs);
+    if (version !== undefined) await terminal.post(undefined, reporting(version));
+    return weekSaysOldFirmware(terminal);
+  };
+  assert.equal(await saidAfter(0, otherVersion), false);
+  assert.equal(await saidAfter(23 * hourMs, otherVersion), false);
+  assert.equal(await saidAfter(24 * hourMs - 1), false);
+  assert.equal(await saidAfter(24 * hourMs), true);
+  assert.equal(await saidAfter(25 * hourMs, ""), true, "no version changes nothing");
+  assert.equal(await saidAfter(26 * hourMs, carriedFirmware.version), false);
+  assert.equal(await saidAfter(60 * hourMs, ""), false, "no version changes nothing");
+  assert.equal(await saidAfter(61 * hourMs, otherVersion), false, "the day starts again");
+  assert.equal(await saidAfter(85 * hourMs - 1), false);
+  assert.equal(await saidAfter(85 * hourMs), true);
+});
+
+test("the day on the old firmware counts from its first request across a server restart, and an evey that carries no firmware ends it", async () => {
+  let now = fixedNow;
+  const terminal = terminalWithFirmware(() => now);
+  await terminal.post(undefined, reporting(otherVersion));
+  const restartedStore = openLiveOrFixtureStore(undefined, terminal.storePath);
+  freshStores.push(restartedStore);
+  const restartWith = (firmware?: Firmware) =>
+    createApp(renderer, restartedStore, () => now, undefined, firmware);
+  const reportOtherVersion = async (apps: ReturnType<typeof createApp>) => {
+    const headers = { ...terminal.token, ...reporting(otherVersion) };
+    const response = await apps.terminal.request("/terminal", { method: "POST", headers });
+    assert.equal(response.status, 200);
+  };
+  const restarted = restartWith(carriedFirmware);
+  now = new Date(fixedNow.getTime() + 23 * hourMs);
+  await reportOtherVersion(restarted);
+  assert.equal(await weekSaysOldFirmware(restarted), false);
+  now = new Date(fixedNow.getTime() + 24 * hourMs);
+  assert.equal(await weekSaysOldFirmware(restarted), true);
+  const withoutFirmware = restartWith();
+  await reportOtherVersion(withoutFirmware);
+  assert.equal(await weekSaysOldFirmware(withoutFirmware), false);
+});
+
+test("a store saved before evey noted the old firmware opens with no line on Week, and counts a day from then", async () => {
+  const { storePath } = freshTerminal();
+  execFileSync("sqlite3", [
+    storePath,
+    `DROP TABLE terminal;
+    CREATE TABLE terminal (id INTEGER PRIMARY KEY, token_hash TEXT NOT NULL, last_sequence INTEGER NOT NULL DEFAULT 0, battery_millivolts INTEGER);
+    INSERT INTO terminal VALUES (1, 'hash', 7, 4012);`,
+  ]);
+  let now = fixedNow;
+  const terminal = terminalWithFirmware(() => now, storePath);
+  assert.equal(await weekSaysOldFirmware(terminal), false);
+  await terminal.post(undefined, reporting(otherVersion));
+  assert.equal(await weekSaysOldFirmware(terminal), false);
+  now = new Date(fixedNow.getTime() + 24 * hourMs);
+  assert.equal(await weekSaysOldFirmware(terminal), true);
+});
 
 test("a session with no press for 12 h ages out: the next frame is home, without its recipe", async () => {
   let now = fixedNow;
