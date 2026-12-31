@@ -1,6 +1,6 @@
 // How a food evey doesn't hold joins as an ingredient: whether evey holds its name, the key it gets, and
 // its owner half, the assistant's choice included. recipe-import.ts reads the ones a recipe brings.
-import type { HeldIngredient, Ingredient, OwnerHalf } from "./recipe.ts";
+import type { Ingredient, OwnerHalf, ShownIngredient } from "./recipe.ts";
 import { plainText, type Shop } from "./store.ts";
 
 export type KindAndShop = { kind?: "staple" | "fresh"; shop?: string };
@@ -20,7 +20,7 @@ function keyFor(name: string): string | undefined {
 
 // The ingredients called this, also as another name, in any letter case. Without any, those whose name
 // makes the same key, and without those the one that has it.
-export function ingredientsNamed<Held extends HeldIngredient>(
+export function ingredientsNamed<Held extends ShownIngredient>(
   ingredients: Held[],
   givenName: string,
 ) {

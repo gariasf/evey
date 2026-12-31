@@ -66,7 +66,7 @@ _Avoid_: private corpus, private repo
 A food evey knows, whether or not a recipe uses it, known by one name everywhere: on the terminal and in recipes, the pantry and the shopping list. It joins with the first recipe that uses it, or when the owner or the assistant adds it as on hand, and stays when its recipes are deleted.
 
 **Other name**:
-What an ingredient becomes when the assistant links it to another as the same food: a name evey matches, in recipes and in what it is told, and shows only on the page of the ingredient whose name stays. That one's kind, shop and shelf life count for both. **Separating** them, by the assistant or on Kitchen, takes the link back, and they are two ingredients again.
+What an ingredient becomes when the assistant links it to another as the same food: a name evey matches, in recipes and in what it is told, and shows on no screen and no page but that of the ingredient whose name stays. That one's kind, shop and shelf life count for both. **Separating** them, by the assistant or on Kitchen, takes the link back, and they are two ingredients again.
 _Avoid_: alias, synonym, duplicate, merge (nothing is rewritten)
 
 **Optional ingredient**:

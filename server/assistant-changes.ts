@@ -10,7 +10,9 @@ import {
   joinedAs,
   type KindAndShop,
 } from "./new-ingredients.ts";
-import type { HeldIngredient, Ingredient } from "./recipe.ts";
+import type { Ingredient, ShownIngredient } from "./recipe.ts";
+import type { Renderer } from "./renderer.ts";
+import { unfitSteps } from "./step-sizes.ts";
 import type { Shop, Store } from "./store.ts";
 
 type NewFood = KindAndShop & { name: string };
@@ -123,7 +125,6 @@ export function isNameToSeparate(given: unknown): given is NameToSeparate {
   return holdsOnly(given, { otherName: isText }, ["otherName"]);
 }
 
-// The one ingredient a name or a key means, or why there isn't one.
 function oneNamed(ingredients: Ingredient[], givenName: string, whyNone: string) {
   const fitting = ingredientsNamed(ingredients, givenName);
   if (fitting.length === 0) return whyNone;
@@ -133,7 +134,7 @@ function oneNamed(ingredients: Ingredient[], givenName: string, whyNone: string)
   return withKey ?? `${givenName} fits several: name one by its key, ${keys}`;
 }
 
-function oneShown(held: HeldIngredient[], givenName: string) {
+function oneShown(held: ShownIngredient[], givenName: string) {
   const shown = held.map(({ otherNames: _otherNames, ...ingredient }): Ingredient => ingredient);
   const [linkedTo] = ingredientsNamed(held, givenName);
   const whyNone = linkedTo
@@ -142,7 +143,33 @@ function oneShown(held: HeldIngredient[], givenName: string) {
   return oneNamed(shown, givenName, whyNone);
 }
 
-export function linkTwoNames(store: Store, now: Date, { nameThatStays, otherName }: NamesToLink) {
+// A recipe held under the other name was measured for the terminal under that one.
+async function recipeUnfitOnceLinked(
+  store: Store,
+  staying: Ingredient,
+  other: Ingredient,
+  renderer: Renderer,
+) {
+  const ingredientOnceLinked = (key: string) => {
+    const shown = store.ingredient(key);
+    return shown?.key === other.key ? { ...shown, name: staying.name } : shown;
+  };
+  for (const recipe of store.recipes()) {
+    const usesOther = recipe.source.ingredients.some(
+      ({ ingredientKey }) => store.shownKey(ingredientKey) === other.key,
+    );
+    if (!usesOther) continue;
+    const stepIds = await unfitSteps(recipe, ingredientOnceLinked, renderer);
+    if (stepIds.length > 0) return recipe;
+  }
+}
+
+export async function linkTwoNames(
+  store: Store,
+  now: Date,
+  { nameThatStays, otherName }: NamesToLink,
+  renderer: Renderer,
+) {
   const held = nameableIngredients(store, now);
   const staying = oneShown(held, nameThatStays);
   if (typeof staying === "string") return { notLinked: staying };
@@ -151,7 +178,19 @@ export function linkTwoNames(store: Store, now: Date, { nameThatStays, otherName
   if (staying.key === other.key) {
     return { notLinked: `both names are of one ingredient, ${staying.name}` };
   }
-  store.linkNames(other.key, staying.key, now);
+  const unfit = await recipeUnfitOnceLinked(store, staying, other, renderer).catch(() => "unknown");
+  if (typeof unfit === "string") {
+    return { notLinked: "evey couldn't finish checking that its recipes still fit the terminal" };
+  }
+  if (unfit !== undefined) {
+    const recipeName = unfit.source.name.english;
+    return {
+      notLinked: `as ${staying.name} it would make a step of ${recipeName} too long for the terminal: keep the other name instead`,
+    };
+  }
+  if (!store.linkNames({ stayingKey: staying.key, otherKey: other.key }, now)) {
+    return { notLinked: "one of them was linked while evey checked: send this again" };
+  }
   const otherNames = store.ingredient(staying.key)?.otherNames ?? [];
   return { linked: { name: staying.name, otherNames: namesOf(otherNames) } };
 }

@@ -1,5 +1,5 @@
 // The diet rules: which foods the owner's diet excludes, and where a recipe names one.
-import type { Breach, HeldIngredient, RecipeDocument } from "./recipe.ts";
+import type { Breach, RecipeDocument, ShownIngredient } from "./recipe.ts";
 
 export const startingExcludedFoods = [
   "abalone",
@@ -70,17 +70,18 @@ function names(text: string, food: string) {
   return findPhrase(words, food) !== undefined;
 }
 
-// A food's every name counts, whichever of them the recipe uses. The adaptation note and the source's notes are left out, since they may name what was replaced.
+// Every name of a food counts, whichever the recipe uses. The adaptation note and the source's notes
+// are left out, since they may name what was replaced.
 export function dietBreaches(
   { source }: RecipeDocument,
   excludedFoods: string[],
-  ingredientByKey: (key: string) => HeldIngredient | undefined,
+  ingredientByKey: (key: string) => ShownIngredient | undefined,
 ): Breach[] {
   const lines = source.ingredients.map(({ id, ingredientKey, unit, note }) => {
     const ingredient = ingredientByKey(ingredientKey);
     const otherNames = ingredient?.otherNames ?? [];
-    const names = [ingredient, ...otherNames].flatMap((named) => [named?.key, named?.name]);
-    const texts = [ingredientKey, ...names, unit, note];
+    const foodNames = [ingredient, ...otherNames].flatMap((named) => [named?.key, named?.name]);
+    const texts = [ingredientKey, ...foodNames, unit, note];
     return { where: `ingredient line ${id}`, texts };
   });
   const steps = source.steps.map(({ id, text, doneCue }) => ({

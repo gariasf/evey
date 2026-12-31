@@ -64,7 +64,7 @@ const tools: Tool[] = [
   {
     name: "what_is_on_hand",
     description:
-      "Lists every ingredient evey holds, by name, whether or not a recipe uses it: the ones on hand in the kitchen, and the ones not on hand.",
+      "Lists every ingredient evey holds, by name, whether or not a recipe uses it: the ones on hand in the kitchen, and the ones not on hand. One with other names is listed once, under the name that stays.",
     inputSchema: { type: "object", additionalProperties: false },
     annotations: { readOnlyHint: true },
     takes: "no arguments",
@@ -82,7 +82,7 @@ const tools: Tool[] = [
   {
     name: "change_what_is_on_hand",
     description:
-      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that isn't one changes nothing, and the others still apply. A food the owner has that isn't listed under any name is added by newIngredients, whether or not a recipe uses it. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what each new ingredient joined as, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
+      "Puts ingredients on hand and takes others out, at once. Match the owner's words to the names what_is_on_hand lists: a name that is neither one nor another name of one changes nothing, and the others still apply. A food the owner has that isn't listed under any name is added by newIngredients, whether or not a recipe uses it. Amounts are not kept. A staple taken out is flagged out, which puts it on the shopping list. The answer says what changed, what each new ingredient joined as, what was already so, what is always on hand because it is never bought, and which names were not applied and why.",
     inputSchema: {
       type: "object",
       properties: {
@@ -144,8 +144,8 @@ const tools: Tool[] = [
     },
     annotations: { readOnlyHint: false },
     takes: "two names of ingredients, nameThatStays and otherName",
-    answer: (store, now, given) =>
-      areNamesToLink(given) ? linkTwoNames(store, now, given) : undefined,
+    answer: (store, now, given, renderer) =>
+      areNamesToLink(given) ? linkTwoNames(store, now, given, renderer) : undefined,
   },
   {
     name: "separate_two_names",

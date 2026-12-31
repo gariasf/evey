@@ -83,7 +83,7 @@ export type Ingredient = {
 };
 
 // An ingredient evey shows, with those linked to it as other names of the same food.
-export type HeldIngredient = Ingredient & { otherNames?: Ingredient[] };
+export type ShownIngredient = Ingredient & { otherNames?: Ingredient[] };
 
 export type OwnerHalf = {
   shop?: string;

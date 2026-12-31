@@ -1130,6 +1130,16 @@ test("an import may start drawing for 45 seconds, and what it had no time for ca
   assert.deepEqual(again.flatMap(Object.keys), ["alreadyHeld", "imported"]);
 });
 
+test("a link whose check of the recipes runs out of time changes nothing, and the answer says so", async () => {
+  const apps = freshApps();
+  apps.drawing.before = () => apps.passSeconds(46);
+  const names = { nameThatStays: "honey", otherName: "ketchup" };
+  assert.deepEqual(await toolAnswer(apps, "link_two_names", names), {
+    notLinked: "evey couldn't finish checking that its recipes still fit the terminal",
+  });
+  assert.equal(apps.store.shownKey("ketchup"), "ketchup");
+});
+
 test("a second import is refused while one is under way, and accepted after it", async () => {
   const apps = freshApps();
   const [[salad], [slaw]] = await Promise.all([

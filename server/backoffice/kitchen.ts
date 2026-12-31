@@ -7,7 +7,7 @@ import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
 import { ingredientFrom, ingredientsNamed, startingOwnerHalf } from "../new-ingredients.ts";
 import { utensilNames } from "../owned.ts";
-import { equipmentName, type HeldIngredient, type Ingredient, type OwnerHalf } from "../recipe.ts";
+import { equipmentName, type Ingredient, type OwnerHalf, type ShownIngredient } from "../recipe.ts";
 import {
   type DefaultName,
   type Defaults,
@@ -27,9 +27,9 @@ const defaultLabels: Record<DefaultName, string> = {
 
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
 
-type KitchenIngredient = HeldIngredient & { recipeCount: number };
+type KitchenIngredient = ShownIngredient & { recipeCount: number };
 
-// Every ingredient evey holds, by name.
+// Every ingredient evey shows, by name.
 export function kitchenIngredients(store: Store): KitchenIngredient[] {
   const recipeCounts = new Map<string, number>();
   for (const { source } of store.recipes()) {
@@ -188,7 +188,7 @@ ${shopField(owner, shops)}
   );
 }
 
-function otherNamesSection({ key, name, otherNames = [] }: HeldIngredient) {
+function otherNamesSection({ key, name, otherNames = [] }: ShownIngredient) {
   if (otherNames.length === 0) return undefined;
   return html`<h2>Other names</h2>
 <p class="quiet">evey counts each of these as ${name}. Separate one that is another food.</p>
@@ -197,7 +197,7 @@ function otherNamesSection({ key, name, otherNames = [] }: HeldIngredient) {
 </form>`;
 }
 
-function ingredientPage(store: Store, ingredient: HeldIngredient) {
+function ingredientPage(store: Store, ingredient: ShownIngredient) {
   const { key, name, owner } = ingredient;
   return page(
     "kitchen",

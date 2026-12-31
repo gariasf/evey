@@ -19,11 +19,11 @@ import {
   equipmentKindNamed,
   equipmentKinds,
   equipmentName,
-  type HeldIngredient,
   type Ingredient,
   type OwnerHalf,
   type RecipeDocument,
   type Rule,
+  type ShownIngredient,
 } from "./recipe.ts";
 import type { ReadRecipe } from "./recipe-import.ts";
 
@@ -411,8 +411,10 @@ export function openStore(path: string) {
   const deletePantryRow = database.prepare(
     "DELETE FROM pantry WHERE ingredient_key = ? RETURNING put_on",
   );
+  // Never brings back food taken out since: the max of null and a day is null.
   const putBackPantryRow = database.prepare(
-    "INSERT OR IGNORE INTO pantry (ingredient_key, put_on) VALUES (?, ?)",
+    `INSERT INTO pantry (ingredient_key, put_on) VALUES (?, ?)
+    ON CONFLICT (ingredient_key) DO UPDATE SET put_on = max(put_on, excluded.put_on)`,
   );
   const selectPantry = database.prepare(
     "SELECT ingredient_key, put_on FROM pantry ORDER BY ingredient_key",
@@ -451,11 +453,11 @@ export function openStore(path: string) {
 
   // The ingredient evey shows for this key. Its units stay those of the key, since a recipe's amounts
   // are written in them.
-  function ingredient(key: string): HeldIngredient | undefined {
-    const keyShown = shownKey(key);
-    const shown = ingredientWithKey(keyShown);
+  function ingredient(key: string): ShownIngredient | undefined {
+    const stayingKey = shownKey(key);
+    const shown = ingredientWithKey(stayingKey);
     const otherNames = selectOtherNames
-      .all(keyShown)
+      .all(stayingKey)
       .map((row): Ingredient => JSON.parse(row.ingredient as string));
     if (shown === undefined || otherNames.length === 0) return shown;
     return { ...shown, units: ingredientWithKey(key)?.units, otherNames };
@@ -665,16 +667,17 @@ export function openStore(path: string) {
     changePantry(ingredientKey, null, at);
   }
 
-  // What a pantry row would say of this food today: the day it is on hand from, null when flagged out.
-  function markOf(ingredientKey: string, today: string): PutOn {
+  function currentPutOn(ingredientKey: string, today: string): PutOn {
     const putOn = putOnOf(ingredientKey);
     if (onHand(ingredientKey, today)) return putOn ?? today;
     return isFlaggedOut(ingredient(ingredientKey), putOn) ? null : undefined;
   }
 
-  function setMark(ingredientKey: string, mark: PutOn) {
-    if (mark === undefined) deletePantryRow.get(ingredientKey);
-    else replacePantryRow.run(ingredientKey, mark);
+  function carryPutOn(ingredientKey: string, putOn: PutOn, today: string) {
+    if (putOn === undefined) deletePantryRow.get(ingredientKey);
+    else replacePantryRow.run(ingredientKey, putOn);
+    // The day may be past the shelf life the food has under this name.
+    if (putOn && !onHand(ingredientKey, today)) replacePantryRow.run(ingredientKey, today);
   }
 
   function putIngredient(ingredient: Ingredient) {
@@ -724,24 +727,25 @@ export function openStore(path: string) {
     ingredient,
     ingredientWithKey,
     shownKey,
-    // Makes one ingredient only another name of a second. The keys are of two ingredients evey shows.
-    linkNames(otherKey: string, keyToShow: string, at: Date) {
-      inTransaction(() => {
+    // Makes one ingredient only another name of a second, or answers false unless evey shows both.
+    linkNames({ stayingKey, otherKey }: Record<"stayingKey" | "otherKey", string>, at: Date) {
+      return inTransaction(() => {
+        const isShown = (key: string) => shownKey(key) === key;
+        if (stayingKey === otherKey || !isShown(stayingKey) || !isShown(otherKey)) return false;
         const today = dayOf(at);
-        const marks = [markOf(keyToShow, today), markOf(otherKey, today)];
-        const laterDay = marks
-          .filter((mark) => typeof mark === "string")
+        const putOns = [currentPutOn(stayingKey, today), currentPutOn(otherKey, today)];
+        const laterDay = putOns
+          .filter((putOn) => typeof putOn === "string")
           .sort()
           .at(-1);
-        const latestChange = selectLatestChange.get(keyToShow, otherKey)?.at;
-        insertOtherName.run(otherKey, keyToShow);
-        setMark(otherKey, undefined);
+        const latestChange = selectLatestChange.get(stayingKey, otherKey)?.at;
+        insertOtherName.run(otherKey, stayingKey);
+        deletePantryRow.get(otherKey);
         deleteLatestChange.run(otherKey);
-        setMark(keyToShow, laterDay ?? (marks.includes(null) ? null : undefined));
-        // A staple's day may be past the shelf life the food has under the name that stays.
-        if (laterDay !== undefined && !onHand(keyToShow, today)) setMark(keyToShow, today);
-        if (latestChange) replaceLatestChange.run(keyToShow, latestChange);
+        carryPutOn(stayingKey, laterDay ?? (putOns.includes(null) ? null : undefined), today);
+        if (latestChange) replaceLatestChange.run(stayingKey, latestChange);
         insertInput.run("assistant linked", at.toISOString());
+        return true;
       });
     },
     // Takes back the link that made an ingredient another's other name. It is then on hand, or out, as
@@ -752,17 +756,18 @@ export function openStore(path: string) {
       at: Date,
     ) {
       inTransaction(() => {
-        const mark = markOf(otherKey, dayOf(at));
+        const today = dayOf(at);
+        const putOn = currentPutOn(otherKey, today);
         const latestChange = selectLatestChange.get(shownKey(otherKey), otherKey)?.at;
         if (deleteOtherName.run(otherKey).changes === 0) return;
-        setMark(otherKey, mark);
+        carryPutOn(otherKey, putOn, today);
         if (latestChange) replaceLatestChange.run(otherKey, latestChange);
         insertInput.run(kind, at.toISOString());
       });
     },
-    editIngredient(ingredientKey: string, owner: OwnerHalf, at: Date) {
+    // Changes the ingredient with this very key, whose own kind and shop count again once separated.
+    editIngredient(key: string, owner: OwnerHalf, at: Date) {
       inTransaction(() => {
-        const key = shownKey(ingredientKey);
         const held = ingredientWithKey(key);
         if (held === undefined) return;
         // Fields only an older evey wrote stay as they are.
@@ -879,7 +884,7 @@ export function openStore(path: string) {
       });
     },
     // Every ingredient evey shows, by key.
-    ingredients(): HeldIngredient[] {
+    ingredients(): ShownIngredient[] {
       return selectIngredients
         .all()
         .map((row) => row.key as string)
@@ -1109,7 +1114,7 @@ export function openStore(path: string) {
         if (cookedSessionId !== undefined) deleteCookedSession.run(cookedSessionId);
         putBackPlanEntry.run(recipeId, multiplier, plannedAt ?? null, firstPlannedAt ?? null);
         for (const { ingredientKey, putOn } of usedUp ?? []) {
-          putBackPantryRow.run(shownKey(ingredientKey), putOn);
+          if (putOn !== null) putBackPantryRow.run(shownKey(ingredientKey), putOn);
         }
       }
     },
