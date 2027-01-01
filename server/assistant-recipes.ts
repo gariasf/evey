@@ -2,15 +2,16 @@
 // and importing new ones. Its answers hold only what ADR 0011 lets the key read.
 import { isDeepStrictEqual } from "node:util";
 import { type CookGroup, cookOptions } from "./can-cook.ts";
+import { isLocalNameByField, localNamesIn } from "./local-names.ts";
 import { choiceNeeded, chosenOwnerHalf, joinedAs, type KindAndShop } from "./new-ingredients.ts";
-import type { RecipeDocument } from "./recipe.ts";
+import type { LocalNames, RecipeDocument } from "./recipe.ts";
 import { fitProblems, readPastedRecipe } from "./recipe-import.ts";
 import type { Renderer } from "./renderer.ts";
 import { multipliers, plainText, type Store } from "./store.ts";
 
 type CookLimit = { withinMinutes?: number };
 type RecipeToPlan = { recipe: string; multiplier?: number };
-type IngredientChoice = KindAndShop & { key: string };
+type IngredientChoice = KindAndShop & LocalNames & { key: string };
 type RecipesToImport = { recipes: object[]; newIngredients?: IngredientChoice[] };
 
 export const mostRecipesPerImport = 5;
@@ -105,7 +106,10 @@ export function planByNameOrId(
 }
 
 const isIngredientChoice = (value: unknown) =>
-  holdsOnly(value, { key: isText, kind: isKind, shop: isText }, ["key", "kind"]);
+  holdsOnly(value, { key: isText, kind: isKind, shop: isText, ...isLocalNameByField }, [
+    "key",
+    "kind",
+  ]);
 
 export function areRecipesToImport(given: unknown): given is RecipesToImport {
   return holdsOnly(
@@ -143,7 +147,11 @@ async function importDocument(
   const shops = store.shops();
   const joining = newIngredients.map((ingredient) => {
     const choice = choices.find(({ key }) => key.normalize("NFC") === ingredient.key);
-    return { ...ingredient, owner: chosenOwnerHalf(choice, shops) };
+    return {
+      ...ingredient,
+      ...localNamesIn(choice ?? {}),
+      owner: chosenOwnerHalf(choice, shops),
+    };
   });
   const undecided = joining.filter(({ owner }) => owner === undefined);
   if (undecided.length > 0) {

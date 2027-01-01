@@ -2925,6 +2925,8 @@ test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and 
   await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
   const page = await backofficeApp.page("/kitchen/ingredients/ginger");
   assert.deepEqual(formFields(page), {
+    catalanName: "",
+    spanishName: "",
     kind: "fresh",
     shelfLifeDays: "",
     shop: "market",
@@ -2937,6 +2939,8 @@ test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and 
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("location"), "/kitchen");
   assert.deepEqual(formFields(await backofficeApp.page("/kitchen/ingredients/ginger")), {
+    catalanName: "",
+    spanishName: "",
     kind: "staple",
     shelfLifeDays: "20",
     shop: "asian-grocer",

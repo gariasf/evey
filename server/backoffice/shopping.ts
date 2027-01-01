@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import { type Clock, plausibleTime } from "../clock.ts";
 import { weekdayAndTime } from "../days.ts";
+import { localNamesText } from "../local-names.ts";
 import { type ShoppingLine, shoppingList } from "../shopping-list.ts";
 import type { Store, Tap } from "../store.ts";
 import { page, tapButton } from "./page.ts";
@@ -12,7 +13,8 @@ const oldestTapAgeMs = 30 * 24 * 60 * 60 * 1000;
 
 function listLine({ ingredient, amounts, optional }: ShoppingLine, onHand: boolean) {
   const tap = `${onHand ? "untick" : "tick"} ${ingredient.key}`;
-  return html`<li data-line="${ingredient.key}">${tapButton({ tap, pressed: onHand, name: ingredient.name, detail: optional ? "optional" : undefined, aside: amounts })}</li>`;
+  const detail = [localNamesText(ingredient), optional && "optional"].filter(Boolean).join(" · ");
+  return html`<li data-line="${ingredient.key}">${tapButton({ tap, pressed: onHand, name: ingredient.name, detail, aside: amounts })}</li>`;
 }
 
 function shoppingPage(store: Store, now: Date) {

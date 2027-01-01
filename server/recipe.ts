@@ -75,12 +75,16 @@ export type RecipeDocument = {
   };
 };
 
-export type Ingredient = {
+export type Ingredient = LocalNames & {
   key: string;
   name: string;
   units?: Record<string, { label: string; boughtGrams: number }>;
   owner?: OwnerHalf;
 };
+
+// What shops call the food in Catalan and Spanish. The phone shows them under the English name, and
+// nothing is matched by them.
+export type LocalNames = { catalanName?: string; spanishName?: string };
 
 // An ingredient evey shows, with those linked to it as other names of the same food.
 export type ShownIngredient = Ingredient & { otherNames?: Ingredient[] };

@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import {
+  areLocalNamesToSet,
   areNamesToChange,
   areNamesToLink,
   changeWhatIsOnHand,
@@ -11,6 +12,7 @@ import {
   linkTwoNames,
   nameableIngredients,
   separateTwoNames,
+  setLocalNames,
 } from "./assistant-changes.ts";
 import {
   areRecipesToImport,
@@ -23,6 +25,7 @@ import {
 } from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
+import { longestLocalName } from "./local-names.ts";
 import { kindMeanings, rulesForAssistant } from "./recipe-prompt.ts";
 import type { Renderer } from "./renderer.ts";
 import { multipliers, type Store } from "./store.ts";
@@ -59,6 +62,21 @@ const nameList = (description: string) => ({
   items: { type: "string" },
   description,
 });
+
+const localNameFields = {
+  catalanName: {
+    type: "string",
+    maxLength: longestLocalName,
+    description:
+      "What shops and market stalls call it in Catalan, in lower case. Leave it out if you aren't sure.",
+  },
+  spanishName: {
+    type: "string",
+    maxLength: longestLocalName,
+    description: "The same in Spanish.",
+  },
+};
+const localNamesTaken = `catalanName and spanishName, each of 1 to ${longestLocalName} characters and not blank`;
 
 const tools: Tool[] = [
   {
@@ -106,19 +124,19 @@ const tools: Tool[] = [
                 description:
                   "The name of one of the owner's shops, where they would buy it. Needed when they have any: the answer names them if this is left out.",
               },
+              ...localNameFields,
             },
             required: ["name"],
             additionalProperties: false,
           },
           description:
-            "Foods the owner has now that evey doesn't hold under any name. Each joins on hand, so it needn't be in putOnHand too. One evey holds keeps its kind and shop.",
+            "Foods the owner has now that evey doesn't hold under any name. Each joins on hand, so it needn't be in putOnHand too. One evey holds stays as it is.",
         },
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false },
-    takes:
-      "two lists of names, putOnHand and takeOut, and a list, newIngredients, each with a name, a kind (staple or fresh) and a shop",
+    takes: `two lists of names, putOnHand and takeOut, and a list, newIngredients, each with a name, a kind (staple or fresh), a shop, and optionally ${localNamesTaken}`,
     answer: (store, now, given) =>
       areNamesToChange(given) ? changeWhatIsOnHand(store, now, given) : undefined,
   },
@@ -167,6 +185,38 @@ const tools: Tool[] = [
     takes: "another name of an ingredient, otherName",
     answer: (store, now, given) =>
       isNameToSeparate(given) ? separateTwoNames(store, now, given) : undefined,
+  },
+  {
+    name: "set_local_names",
+    description:
+      "Sets the Catalan and Spanish names of ingredients evey holds, at once. The owner sees them under the English name on the shopping list and in recipes, as the words shops and market stalls use. They are only shown: evey matches nothing by them. Name each ingredient as what_is_on_hand lists it. A local name given replaces the one evey has, which the owner may have put right, and one left out stays. A name evey doesn't have changes nothing, and the others still apply. The answer says which ingredients were set, which were not and why, and which ones still lack a Catalan or a Spanish name. An empty list only asks for that.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ingredients: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              name: {
+                type: "string",
+                description: "The ingredient, as what_is_on_hand lists it.",
+              },
+              ...localNameFields,
+            },
+            required: ["name"],
+            additionalProperties: false,
+          },
+          description: "The ingredients to name, each with one local name or both.",
+        },
+      },
+      required: ["ingredients"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+    takes: `a list, ingredients, each with a name and one or both of ${localNamesTaken}`,
+    answer: (store, now, given) =>
+      areLocalNamesToSet(given) ? setLocalNames(store, now, given) : undefined,
   },
   {
     name: "what_can_be_cooked",
@@ -250,6 +300,7 @@ const tools: Tool[] = [
                 description:
                   "The name of one of the owner's shops. Needed when the rules name any.",
               },
+              ...localNameFields,
             },
             required: ["key", "kind"],
             additionalProperties: false,
@@ -262,7 +313,7 @@ const tools: Tool[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false },
-    takes: `a list of 1 to ${mostRecipesPerImport} recipe documents, recipes, and an optional list, newIngredients, each with a key, a kind (staple or fresh) and a shop`,
+    takes: `a list of 1 to ${mostRecipesPerImport} recipe documents, recipes, and an optional list, newIngredients, each with a key, a kind (staple or fresh), a shop, and optionally ${localNamesTaken}`,
     answer: (store, now, given, renderer) =>
       areRecipesToImport(given) ? importRecipes(store, now, given, renderer) : undefined,
   },

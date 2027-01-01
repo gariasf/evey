@@ -1,7 +1,9 @@
-// What the assistant says is on hand or out, or is one food under two names: finds the ingredients its
-// names mean, adds the foods evey doesn't hold, changes the store, and answers what became of each name.
+// What the assistant says is on hand or out, is one food under two names, or is called in Catalan and
+// Spanish: finds the ingredients its names mean, adds the foods evey doesn't hold, changes the store, and
+// answers what became of each name.
 import { holdsOnly, isKind, isText } from "./assistant-recipes.ts";
 import { kitchenIngredients } from "./backoffice/kitchen.ts";
+import { isLocalNameByField, localNamesIn } from "./local-names.ts";
 import {
   choiceNeeded,
   chosenOwnerHalf,
@@ -10,14 +12,15 @@ import {
   joinedAs,
   type KindAndShop,
 } from "./new-ingredients.ts";
-import type { Ingredient, ShownIngredient } from "./recipe.ts";
+import type { Ingredient, LocalNames, ShownIngredient } from "./recipe.ts";
 import type { Renderer } from "./renderer.ts";
 import { unfitSteps } from "./step-sizes.ts";
 import type { Shop, Store } from "./store.ts";
 
-type NewFood = KindAndShop & { name: string };
+type NewFood = KindAndShop & LocalNames & { name: string };
 type NamesToLink = { nameThatStays: string; otherName: string };
 type NameToSeparate = { otherName: string };
+type LocalNamesToSet = { ingredients: (LocalNames & { name: string })[] };
 type NamesToChange = { putOnHand?: string[]; takeOut?: string[]; newIngredients?: NewFood[] };
 
 const isListOf = (isItem: (value: unknown) => boolean) => (value: unknown) =>
@@ -25,7 +28,7 @@ const isListOf = (isItem: (value: unknown) => boolean) => (value: unknown) =>
 
 // Needing a kind here would refuse the whole call, held food included.
 const isNewFood = (value: unknown) =>
-  holdsOnly(value, { name: isText, kind: isKind, shop: isText }, ["name"]);
+  holdsOnly(value, { name: isText, kind: isKind, shop: isText, ...isLocalNameByField }, ["name"]);
 
 export function areNamesToChange(given: unknown): given is NamesToChange {
   return holdsOnly(given, {
@@ -50,7 +53,7 @@ function newcomersAmong(newFoods: NewFood[], held: Ingredient[], shops: Shop[]):
     if (ingredientsNamed([...held, ...newcomers], newFood.name).length > 0) continue;
     const owner = chosenOwnerHalf(newFood, shops);
     const newcomer = owner && ingredientFrom(newFood.name, owner);
-    if (newcomer) newcomers.push(newcomer);
+    if (newcomer) newcomers.push({ ...newcomer, ...localNamesIn(newFood) });
   }
   return newcomers;
 }
@@ -203,4 +206,36 @@ export function separateTwoNames(store: Store, now: Date, { otherName }: NameToS
   const staying = store.ingredient(other.key) ?? other;
   store.separateNames(other.key, "assistant separated", now);
   return { separated: namesOf([staying, other]) };
+}
+
+const isIngredientToName = (value: unknown) =>
+  holdsOnly(value, { name: isText, ...isLocalNameByField }, ["name"]) &&
+  Object.keys(Object(value)).length > 1;
+
+export function areLocalNamesToSet(given: unknown): given is LocalNamesToSet {
+  return holdsOnly(given, { ingredients: isListOf(isIngredientToName) }, ["ingredients"]);
+}
+
+export function setLocalNames(store: Store, now: Date, { ingredients }: LocalNamesToSet) {
+  const held = nameableIngredients(store, now);
+  const named = new Set<Ingredient>();
+  const notSet: string[] = [];
+  store.inTransaction(() => {
+    for (const { name, ...localNames } of ingredients) {
+      const ingredient = oneNamed(held, name, `evey has no ingredient called ${name}`);
+      if (typeof ingredient === "string") {
+        notSet.push(ingredient);
+        continue;
+      }
+      store.setLocalNames(ingredient.key, localNamesIn(localNames), now);
+      named.add(ingredient);
+    }
+  });
+  const heldAfter = nameableIngredients(store, now);
+  return {
+    set: namesOf([...named]),
+    notSet,
+    withoutCatalanName: namesOf(heldAfter.filter(({ catalanName }) => !catalanName)),
+    withoutSpanishName: namesOf(heldAfter.filter(({ spanishName }) => !spanishName)),
+  };
 }

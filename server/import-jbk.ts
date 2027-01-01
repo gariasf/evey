@@ -209,11 +209,13 @@ if (!checkoutPath || !liveStorePath) {
 const shippedSet = readShippedSet(checkoutPath);
 const store = openStore(liveStorePath);
 for (const [key, [name, , shop, buyCode]] of Object.entries(shippedSet.ingredients)) {
+  const held = store.ingredientWithKey(ingredientKey(key));
   store.putIngredient({
+    ...held,
     key: ingredientKey(key),
     name,
     units: unitsByIngredientKey[key],
-    owner: store.ingredientWithKey(ingredientKey(key))?.owner ?? {
+    owner: held?.owner ?? {
       ...(shop !== "-" && { shop }),
       staple: stapleByBuyCode[buyCode],
     },
