@@ -100,9 +100,9 @@ const focused = (page: Page) =>
   });
 
 async function redrawAfter(page: Page, act: () => Promise<unknown>) {
-  await page.evaluate(() => document.querySelector("main")?.setAttribute("data-old", ""));
+  await page.evaluate(() => document.querySelector("main > *")?.setAttribute("data-old", ""));
   await act();
-  await page.waitForSelector("main:not([data-old])");
+  await page.waitForSelector("main > :first-child:not([data-old])");
 }
 
 async function press(page: Page, selector: string) {
@@ -267,4 +267,168 @@ test("a press leaves a column scrolled as it was", async (testContext) => {
   assert.equal(await setUpScrollPx(), 150);
   await redrawAfter(kitchen, () => kitchen.keyboard.press("Space"));
   assert.equal(await setUpScrollPx(), 150);
+});
+
+async function longListsWith(testContext: TestContext, planned: Record<string, number>) {
+  const backoffice = await backofficeWith(testContext, planned);
+  for (const recipe of backoffice.store.recipes()) {
+    for (const copy of ["second", "third", "fourth"]) {
+      const { name } = recipe.source;
+      const english = `${name.english}, ${copy} copy`;
+      const source = { ...recipe.source, name: { ...name, english } };
+      const broken = backoffice.store.importRecipe({
+        ...recipe,
+        id: `${recipe.id}-${copy}`,
+        source,
+      });
+      assert.deepEqual(broken, []);
+    }
+  }
+  return backoffice;
+}
+
+const scrolledPx = (page: Page) => page.evaluate(() => scrollY);
+
+async function scrollDownTo(
+  page: Page,
+  selector: string,
+  linePlace: ScrollLogicalPosition = "center",
+) {
+  await page.$eval(selector, (element, block) => element.scrollIntoView({ block }), linePlace);
+  const leftAtPx = await scrolledPx(page);
+  assert.ok(leftAtPx > 200, `${selector} is far enough down: ${leftAtPx}`);
+  return leftAtPx;
+}
+
+const clickOn = (page: Page, selector: string) =>
+  page.$eval(selector, (control) => (control as HTMLElement).click());
+
+// Puppeteer's waitForNavigation also ends at the page's own history.replaceState.
+async function follow(page: Page, selector: string) {
+  await page.evaluate(() => document.documentElement.setAttribute("data-left", ""));
+  await clickOn(page, selector);
+  await page.waitForFunction(
+    () => document.readyState === "complete" && !document.querySelector("html[data-left]"),
+  );
+}
+
+const lineShows = (page: Page, selector: string) =>
+  page.$eval(selector, (element) => {
+    const { top, bottom } = (element.closest("li") ?? element).getBoundingClientRect();
+    const barTopPx = document.querySelector("nav")?.getBoundingClientRect().top ?? 0;
+    const borderAndRoundingPx = 2;
+    return element.checkVisibility() && top >= 0 && bottom <= barTopPx + borderAndRoundingPx;
+  });
+
+const pickerLine = "#picker section:last-child li:nth-child(12)";
+const kitchenLine = "#not-on-hand li:nth-child(20)";
+
+test("a press leaves the page scrolled as it was", async (testContext) => {
+  const { open } = await longListsWith(testContext, { [curry]: 1, "fixture-ginger-pork-bowl": 1 });
+  for (const [path, pressed] of [
+    ["/kitchen", `${kitchenLine} .tick`],
+    ["/week", `${pickerLine} [aria-label="Plan"]`],
+    ["/shopping", "main section:last-child .lines li:last-child .tick"],
+  ]) {
+    const page = await open(path, 390);
+    const leftAtPx = await scrollDownTo(page, pressed);
+    const main = await page.$("main");
+    await redrawAfter(page, () => clickOn(page, pressed));
+    assert.equal(await scrolledPx(page), leftAtPx, path);
+    const mainStays = await main?.evaluate((element) => element.isConnected);
+    assert.ok(mainStays, `${path}: WebKit goes to the top when main is replaced`);
+  }
+});
+
+test("the way back to a list, and a saved ingredient, show the line that was opened where it was", async (testContext) => {
+  const { open } = await longListsWith(testContext, { [curry]: 1 });
+  for (const [path, line, wayBack] of [
+    ["/week", `${pickerLine} a`, ".back a"],
+    ["/week?within=60", `${pickerLine} a`, ".back a"],
+    ["/recipes", ".lines li:nth-child(16) a", ".back a"],
+    ["/kitchen", `${kitchenLine} .chevron`, ".back a"],
+    ["/kitchen", `${kitchenLine} .chevron`, "form.stacked > button"],
+  ]) {
+    const page = await open(path, 390);
+    const leftAtPx = await scrollDownTo(page, line);
+    await follow(page, line);
+    await follow(page, wayBack);
+    assert.equal(await scrolledPx(page), leftAtPx, `${path} by ${wayBack}`);
+    assert.ok(await lineShows(page, line), `${path} by ${wayBack}`);
+  }
+});
+
+test("the phone's own Back shows a list as it was left, its open fold included", async (testContext) => {
+  const { store, open } = await longListsWith(testContext, {});
+  for (let index = 0; index < 20; index++) {
+    store.putIngredient({
+      key: `unused-${index}`,
+      name: `unused food ${index}`,
+      owner: { shop: store.shops()[0].id, staple: true },
+    });
+  }
+  const kitchen = await open("/kitchen", 390);
+  await clickOn(kitchen, "#no-recipe summary");
+  const line = "#no-recipe li:last-child .chevron";
+  const leftAtPx = await scrollDownTo(kitchen, line);
+  for (const leave of [line, 'nav a[href="/week"]']) {
+    await follow(kitchen, leave);
+    await kitchen.goBack();
+    await kitchen.waitForNetworkIdle();
+    assert.equal(await scrolledPx(kitchen), leftAtPx, leave);
+    assert.ok(await lineShows(kitchen, line), leave);
+  }
+});
+
+test("the way back shows the opened line after the list around it changed", async (testContext) => {
+  const { store, open } = await longListsWith(testContext, {});
+  const week = await open("/week", 390);
+  await scrollDownTo(week, `${pickerLine} a`, "end");
+  await follow(week, `${pickerLine} a`);
+  await redrawAfter(week, () => clickOn(week, '[aria-label="Plan"]'));
+  await follow(week, ".back a");
+  assert.equal(store.plan(new Date()).length, 1);
+  assert.ok(await lineShows(week, `${pickerLine} a`));
+
+  const kitchen = await open("/kitchen", 390);
+  await scrollDownTo(kitchen, `${kitchenLine} .chevron`);
+  const editedHref = await kitchen.$eval(`${kitchenLine} .chevron`, (link) =>
+    link.getAttribute("href"),
+  );
+  await follow(kitchen, `${kitchenLine} .chevron`);
+  await kitchen.select('[name="shop"]', "");
+  await follow(kitchen, "form.stacked > button");
+  assert.ok(await lineShows(kitchen, `#no-shop [href="${editedHref}"]`));
+});
+
+test("a section opened from the bar starts at its top, and a time chip goes to the picker", async (testContext) => {
+  const { open } = await longListsWith(testContext, { [curry]: 1 });
+  const page = await open("/week", 390);
+  await scrollDownTo(page, `${pickerLine} a`);
+  await follow(page, `${pickerLine} a`);
+  await follow(page, 'nav a[href="/week"]');
+  assert.equal(await scrolledPx(page), 0);
+  await scrollDownTo(page, `${pickerLine} a`);
+  await follow(page, 'nav a[href="/kitchen"]');
+  assert.equal(await scrolledPx(page), 0);
+  await clickOn(page, "#equipment summary");
+  await follow(page, 'nav a[href="/kitchen"]');
+  assert.equal(await page.$eval("#equipment", (fold) => fold.hasAttribute("open")), false);
+  await follow(page, 'nav a[href="/week"]');
+  await follow(page, '.chips a[href="/week?within=60#pick"]');
+  const headingTopPx = await page.$eval("#pick", (heading) => heading.getBoundingClientRect().top);
+  assert.ok(Math.abs(headingTopPx) < 1, `the picker's heading is at ${headingTopPx}`);
+});
+
+test("an answer that is a page of its own shows from its top", async (testContext) => {
+  const { open } = await backofficeWith(testContext, {});
+  const page = await open("/recipes/add", 390);
+  await page.setViewport({ width: 390, height: 400 });
+  await scrollDownTo(page, "form.stacked > button");
+  await page.$eval("form.stacked textarea", (field) => {
+    (field as HTMLTextAreaElement).value = "no recipe";
+  });
+  await redrawAfter(page, () => clickOn(page, "form.stacked > button"));
+  assert.ok(await page.$('[role="alert"]'));
+  assert.equal(await scrolledPx(page), 0);
 });

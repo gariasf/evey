@@ -1,5 +1,5 @@
 // What the backoffice sections share: the page shell (style, section bar, the script that redraws
-// in place, queues taps and counts what is ticked to delete), the name filter, the line that says what is on hand or owned and
+// in place, shows a list as it was left, queues taps and counts what is ticked to delete), the name filter, the line that says what is on hand or owned and
 // changes it in one tap, the plan's stepper and the way to Week's picker. A section's own page and
 // routes are in the file named after it.
 import { html } from "hono/html";
@@ -303,21 +303,28 @@ document.addEventListener("input", (event) => {
   sessionStorage.setItem(location.pathname, event.target.value);
   applyFilter();
 });
-function redrawFrom(drawnText) {
+const foldsAndColumns = () => ({
+  openFoldIds: [...document.querySelectorAll("main details[open]")].map(({ id }) => id),
+  columnScrollsPx: [...document.querySelectorAll(".keeps-in-view")].map((column) => column.scrollTop),
+});
+function restoreFoldsAndColumns({ openFoldIds, columnScrollsPx }) {
+  for (const id of openFoldIds) document.getElementById(id)?.setAttribute("open", "");
+  document.querySelectorAll(".keeps-in-view").forEach((column, index) => { column.scrollTop = columnScrollsPx[index]; });
+}
+function redrawFrom(drawnText, scrollPx = scrollY) {
   const drawn = new DOMParser().parseFromString(drawnText, "text/html");
-  const main = drawn.querySelector("main");
-  if (!main) return false;
-  for (const { id } of document.querySelectorAll("main details[open]")) {
-    main.querySelector("#" + CSS.escape(id))?.setAttribute("open", "");
-  }
+  const drawnMain = drawn.querySelector("main");
+  if (!drawnMain) return false;
   const before = placesOfBlocksAndLines();
-  const columnScrollsPx = [...document.querySelectorAll(".keeps-in-view")].map((column) => column.scrollTop);
+  const shown = foldsAndColumns();
   const held = focusHeld();
-  document.querySelector("main").replaceWith(main);
+  // WebKit goes to the top of the page when main is replaced and, where the columns apply, when its content is.
+  document.querySelector("main").replaceChildren(...drawnMain.childNodes);
   queuedTaps().forEach(showTap);
   applyFilter();
   showTickedCount();
-  main.querySelectorAll(".keeps-in-view").forEach((column, index) => { column.scrollTop = columnScrollsPx[index]; });
+  restoreFoldsAndColumns(shown);
+  if (scrollY !== scrollPx) scrollTo(0, scrollPx);
   if (held) returnFocus(held);
   glideFrom(before);
   return true;
@@ -399,6 +406,31 @@ function glideFrom(before) {
     glide(element, { x: move.x - blockMove.x, y: move.y - blockMove.y }, earlier.pressed === pressedIn(element) ? {} : { zIndex: 1 });
   }
 }
+// The way back is the page a "‹" names.
+const wayBackKey = "way-back";
+const leftPageKey = (path) => "left " + path;
+const lineKey = (line) => line.dataset.line + " " + line.querySelector("a")?.getAttribute("href");
+function rememberPage(link) {
+  const line = link.closest("li");
+  const shown = foldsAndColumns();
+  const leftPage = { ...shown, scrollPx: scrollY, openedLineKey: line && lineKey(line) };
+  sessionStorage.setItem(leftPageKey(location.pathname), JSON.stringify(leftPage));
+  history.replaceState(shown, "");
+}
+const openedByBack = performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+function showAsLeft() {
+  // The phone's own Back scrolls by itself, once the folds are open.
+  if (openedByBack && history.state) restoreFoldsAndColumns(history.state);
+  const isWayBack = sessionStorage.getItem(wayBackKey) === location.pathname;
+  sessionStorage.removeItem(wayBackKey);
+  const leftPage = JSON.parse(sessionStorage.getItem(leftPageKey(location.pathname)));
+  if (!isWayBack || !leftPage) return;
+  restoreFoldsAndColumns(leftPage);
+  scrollTo(0, leftPage.scrollPx);
+  const line = [...document.querySelectorAll("main li")].find((candidate) => lineKey(candidate) === leftPage.openedLineKey);
+  line?.closest("details")?.setAttribute("open", "");
+  line?.scrollIntoView({ block: "nearest" });
+}
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[href^='/']");
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -406,8 +438,15 @@ document.addEventListener("click", (event) => {
   if (staysOnPage) return;
   leaving = true;
   setTimeout(() => { leaving = false; }, answerWaitMs);
+  rememberPage(link);
+  sessionStorage.removeItem(wayBackKey);
   if (link.closest("nav, .chips")) return;
-  sessionStorage.setItem("direction", link.closest(".back") ? "back" : "deeper");
+  const goesBack = link.closest(".back");
+  sessionStorage.setItem("direction", goesBack ? "back" : "deeper");
+  if (!goesBack) return;
+  sessionStorage.setItem(wayBackKey, link.pathname);
+  // The browser would scroll to the link's #pick after the page is shown as it was left.
+  if (sessionStorage.getItem(leftPageKey(link.pathname))) link.setAttribute("href", link.pathname + link.search);
 }, true);
 // iOS shows a pressed state only on a page that listens for touches.
 document.addEventListener("touchstart", () => {}, { passive: true });
@@ -495,13 +534,16 @@ async function redrawOnceAnswered() {
     // A saved post redraws the page it was made on, never the page its redirect names.
     const drawnText = refusal ?? (await pageText(location.href));
     if (unansweredPosts > 0 || redraw !== redrawsAsked) return;
-    if (redrawFrom(drawnText)) return;
+    if (redrawFrom(drawnText, refusal === undefined ? scrollY : 0)) return;
   } catch {}
   if (!leaving) location.reload();
 }
 document.addEventListener("submit", async (event) => {
   const form = event.target;
-  if (form.matches("[data-opens-next-page]")) return;
+  if (form.matches("[data-opens-next-page]")) {
+    if (form.matches("[data-goes-back]")) sessionStorage.setItem(wayBackKey, document.querySelector(".back a").pathname);
+    return;
+  }
   event.preventDefault();
   if (form.matches("[data-queues-taps]")) {
     const tap = event.submitter.value + " " + Date.now();
@@ -536,8 +578,7 @@ document.addEventListener("click", (event) => {
 // Going back restores the page as it was left, with a plan another page may have changed since.
 addEventListener("pageshow", (event) => {
   leaving = false;
-  const [navigation] = performance.getEntriesByType("navigation");
-  if (!event.persisted && navigation?.type !== "back_forward") return;
+  if (!event.persisted && !openedByBack) return;
   if (onShoppingList) syncTaps();
   else redrawOnceAnswered();
 });
@@ -559,6 +600,7 @@ function showTickedCount() {
 document.addEventListener("change", showTickedCount);
 addEventListener("pageshow", showTickedCount);
 applyFilter();
+showAsLeft();
 queuedTaps().forEach(showTap);
 if (queuedTaps().length > 0 || document.documentElement.hasAttribute(unreachableMark)) syncTaps();
 navigator.serviceWorker?.register("/worker.js").catch(() => {});
