@@ -938,8 +938,8 @@ void restartIntoFirmware() {
 // The core would otherwise confirm new firmware before it has reached evey.
 extern "C" bool verifyRollbackLater() { return true; }
 
-// Any reset of firmware on trial makes the bootloader start the firmware before it.
-void goBack(void*) {
+// Any reset but a deep-sleep wake makes the bootloader start the firmware before the one on trial.
+void giveUpFirmware(void*) {
   Serial.printf("firmware_given_up version=%s\n", firmwareVersion);
   Serial.flush();
   esp_restart();
@@ -952,15 +952,16 @@ void startTrialIfNew() {
     return;
   }
   onTrial = true;
-  const esp_timer_create_args_t trial = {.callback = goBack, .name = "trial"};
-  ESP_ERROR_CHECK(esp_timer_create(&trial, &trialTimer));
+  const esp_timer_create_args_t trialTimerArguments = {.callback = giveUpFirmware,
+                                                       .name = "trial"};
+  ESP_ERROR_CHECK(esp_timer_create(&trialTimerArguments, &trialTimer));
   ESP_ERROR_CHECK(esp_timer_start_once(trialTimer, trialSeconds * 1000000ULL));
   Serial.printf("firmware_trial version=%s seconds=%lu\n", firmwareVersion,
                 (unsigned long)trialSeconds);
 }
 
 void confirmFirmware() {
-  if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return;
+  ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
   esp_timer_stop(trialTimer);
   onTrial = false;
   preferences.remove(SettingKey::triedFirmware);
@@ -1384,11 +1385,13 @@ void loop() {
   pollInput(false);
   Reply reply;
   if (xQueueReceive(replies, &reply, 0) == pdTRUE) {
+    // Drawing the frame takes seconds, and the trial must not end meanwhile.
+    if (onTrial && reply.answered) esp_timer_restart(trialTimer, trialSeconds * 1000000ULL);
     if (pendingRequest.sequence == 0) showCurrentFrame(reply);
     else showPress(reply);
     if (onTrial && reply.answered) confirmFirmware();
     trialRetryAtMs = millis() + trialRetryDelayMs;
-    if (wokeOnSchedule && reply.answered && reply.firmwareToInstall[0]) {
+    if (wokeOnSchedule && !undoQueued && reply.answered && reply.firmwareToInstall[0]) {
       startDownload(reply.firmwareToInstall);
     }
   }

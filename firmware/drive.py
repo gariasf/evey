@@ -305,7 +305,7 @@ def board_status():
     send("status")
     line = last_line_if(wait_for(("status ",), timeout_s=10), "status ")
     if not line:
-        sys.exit("stopped: the board gave no status")
+        sys.exit(f"{command} stopped: the board gave no status")
     return fields(line)
 
 
@@ -356,18 +356,18 @@ def install():
     send("wake")
     while True:
         line = read_line()
-        now_s = time.monotonic() - start_s
-        if now_s > install_timeout_s:
+        elapsed_s = time.monotonic() - start_s
+        if elapsed_s > install_timeout_s:
             sys.exit("install stopped: the board neither kept the firmware nor went back")
         if line is None:
             continue
-        print(f"{now_s:7.1f}s {line}", flush=True)
+        print(f"{elapsed_s:7.1f}s {line}", flush=True)
         if line.startswith("firmware_downloaded"):
             download_ms = fields(line)["ms"]
         elif line.startswith("firmware_restart"):
-            restart_s = now_s
+            restart_s = elapsed_s
         elif restart_s and not first_frame_s and line.startswith("shown "):
-            first_frame_s = now_s
+            first_frame_s = elapsed_s
         elif line.startswith("firmware_confirmed"):
             break
         elif line.startswith(("wake_ignored", "firmware_refused", "firmware_dropped", "firmware_failed", "deep_sleep")):
