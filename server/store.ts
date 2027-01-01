@@ -20,6 +20,7 @@ import {
   equipmentKinds,
   equipmentName,
   type Ingredient,
+  type LocalNameField,
   type LocalNames,
   type OwnerHalf,
   type RecipeDocument,
@@ -218,7 +219,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS pantry (ingredient_key TEXT PRIMARY KEY, put_on TEXT);
     CREATE TABLE IF NOT EXISTS pantry_changes (ingredient_key TEXT PRIMARY KEY, at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS other_names (ingredient_key TEXT PRIMARY KEY, shown_key TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS second_name (id INTEGER PRIMARY KEY, local_name TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS second_name (id INTEGER PRIMARY KEY, field TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS not_owned (name TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS kitchen_counts (counted TEXT PRIMARY KEY, count INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS cooked_sessions (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_at TEXT NOT NULL);
@@ -358,9 +359,9 @@ export function openStore(path: string) {
   );
   const selectOpened = database.prepare("SELECT screen, recipe_id FROM opened");
   const deleteOpened = database.prepare("DELETE FROM opened");
-  const selectSecondName = database.prepare("SELECT local_name FROM second_name");
+  const selectSecondName = database.prepare("SELECT field FROM second_name");
   const replaceSecondName = database.prepare(
-    "INSERT OR REPLACE INTO second_name (id, local_name) VALUES (1, ?)",
+    "INSERT OR REPLACE INTO second_name (id, field) VALUES (1, ?)",
   );
   const deleteSecondName = database.prepare("DELETE FROM second_name");
   const selectDefault = database.prepare("SELECT value FROM defaults WHERE name = ?");
@@ -510,8 +511,8 @@ export function openStore(path: string) {
     return Number(selectDefault.get(name)?.value);
   }
 
-  function secondName(): keyof LocalNames | undefined {
-    return selectSecondName.get()?.local_name as keyof LocalNames | undefined;
+  function secondNameField(): LocalNameField | undefined {
+    return selectSecondName.get()?.field as LocalNameField | undefined;
   }
 
   // How many of each equipment kind the kitchen has, by kind, and how many "burners".
@@ -1103,10 +1104,10 @@ export function openStore(path: string) {
         }
       });
     },
-    // The local name the terminal shows after an ingredient's English one.
-    secondName,
-    chooseSecondName(chosen: keyof LocalNames | undefined, at: Date) {
-      if (chosen === secondName()) return;
+    // Which local name the terminal shows after an ingredient's English one.
+    secondNameField,
+    chooseSecondName(chosen: LocalNameField | undefined, at: Date) {
+      if (chosen === secondNameField()) return;
       inTransaction(() => {
         if (chosen === undefined) deleteSecondName.run();
         else replaceSecondName.run(chosen);

@@ -533,13 +533,13 @@ test("the terminal's second name is chosen and taken off on Kitchen, and anythin
     (await page("/kitchen")).match(
       /<select name="second name">.*?<option value="(\w*)" selected>/s,
     )?.[1];
-  assert.equal(store.secondName(), undefined);
+  assert.equal(store.secondNameField(), undefined);
   assert.equal(await chosen(), "");
   for (const secondName of ["catalanName", "spanishName", "spanishName"]) {
     const response = await post("/kitchen/second-name", { "second name": secondName });
     assert.equal(response.status, 303);
     assert.equal(response.headers.get("location"), "/kitchen");
-    assert.equal(store.secondName(), secondName);
+    assert.equal(store.secondNameField(), secondName);
     assert.equal(await chosen(), secondName);
   }
   for (const refused of ["name", "toString", "catalan"]) {
@@ -547,9 +547,9 @@ test("the terminal's second name is chosen and taken off on Kitchen, and anythin
     assert.equal(response.status, 400, refused);
   }
   assert.equal((await post("/kitchen/second-name", {})).status, 400, "none given");
-  assert.equal(store.secondName(), "spanishName");
+  assert.equal(store.secondNameField(), "spanishName");
   await post("/kitchen/second-name", { "second name": "" });
-  assert.equal(store.secondName(), undefined);
+  assert.equal(store.secondNameField(), undefined);
   assert.equal(await chosen(), "");
   assert.deepEqual(inputKindsLogged(store), Array(3).fill("second name changed"));
 });

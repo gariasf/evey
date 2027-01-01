@@ -2140,7 +2140,8 @@ const spanishNames = {
   rice: "arroz",
   salt: "sal",
 };
-const longName = "long ".repeat(12).trim();
+// The pancake's grid would hold it at 14 px, just under the smallest a grid opens a session at.
+const longName = "long ".repeat(9).trim();
 
 function terminalWithSecondNames(names: Record<string, string> = spanishNames) {
   const terminal = freshTerminal();
@@ -2266,12 +2267,17 @@ test("a step that doesn't fit gives up its Then line, then its Next line, and ke
   }
 });
 
-test("a step gives up its second names before anything else, and import measures it without them", async () => {
+test("a step gives up its second names before anything else", async () => {
   const terminal = terminalWithSecondNames({ garlic: longName, ginger: longName });
   assertMatchesGolden("step-tight-without-then", await tightStepFrame(46, terminal));
-  const tight = terminal.store.recipe("fixture-tight-46") ?? assert.fail("no tight recipe");
-  const unfitWithNone = await unfitSteps(tight, store.ingredient, renderer);
-  assert.deepEqual(await unfitSteps(tight, terminal.store.ingredient, renderer), unfitWithNone);
+});
+
+test("a step with no line to spare for its second names still fits at import", async () => {
+  const terminal = terminalWithSecondNames({ garlic: longName, ginger: longName });
+  const longestThatFits = 38;
+  await tightStepFrame(longestThatFits, terminal);
+  const tight = terminal.store.recipe(`fixture-tight-${longestThatFits}`) ?? assert.fail("none");
+  assert.deepEqual(await unfitSteps(tight, terminal.store.ingredient, renderer), []);
 });
 
 const curryId = "fixture-chicken-vegetable-curry";

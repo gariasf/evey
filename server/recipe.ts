@@ -82,8 +82,9 @@ export type Ingredient = LocalNames & {
   owner?: OwnerHalf;
 };
 
-// What shops call the food in Catalan and Spanish: shown on the phone, and never matched.
+// What shops call the food in Catalan and Spanish: shown, and never matched.
 export type LocalNames = { catalanName?: string; spanishName?: string };
+export type LocalNameField = keyof LocalNames;
 
 // An ingredient evey shows, with those linked to it as other names of the same food.
 export type ShownIngredient = Ingredient & { otherNames?: Ingredient[] };

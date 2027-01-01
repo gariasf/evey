@@ -19,7 +19,7 @@ Where recipes, the pantry and plans are edited, from a phone or a computer.
 _Avoid_: admin, dashboard, web app
 
 **Kitchen**:
-The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group how many of each equipment kind and how many burners there are, and which utensils are owned. It also adds and edits ingredients, takes back a link between two, and edits diet rules, shops and defaults.
+The backoffice section where the owner says what is in the kitchen: the ingredients on hand, and in its equipment group how many of each equipment kind and how many burners there are, and which utensils are owned. It also adds and edits ingredients, takes back a link between two, and edits diet rules, shops, defaults and which second name the terminal shows.
 _Avoid_: pantry page, inventory
 
 **Assistant**:
@@ -74,7 +74,7 @@ What shops call an ingredient in Catalan or in Spanish. It may have one of each,
 _Avoid_: other name (matched, and shown only on the ingredient's page), shelf name (what an older store holds, unread), translation
 
 **Second name**:
-The local name the terminal shows after an ingredient's English one, on session start and on a step, when the screen has room for all of its. The owner chooses on Kitchen whether it is the Catalan or the Spanish one, or none, as it is at first.
+The local name the terminal shows after an ingredient's English one, on session start and on a step. A screen without room for all of its ingredients' second names shows none. The owner chooses on Kitchen whether it is the Catalan or the Spanish one, or none, as it is at first.
 _Avoid_: terminal language (everything else there stays in English)
 
 **Optional ingredient**:

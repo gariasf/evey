@@ -11,7 +11,7 @@ import { utensilNames } from "../owned.ts";
 import {
   equipmentName,
   type Ingredient,
-  type LocalNames,
+  type LocalNameField,
   type OwnerHalf,
   type ShownIngredient,
 } from "../recipe.ts";
@@ -39,12 +39,12 @@ const defaultLabels: Record<DefaultName, string> = {
   "fresh shelf life days": "Days fresh food stays on hand, unless its ingredient says otherwise",
 };
 
-const secondNameLabels: Record<keyof LocalNames, string> = {
+const secondNameLabels: Record<LocalNameField, string> = {
   catalanName: "Catalan",
   spanishName: "Spanish",
 };
 
-const isSecondName = (value: string): value is keyof LocalNames =>
+const isLocalNameField = (value: string): value is LocalNameField =>
   Object.hasOwn(secondNameLabels, value);
 
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
@@ -91,7 +91,7 @@ function countStepper(counted: string, count: number) {
 <button name="count" value="${count + 1}" aria-label="One more">+</button></form>`;
 }
 
-function secondNameField(chosen: keyof LocalNames | undefined) {
+function secondNameSelect(chosen: LocalNameField | undefined) {
   const languages = Object.entries(secondNameLabels);
   return html`<label>After the English name <select name="second name">${option("", "Nothing", chosen === undefined)}${languages.map(([value, label]) => option(value, label, value === chosen))}</select></label>`;
 }
@@ -190,7 +190,7 @@ ${store.shops().map(shopFields)}
 <details id="second-name"><summary>Ingredient names on the terminal</summary>
 <form method="post" action="/kitchen/second-name" class="stacked">
 <p class="quiet">A step or a session start with no room for them shows the English names alone.</p>
-${secondNameField(store.secondName())}
+${secondNameSelect(store.secondNameField())}
 <button>Save</button>
 </form></details>
 <details id="defaults"><summary>How long things last</summary>
@@ -230,7 +230,7 @@ function otherNamesSection({ key, name, otherNames = [] }: ShownIngredient) {
 </form>`;
 }
 
-const localNameField = (label: string, name: keyof LocalNames, value = "") =>
+const localNameField = (label: string, name: LocalNameField, value = "") =>
   html`<label>${label} <input type="text" name="${name}" value="${value}" maxlength="${mostLocalNameCharacters}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`;
 
 function ingredientPage(store: Store, ingredient: ShownIngredient) {
@@ -382,7 +382,7 @@ export function kitchen(store: Store, clock: Clock) {
     .post("/kitchen/second-name", async (context) => {
       const { "second name": posted } = await context.req.parseBody();
       const chosen = String(posted);
-      if (chosen !== "" && !isSecondName(chosen)) {
+      if (chosen !== "" && !isLocalNameField(chosen)) {
         const reason =
           "The terminal shows a Catalan name, a Spanish name or nothing after the English one.";
         return context.html(refused("kitchen", "Not changed", reason), 400);

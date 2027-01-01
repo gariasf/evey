@@ -441,7 +441,7 @@ test("no page but Shopping, a recipe's, a review and the ingredient's own shows 
   }
 });
 
-test("the terminal's screens are the same with local names and without", async () => {
+test("with no second name chosen, the terminal's screens are the same with local names and without", async () => {
   const named = freshApps();
   await setNames(named, ...foods.map(({ name }) => ({ name, ...moonrootNames })));
   const framesOf = async (apps: Apps) => {

@@ -4,7 +4,7 @@ import {
   equipmentName,
   type Ingredient,
   type IngredientLine,
-  type LocalNames,
+  type LocalNameField,
   type RecipeDocument,
   type Step,
   type Timer,
@@ -153,7 +153,7 @@ function quantityLabel(
 const secondNameStyle = `.second-name { display: none; }
 .shows-second-names .second-name { display: inline; }`;
 
-// Shows the box's second names if all of it still fits at its settled size, and otherwise none of them.
+// Comes after the script that settles the box. Shows its second names if all of it still fits, or none.
 function showSecondNames(boxSelector: string) {
   return raw(`<script>
 {
@@ -181,11 +181,11 @@ function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
   multiplier: number,
-  secondName?: keyof LocalNames,
+  secondNameField?: LocalNameField,
 ) {
   const { quantityText, name } = shownIngredient(line, ingredientByKey, multiplier);
-  const second = secondName && ingredientByKey(line.ingredientKey)?.[secondName];
-  return html`<b>${quantityText}</b> ${name}${second && html`<span class="second-name"> · ${second}</span>`}${line.optional && html` <i>(optional)</i>`}`;
+  const secondName = secondNameField && ingredientByKey(line.ingredientKey)?.[secondNameField];
+  return html`<b>${quantityText}</b> ${name}${secondName && html`<span class="second-name"> · <i>${secondName}</i></span>`}${line.optional && html` <i>(optional)</i>`}`;
 }
 
 function heatText(heat: string) {
@@ -216,7 +216,7 @@ function processGrid(
     multiplier = 1,
     stepsDone = [] as string[],
     currentStepId = "",
-    secondName = undefined as keyof LocalNames | undefined,
+    secondNameField = undefined as LocalNameField | undefined,
   } = {},
 ) {
   const { ingredients, steps, displayOrder } = source;
@@ -250,7 +250,7 @@ function processGrid(
     if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
     const consumerId = consumerOf.get(row.id)?.id ?? "";
     const reach = columnOf.get(consumerId) ?? 1;
-    const label = ingredientLabel(row, ingredientByKey, multiplier, secondName);
+    const label = ingredientLabel(row, ingredientByKey, multiplier, secondNameField);
     const classes = stepsDone.includes(consumerId) ? "ingredient done" : "ingredient";
     return [{ column: 0, cell: html`<td class="${classes}" colspan="${reach}">${label}</td>` }];
   });
@@ -310,7 +310,6 @@ td.done { font-weight: normal; background: url("${doneDotPattern}") 0 0 / 3px 3p
 td.current { background: #000; color: #fff; }
 .number { font-family: "DejaVu Sans Mono"; font-size: 0.8em; border: 1px solid currentColor; padding: 0 0.2em; margin-right: 0.3em; }`;
 
-// A grid with second names may shrink to gridFloorPx to hold them, and below it goes without.
 function fitGrid(afterFit = "") {
   return raw(`<script>
 {
@@ -350,11 +349,11 @@ export function placeInSeries({ series, day }: RecipeDocument["source"]["referen
 export async function sessionStart(
   { recipe, multiplier }: PlanEntry,
   ingredientByKey: (key: string) => Ingredient | undefined,
-  secondName?: keyof LocalNames,
+  secondNameField?: LocalNameField,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
   const listItems = ingredients.map(
-    (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier, secondName)}</li>`,
+    (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier, secondNameField)}</li>`,
   );
   const series = placeInSeries(reference);
   const credit = [reference.author, series].filter(Boolean).join(" · ");
@@ -392,7 +391,7 @@ ${raw(secondNameStyle)}
 <body>
 <div class="start grid-start">
 <div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}</span><span class="credit">${reference.author}</span></div>
-<div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier, secondName })}</div>
+<div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier, secondNameField })}</div>
 ${(getOut || series) && html`<div class="foot"><span>${getOut}</span>${series && html`<span class="credit">${series}</span>`}</div>`}
 </div>
 <div class="start list-start">
@@ -544,7 +543,7 @@ export function stepUnfitMessage(recipeId: string, stepId: string) {
 export async function stepScreen(
   view: StepView,
   ingredientByKey: (key: string) => Ingredient | undefined,
-  secondName?: keyof LocalNames,
+  secondNameField?: LocalNameField,
 ): Promise<string> {
   const { multiplier, stepsDone, waiting, follows, lastDone, isBatchSession } = view;
   const { recipe, step: current } = view.current;
@@ -559,7 +558,7 @@ export async function stepScreen(
         ? html`<li class="earlier">from: ${steps.find(({ id }) => id === input)?.text}</li>`
         : html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
     }
-    const label = ingredientLabel(line, ingredientByKey, multiplier, secondName);
+    const label = ingredientLabel(line, ingredientByKey, multiplier, secondNameField);
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const minutesAndCue = ({ timer, doneCue }: Step) => [timer && minutesText(timer), doneCue];
