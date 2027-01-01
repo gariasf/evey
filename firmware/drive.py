@@ -22,6 +22,7 @@ outage_press_interval_s = 2
 reconnect_timeout_s = 900
 undo_press_limit = 3
 closed_port = 1
+install_timeout_s = 420
 press_outcomes = ("press ", "press_failed", "press_dropped", "press_ignored", "press_usage", "move ")
 repository_root = Path(__file__).resolve().parent.parent
 
@@ -296,6 +297,18 @@ def press(keys_and_frames):
         print(f"{key_or_frame}: {outcome}", flush=True)
 
 
+def fields(line):
+    return dict(pair.split("=", 1) for pair in line.split()[1:])
+
+
+def board_status():
+    send("status")
+    line = last_line_if(wait_for(("status ",), timeout_s=10), "status ")
+    if not line:
+        sys.exit(f"{command} stopped: the board gave no status")
+    return fields(line)
+
+
 def undo():
     start_s = time.monotonic()
 
@@ -305,16 +318,6 @@ def undo():
         for line in lines:
             print(f"{time.monotonic() - start_s:7.1f}s {line}", flush=True)
         return lines
-
-    def fields(line):
-        return dict(pair.split("=", 1) for pair in line.split()[1:])
-
-    def board_status():
-        send("status")
-        line = last_line_if(wait_for(("status ",), timeout_s=10), "status ")
-        if not line:
-            sys.exit("undo stopped: the board gave no status")
-        return fields(line)
 
     for _ in range(undo_press_limit):
         frame_before = board_status()["frame_id"]
@@ -344,6 +347,42 @@ def undo():
     if int(fields(retaken)["sequence"]) <= int(fields(dropped)["sequence"]):
         sys.exit("undo stopped: the dropped press was sent after all")
     print(f"undo frame_id={frame_before} server=undone outbox=dropped", flush=True)
+
+
+def install():
+    before = board_status()
+    start_s = time.monotonic()
+    restart_s = first_frame_s = download_ms = None
+    send("wake")
+    while True:
+        line = read_line()
+        elapsed_s = time.monotonic() - start_s
+        if elapsed_s > install_timeout_s:
+            sys.exit("install stopped: the board neither kept the firmware nor went back")
+        if line is None:
+            continue
+        print(f"{elapsed_s:7.1f}s {line}", flush=True)
+        if line.startswith("firmware_downloaded"):
+            download_ms = fields(line)["ms"]
+        elif line.startswith("firmware_restart"):
+            restart_s = elapsed_s
+        elif restart_s and not first_frame_s and line.startswith("shown "):
+            first_frame_s = elapsed_s
+        elif line.startswith("firmware_confirmed"):
+            break
+        elif line.startswith(("wake_ignored", "firmware_refused", "firmware_dropped", "firmware_failed", "deep_sleep")):
+            sys.exit(f"install stopped: {line}")
+        elif restart_s and line == f"ready firmware={before['firmware']}":
+            sys.exit(f"install stopped: the board went back to {before['firmware']}")
+    after = board_status()
+    for setting in ("server", "port", "token_length", "sequence"):
+        if after[setting] != before[setting]:
+            sys.exit(f"install stopped: {setting} was {before[setting]} and is {after[setting]}")
+    print(
+        f"install from={before['firmware']} to={after['firmware']} download_ms={download_ms} "
+        f"restart_to_frame_s={first_frame_s - restart_s:.1f}",
+        flush=True,
+    )
 
 
 def console():
@@ -376,6 +415,8 @@ elif command == "press":
     press(sys.argv[3:])
 elif command == "undo":
     undo()
+elif command == "install":
+    install()
 elif command == "frame":
     save_frame(sys.argv[3], saved=sys.argv[4:5] == ["saved"])
 elif command == "console":
