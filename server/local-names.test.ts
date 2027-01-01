@@ -165,13 +165,13 @@ test("an optional ingredient keeps saying so beside its local names", async () =
   assert.deepEqual(quietTextIn(onRecipe), ["arrel de lluna · raíz de luna"]);
 });
 
-const withoutNames = (apps: Apps) =>
+const allNamesListed = (apps: Apps) =>
   apps.ask("what_is_on_hand").then(({ onHand, notOnHand }) => [...onHand, ...notOnHand].sort());
 
 test("one call names several ingredients by any name evey matches, and answers with the ones set, the ones it couldn't set and the ones that still lack a name", async () => {
   const apps = freshApps();
   await apps.ask("link_two_names", { nameThatStays: "moonroot", otherName: "wild palewort" });
-  const listed = await withoutNames(apps);
+  const listed = await allNamesListed(apps);
   const { withoutCatalanName, withoutSpanishName, ...answer } = await setNames(
     apps,
     { name: "Wild Palewort", ...moonrootNames },
@@ -188,7 +188,7 @@ test("one call names several ingredients by any name evey matches, and answers w
   const shopping = await apps.page("/shopping");
   assert.deepEqual(quietTextIn(lineOf(shopping, "moonroot")), ["arrel de lluna · raíz de luna"]);
   assert.deepEqual(quietTextIn(lineOf(shopping, "starwort")), ["herba estrella"]);
-  assert.deepEqual(await withoutNames(apps), listed);
+  assert.deepEqual(await allNamesListed(apps), listed);
 
   assert.deepEqual((await setNames(apps)).withoutSpanishName.sort(), listedBut("moonroot"));
   await setNames(apps, { name: "moonroot", spanishName: "luna" });
@@ -211,16 +211,35 @@ test("a name that fits two ingredients names neither, and the key of one names t
 
 const sixtyCharacters = "à".repeat(60);
 
-test("a local name that is blank or over 60 characters is refused with the reason, wherever the assistant gives it, and changes nothing", async () => {
+test("a local name that is blank or over 60 characters is not set, the answer says why, and the call's other ingredients are", async () => {
+  for (const field of ["catalanName", "spanishName"]) {
+    for (const wrong of ["", " \n ", `${sixtyCharacters}à`]) {
+      const apps = freshApps();
+      const { set, notSet } = await setNames(
+        apps,
+        { name: "moonroot", ...moonrootNames, [field]: wrong },
+        { name: "starwort", ...moonrootNames },
+      );
+      assert.deepEqual(set, ["starwort"]);
+      assert.deepEqual(notSet, [
+        "moonroot was given a local name that is blank or over 60 characters",
+      ]);
+      assert.deepEqual(apps.store.ingredient("moonroot"), foods[0]);
+    }
+  }
+  const apps = freshApps();
+  await setNames(apps, { name: "moonroot", catalanName: ` ${sixtyCharacters} ` });
+  assert.equal(apps.store.ingredient("moonroot")?.catalanName, sixtyCharacters);
+});
+
+test("new food with a local name that is blank or over 60 characters is refused with the reason, and changes nothing", async () => {
   const apps = freshApps();
   const before = apps.store.ingredients();
-  const given = { name: "moonroot", ...moonrootNames };
   const sunroot = { name: "sunroot", kind: "fresh", shop: "market" };
   for (const field of ["catalanName", "spanishName"]) {
     for (const wrong of ["", " \n ", `${sixtyCharacters}à`, 7]) {
       const { name: key, ...choice } = { ...sunroot, [field]: wrong };
       for (const [tool, lists] of [
-        ["set_local_names", { ingredients: [given, { ...given, [field]: wrong }] }],
         ["change_what_is_on_hand", { newIngredients: [{ ...sunroot, [field]: wrong }] }],
         ["import_recipes", { recipes: [stew("sunroot")], newIngredients: [{ key, ...choice }] }],
       ] as const) {
@@ -230,12 +249,24 @@ test("a local name that is blank or over 60 characters is refused with the reaso
       }
     }
   }
-  for (const refused of [{}, { ingredients: given }, { ingredients: [{ name: "moonroot" }] }]) {
-    await apps.refusal("set_local_names", refused);
+  assert.deepEqual(apps.store.ingredients(), before);
+});
+
+test("a call to name ingredients with anything but a list of them, each with a local name, is refused and changes nothing", async () => {
+  const apps = freshApps();
+  const before = apps.store.ingredients();
+  const given = { name: "moonroot", ...moonrootNames };
+  for (const ingredients of [
+    undefined,
+    given,
+    [given, { name: "starwort" }],
+    [given, { ...given, spanishName: 7 }],
+    [given, { ...given, shop: "market" }],
+  ]) {
+    const reason = await apps.refusal("set_local_names", { ingredients });
+    assert.ok(reason.startsWith("set_local_names takes a list, ingredients, "), reason);
   }
   assert.deepEqual(apps.store.ingredients(), before);
-  await setNames(apps, { name: "moonroot", catalanName: ` ${sixtyCharacters} ` });
-  assert.equal(apps.store.ingredient("moonroot")?.catalanName, sixtyCharacters);
 });
 
 test("a local name holding HTML shows as text", async () => {

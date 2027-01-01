@@ -63,15 +63,15 @@ Where the corpus and the owner's data live, outside the public repo: the server'
 _Avoid_: private corpus, private repo
 
 **Ingredient**:
-A food evey knows, whether or not a recipe uses it, known by one English name everywhere: on the terminal and in recipes, the pantry and the shopping list. On the phone its local names may stand under it. It joins with the first recipe that uses it, or when the owner or the assistant adds it as on hand, and stays when its recipes are deleted.
+A food evey knows, whether or not a recipe uses it, known by one English name everywhere: on the terminal and in recipes, the pantry and the shopping list. Its local names may stand under it on the phone. It joins with the first recipe that uses it, or when the owner or the assistant adds it as on hand, and stays when its recipes are deleted.
 
 **Other name**:
 What an ingredient becomes when the assistant links it to another as the same food: a name evey matches, in recipes and in what it is told, and shows on no screen and no page but that of the ingredient whose name stays. That one's kind, shop and shelf life count for both. **Separating** them, by the assistant or on Kitchen, takes the link back, and they are two ingredients again.
 _Avoid_: alias, synonym, duplicate, merge (nothing is rewritten)
 
 **Local name**:
-What shops call an ingredient in Catalan or in Spanish. It may have one of each, which the phone shows in a quiet line under the English name on Shopping and on a recipe's page. evey matches and sorts nothing by it, and the terminal doesn't show it. The assistant fills it in, and the owner corrects it on the ingredient's page.
-_Avoid_: other name (matched and never shown), shelf name (what an older store holds, unread), translation
+What shops call an ingredient in Catalan or in Spanish. It may have one of each, which the phone shows in a quiet line under the English name on Shopping and on a recipe's page, its review included. evey matches and sorts nothing by it, and the terminal doesn't show it. The assistant fills it in, and the owner corrects it on the ingredient's page.
+_Avoid_: other name (matched, and shown only on the ingredient's page), shelf name (what an older store holds, unread), translation
 
 **Optional ingredient**:
 An ingredient a recipe can be cooked without, marked on the recipe's own ingredient line: the source says so, or the dish is whole without it. The same ingredient may be needed in another recipe.

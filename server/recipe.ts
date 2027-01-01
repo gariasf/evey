@@ -82,8 +82,7 @@ export type Ingredient = LocalNames & {
   owner?: OwnerHalf;
 };
 
-// What shops call the food in Catalan and Spanish. The phone shows them under the English name, and
-// nothing is matched by them.
+// What shops call the food in Catalan and Spanish: shown on the phone, and never matched.
 export type LocalNames = { catalanName?: string; spanishName?: string };
 
 // An ingredient evey shows, with those linked to it as other names of the same food.

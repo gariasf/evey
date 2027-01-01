@@ -1,9 +1,13 @@
-// What the assistant says is on hand or out, is one food under two names, or is called in Catalan and
-// Spanish: finds the ingredients its names mean, adds the foods evey doesn't hold, changes the store, and
-// answers what became of each name.
+// What the assistant says of ingredients, in names: on hand or out, one food under two names, or their
+// local names. It adds the foods evey doesn't hold, and answers what became of each name.
 import { holdsOnly, isKind, isText } from "./assistant-recipes.ts";
 import { kitchenIngredients } from "./backoffice/kitchen.ts";
-import { isLocalNameByField, localNamesIn } from "./local-names.ts";
+import {
+  isLocalName,
+  isLocalNameByField,
+  localNamesIn,
+  mostLocalNameCharacters,
+} from "./local-names.ts";
 import {
   choiceNeeded,
   chosenOwnerHalf,
@@ -208,9 +212,11 @@ export function separateTwoNames(store: Store, now: Date, { otherName }: NameToS
   return { separated: namesOf([staying, other]) };
 }
 
+// A local name evey can't keep is told for its own ingredient, so here any text will do.
 const isIngredientToName = (value: unknown) =>
-  holdsOnly(value, { name: isText, ...isLocalNameByField }, ["name"]) &&
-  Object.keys(Object(value)).length > 1;
+  ["catalanName", "spanishName"].some((field) =>
+    holdsOnly(value, { name: isText, catalanName: isText, spanishName: isText }, ["name", field]),
+  );
 
 export function areLocalNamesToSet(given: unknown): given is LocalNamesToSet {
   return holdsOnly(given, { ingredients: isListOf(isIngredientToName) }, ["ingredients"]);
@@ -222,7 +228,9 @@ export function setLocalNames(store: Store, now: Date, { ingredients }: LocalNam
   const notSet: string[] = [];
   store.inTransaction(() => {
     for (const { name, ...localNames } of ingredients) {
-      const ingredient = oneNamed(held, name, `evey has no ingredient called ${name}`);
+      const ingredient = Object.values(localNames).every(isLocalName)
+        ? oneNamed(held, name, `evey has no ingredient called ${name}`)
+        : `${name} was given a local name that is blank or over ${mostLocalNameCharacters} characters`;
       if (typeof ingredient === "string") {
         notSet.push(ingredient);
         continue;

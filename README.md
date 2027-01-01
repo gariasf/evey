@@ -73,7 +73,7 @@ flowchart TD
 
 - **Server:** TypeScript on Node 24 with Hono. Headless Chromium draws the terminal's screens.
 - **Terminal:** a [Seeed reTerminal E1001](https://wiki.seeedstudio.com/getting_started_with_reterminal_e1001/) running evey's own firmware, in `firmware/`.
-- **Assistant:** can say and change what is on hand, say that two ingredients are the same food, say what can be cooked, plan a recipe, and add new ones. Nothing else is reachable from the internet.
+- **Assistant:** can say and change what is on hand, say that two ingredients are the same food, give ingredients their Catalan and Spanish names, say what can be cooked, plan a recipe, and add new ones. Nothing else is reachable from the internet.
 
 ## Try it
 

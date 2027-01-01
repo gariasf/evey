@@ -25,7 +25,7 @@ import {
 } from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
 import { dayOf } from "./days.ts";
-import { longestLocalName } from "./local-names.ts";
+import { mostLocalNameCharacters } from "./local-names.ts";
 import { kindMeanings, rulesForAssistant } from "./recipe-prompt.ts";
 import type { Renderer } from "./renderer.ts";
 import { multipliers, type Store } from "./store.ts";
@@ -66,17 +66,19 @@ const nameList = (description: string) => ({
 const localNameFields = {
   catalanName: {
     type: "string",
-    maxLength: longestLocalName,
+    minLength: 1,
+    maxLength: mostLocalNameCharacters,
     description:
       "What shops and market stalls call it in Catalan, in lower case. Leave it out if you aren't sure.",
   },
   spanishName: {
     type: "string",
-    maxLength: longestLocalName,
+    minLength: 1,
+    maxLength: mostLocalNameCharacters,
     description: "The same in Spanish.",
   },
 };
-const localNamesTaken = `catalanName and spanishName, each of 1 to ${longestLocalName} characters and not blank`;
+const localNamesTaken = `catalanName and spanishName, each of 1 to ${mostLocalNameCharacters} characters and not blank`;
 
 const tools: Tool[] = [
   {
@@ -130,7 +132,7 @@ const tools: Tool[] = [
             additionalProperties: false,
           },
           description:
-            "Foods the owner has now that evey doesn't hold under any name. Each joins on hand, so it needn't be in putOnHand too. One evey holds stays as it is.",
+            "Foods the owner has now that evey doesn't hold under any name. Each joins on hand, so it needn't be in putOnHand too. One evey holds is only put on hand: its kind, shop and local names stay.",
         },
       },
       additionalProperties: false,
@@ -168,7 +170,7 @@ const tools: Tool[] = [
   {
     name: "separate_two_names",
     description:
-      "Takes back a link link_two_names made, at once, for two foods that turn out not to be the same. They are two ingredients again, each with the kind and shop it had, and each recipe misses the one it names. Both are then on hand, or out, as the one was: put right the one that isn't with change_what_is_on_hand. The answer gives both names, or says why nothing changed.",
+      "Takes back a link link_two_names made, at once, for two foods that turn out not to be the same. They are two ingredients again, each with the kind, shop and local names it had, and each recipe misses the one it names. Both are then on hand, or out, as the one was: put right the one that isn't with change_what_is_on_hand. The answer gives both names, or says why nothing changed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -189,7 +191,7 @@ const tools: Tool[] = [
   {
     name: "set_local_names",
     description:
-      "Sets the Catalan and Spanish names of ingredients evey holds, at once. The owner sees them under the English name on the shopping list and in recipes, as the words shops and market stalls use. They are only shown: evey matches nothing by them. Name each ingredient as what_is_on_hand lists it. A local name given replaces the one evey has, which the owner may have put right, and one left out stays. A name evey doesn't have changes nothing, and the others still apply. The answer says which ingredients were set, which were not and why, and which ones still lack a Catalan or a Spanish name. An empty list only asks for that.",
+      "Sets the Catalan and Spanish names of ingredients evey holds, at once. The owner sees them under the English name on the shopping list and in recipes, as the words shops and market stalls use. They are only shown: evey matches nothing by them. Name each ingredient as what_is_on_hand lists it. A local name given replaces the one evey has, which the owner may have put right, and one left out stays. An entry evey can't use changes nothing, and the others still apply. The answer says which ingredients were set, which were not and why, and which ones still lack a Catalan or a Spanish name. An empty list only asks for that.",
     inputSchema: {
       type: "object",
       properties: {
@@ -214,7 +216,7 @@ const tools: Tool[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false },
-    takes: `a list, ingredients, each with a name and one or both of ${localNamesTaken}`,
+    takes: "a list, ingredients, each with a name and a catalanName, a spanishName or both",
     answer: (store, now, given) =>
       areLocalNamesToSet(given) ? setLocalNames(store, now, given) : undefined,
   },

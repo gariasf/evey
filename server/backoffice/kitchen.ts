@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
-import { localNamesIn, longestLocalName } from "../local-names.ts";
+import { isLocalName, localNamesIn, mostLocalNameCharacters } from "../local-names.ts";
 import { ingredientFrom, ingredientsNamed, startingOwnerHalf } from "../new-ingredients.ts";
 import { utensilNames } from "../owned.ts";
 import {
@@ -205,7 +205,7 @@ function otherNamesSection({ key, name, otherNames = [] }: ShownIngredient) {
 }
 
 const localNameField = (label: string, name: keyof LocalNames, value = "") =>
-  html`<label>${label} <input type="text" name="${name}" value="${value}" maxlength="${longestLocalName}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`;
+  html`<label>${label} <input type="text" name="${name}" value="${value}" maxlength="${mostLocalNameCharacters}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`;
 
 function ingredientPage(store: Store, ingredient: ShownIngredient) {
   const { key, name, catalanName, spanishName, owner } = ingredient;
@@ -319,8 +319,8 @@ export function kitchen(store: Store, clock: Clock) {
         catalanName: textIn(fields, "catalanName"),
         spanishName: textIn(fields, "spanishName"),
       });
-      if (Object.values(localNames).some(({ length }) => length > longestLocalName)) {
-        const reason = `The Catalan and the Spanish name are each at most ${longestLocalName} characters.`;
+      if (!Object.values(localNames).every(isLocalName)) {
+        const reason = `The Catalan and the Spanish name are each at most ${mostLocalNameCharacters} characters.`;
         return context.html(refused("kitchen", "Not changed", reason), 400);
       }
       const owner = ownerHalfFrom(fields, store.shops());
