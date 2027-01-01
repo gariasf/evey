@@ -203,7 +203,7 @@ function ingredientPage(store: Store, ingredient: ShownIngredient) {
     "kitchen",
     html`${wayBackToKitchen}
 <h1>${name}</h1>
-<form method="post" action="${ingredientPath(key)}" class="stacked" data-opens-next-page>
+<form method="post" action="${ingredientPath(key)}" class="stacked" data-opens-next-page data-goes-back>
 ${kindField(owner)}
 <label>Shelf life in days, when fresh <input type="number" name="shelfLifeDays" value="${owner?.shelfLifeDays}" min="1" max="${largestDefault}" step="1" placeholder="${store.defaults()["fresh shelf life days"]}, the default"></label>
 ${shopField(owner, store.shops())}

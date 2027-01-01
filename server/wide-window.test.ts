@@ -289,11 +289,15 @@ async function longListsWith(testContext: TestContext, planned: Record<string, n
 
 const scrolledPx = (page: Page) => page.evaluate(() => scrollY);
 
-async function scrollDownTo(page: Page, selector: string, block: ScrollLogicalPosition = "center") {
-  await page.$eval(selector, (element, to) => element.scrollIntoView({ block: to }), block);
-  const px = await scrolledPx(page);
-  assert.ok(px > 200, `${selector} is far enough down: ${px}`);
-  return px;
+async function scrollDownTo(
+  page: Page,
+  selector: string,
+  linePlace: ScrollLogicalPosition = "center",
+) {
+  await page.$eval(selector, (element, block) => element.scrollIntoView({ block }), linePlace);
+  const leftAtPx = await scrolledPx(page);
+  assert.ok(leftAtPx > 200, `${selector} is far enough down: ${leftAtPx}`);
+  return leftAtPx;
 }
 
 const clickOn = (page: Page, selector: string) =>
@@ -311,9 +315,9 @@ async function follow(page: Page, selector: string) {
 const lineShows = (page: Page, selector: string) =>
   page.$eval(selector, (element) => {
     const { top, bottom } = (element.closest("li") ?? element).getBoundingClientRect();
-    const barTop = document.querySelector("nav")?.getBoundingClientRect().top ?? 0;
+    const barTopPx = document.querySelector("nav")?.getBoundingClientRect().top ?? 0;
     const borderAndRoundingPx = 2;
-    return element.checkVisibility() && top >= 0 && bottom <= barTop + borderAndRoundingPx;
+    return element.checkVisibility() && top >= 0 && bottom <= barTopPx + borderAndRoundingPx;
   });
 
 const pickerLine = "#picker section:last-child li:nth-child(12)";
@@ -331,8 +335,8 @@ test("a press leaves the page scrolled as it was", async (testContext) => {
     const main = await page.$("main");
     await redrawAfter(page, () => clickOn(page, pressed));
     assert.equal(await scrolledPx(page), leftAtPx, path);
-    // WebKit goes to the top when main is replaced, and Chromium doesn't.
-    assert.ok(await main?.evaluate((element) => element.isConnected), `${path} keeps its main`);
+    const mainStays = await main?.evaluate((element) => element.isConnected);
+    assert.ok(mainStays, `${path}: WebKit goes to the top when main is replaced`);
   }
 });
 
@@ -388,13 +392,13 @@ test("the way back shows the opened line after the list around it changed", asyn
 
   const kitchen = await open("/kitchen", 390);
   await scrollDownTo(kitchen, `${kitchenLine} .chevron`);
-  const edited = await kitchen.$eval(`${kitchenLine} .chevron`, (link) =>
+  const editedHref = await kitchen.$eval(`${kitchenLine} .chevron`, (link) =>
     link.getAttribute("href"),
   );
   await follow(kitchen, `${kitchenLine} .chevron`);
   await kitchen.select('[name="shop"]', "");
   await follow(kitchen, "form.stacked > button");
-  assert.ok(await lineShows(kitchen, `#no-shop [href="${edited}"]`));
+  assert.ok(await lineShows(kitchen, `#no-shop [href="${editedHref}"]`));
 });
 
 test("a section opened from the bar starts at its top, and a time chip goes to the picker", async (testContext) => {
@@ -407,8 +411,24 @@ test("a section opened from the bar starts at its top, and a time chip goes to t
   await scrollDownTo(page, `${pickerLine} a`);
   await follow(page, 'nav a[href="/kitchen"]');
   assert.equal(await scrolledPx(page), 0);
+  await clickOn(page, "#equipment summary");
+  await follow(page, 'nav a[href="/kitchen"]');
+  assert.equal(await page.$eval("#equipment", (fold) => fold.hasAttribute("open")), false);
   await follow(page, 'nav a[href="/week"]');
   await follow(page, '.chips a[href="/week?within=60#pick"]');
   const headingTopPx = await page.$eval("#pick", (heading) => heading.getBoundingClientRect().top);
   assert.ok(Math.abs(headingTopPx) < 1, `the picker's heading is at ${headingTopPx}`);
+});
+
+test("an answer that is a page of its own shows from its top", async (testContext) => {
+  const { open } = await backofficeWith(testContext, {});
+  const page = await open("/recipes/add", 390);
+  await page.setViewport({ width: 390, height: 400 });
+  await scrollDownTo(page, "form.stacked > button");
+  await page.$eval("form.stacked textarea", (field) => {
+    (field as HTMLTextAreaElement).value = "no recipe";
+  });
+  await redrawAfter(page, () => clickOn(page, "form.stacked > button"));
+  assert.ok(await page.$('[role="alert"]'));
+  assert.equal(await scrolledPx(page), 0);
 });
