@@ -24,13 +24,28 @@ import {
   type Store,
   type Tap,
 } from "../store.ts";
-import { isDayCount, kindField, ownerHalfFrom, shopField, textIn } from "./ingredient-fields.ts";
+import {
+  isDayCount,
+  kindField,
+  option,
+  ownerHalfFrom,
+  shopField,
+  textIn,
+} from "./ingredient-fields.ts";
 import { nameFilter, page, refused, tapButton } from "./page.ts";
 
 const defaultLabels: Record<DefaultName, string> = {
   "plan age days": "Days a recipe stays in the plan",
   "fresh shelf life days": "Days fresh food stays on hand, unless its ingredient says otherwise",
 };
+
+const secondNameLabels: Record<keyof LocalNames, string> = {
+  catalanName: "Catalan",
+  spanishName: "Spanish",
+};
+
+const isSecondName = (value: string): value is keyof LocalNames =>
+  Object.hasOwn(secondNameLabels, value);
 
 const ingredientPath = (key: string) => `/kitchen/ingredients/${encodeURIComponent(key)}`;
 
@@ -74,6 +89,11 @@ function countStepper(counted: string, count: number) {
   return html`<form method="post" action="/kitchen/counts" class="stepper"><input type="hidden" name="counted" value="${counted}">
 <button name="count" value="${count - 1}" aria-label="One fewer"${count === 0 && " disabled"}>−</button><output>${count}</output>
 <button name="count" value="${count + 1}" aria-label="One more">+</button></form>`;
+}
+
+function secondNameField(chosen: keyof LocalNames | undefined) {
+  const languages = Object.entries(secondNameLabels);
+  return html`<label>After the English name <select name="second name">${option("", "Nothing", chosen === undefined)}${languages.map(([value, label]) => option(value, label, value === chosen))}</select></label>`;
 }
 
 function kitchenPage(store: Store, now: Date) {
@@ -166,6 +186,12 @@ ${nameFilter("ingredients")}
 <button class="shown-last">Save</button>
 ${store.shops().map(shopFields)}
 <label>Add a shop <input type="text" name="new shop"></label>
+</form></details>
+<details id="second-name"><summary>Ingredient names on the terminal</summary>
+<form method="post" action="/kitchen/second-name" class="stacked">
+<p class="quiet">A step or a session start with no room for them shows the English names alone.</p>
+${secondNameField(store.secondName())}
+<button>Save</button>
 </form></details>
 <details id="defaults"><summary>How long things last</summary>
 <form method="post" action="/defaults" class="stacked">
@@ -351,6 +377,17 @@ export function kitchen(store: Store, clock: Clock) {
         String(exclude ?? "")
           .split(",")
           .forEach(store.excludeFood);
+      return context.redirect("/kitchen", 303);
+    })
+    .post("/kitchen/second-name", async (context) => {
+      const { "second name": posted } = await context.req.parseBody();
+      const chosen = String(posted);
+      if (chosen !== "" && !isSecondName(chosen)) {
+        const reason =
+          "The terminal shows a Catalan name, a Spanish name or nothing after the English one.";
+        return context.html(refused("kitchen", "Not changed", reason), 400);
+      }
+      store.chooseSecondName(chosen === "" ? undefined : chosen, clock());
       return context.redirect("/kitchen", 303);
     })
     .post("/shops", async (context) => {

@@ -392,12 +392,12 @@ export async function currentScreen(
     };
     return session.gridShowing
       ? { screen: await gridScreen(view, store.ingredient), shown: { ...shown, grid: true } }
-      : { screen: await stepScreen(view, store.ingredient), shown };
+      : { screen: await stepScreen(view, store.ingredient, store.secondName()), shown };
   }
   const openedEntry = opened?.screen === "session start" && planEntryFor(plan, opened.recipeId);
   if (openedEntry) {
     return {
-      screen: await sessionStart(openedEntry, store.ingredient),
+      screen: await sessionStart(openedEntry, store.ingredient, store.secondName()),
       shown: versionOf(openedEntry),
     };
   }

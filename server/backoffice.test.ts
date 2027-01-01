@@ -527,6 +527,33 @@ test("a plan age and a shelf life changed on Kitchen change when a recipe leaves
   ]);
 });
 
+test("the terminal's second name is chosen and taken off on Kitchen, and anything else is refused", async () => {
+  const { store, page, post } = freshBackoffice();
+  const chosen = async () =>
+    (await page("/kitchen")).match(
+      /<select name="second name">.*?<option value="(\w*)" selected>/s,
+    )?.[1];
+  assert.equal(store.secondName(), undefined);
+  assert.equal(await chosen(), "");
+  for (const secondName of ["catalanName", "spanishName", "spanishName"]) {
+    const response = await post("/kitchen/second-name", { "second name": secondName });
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), "/kitchen");
+    assert.equal(store.secondName(), secondName);
+    assert.equal(await chosen(), secondName);
+  }
+  for (const refused of ["name", "toString", "catalan"]) {
+    const response = await post("/kitchen/second-name", { "second name": refused });
+    assert.equal(response.status, 400, refused);
+  }
+  assert.equal((await post("/kitchen/second-name", {})).status, 400, "none given");
+  assert.equal(store.secondName(), "spanishName");
+  await post("/kitchen/second-name", { "second name": "" });
+  assert.equal(store.secondName(), undefined);
+  assert.equal(await chosen(), "");
+  assert.deepEqual(inputKindsLogged(store), Array(3).fill("second name changed"));
+});
+
 const startingDefaults = { "plan age days": 7, "fresh shelf life days": 5 };
 
 test("a default that isn't a whole number from 1 to 365 is refused and leaves every default as it was", async () => {

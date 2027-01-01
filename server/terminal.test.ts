@@ -2129,6 +2129,81 @@ test("an optional ingredient is marked on its step and in the process grid, and 
   assertMatchesGolden("home-empty", await frameOf(home));
 });
 
+const spanishNames = {
+  "chicken-thigh": "muslo de pollo",
+  cucumber: "pepino",
+  garlic: "ajo",
+  ginger: "jengibre",
+  onion: "cebolla",
+  "pork-shoulder": "paleta de cerdo",
+  potato: "patata",
+  rice: "arroz",
+  salt: "sal",
+};
+const longName = "long ".repeat(12).trim();
+
+function terminalWithSecondNames(names: Record<string, string> = spanishNames) {
+  const terminal = freshTerminal();
+  for (const [key, spanishName] of Object.entries(names)) {
+    terminal.store.setLocalNames(key, { spanishName, catalanName: `not ${key}` }, fixedNow);
+  }
+  terminal.store.chooseSecondName("spanishName", fixedNow);
+  return terminal;
+}
+
+test("a second name follows the English one on session start and on a step, and an ingredient without it shows the English one alone", async (context: TestContext) => {
+  const terminal = terminalWithSecondNames();
+  const recipeId = "fixture-ginger-pork-bowl";
+  assert.equal(terminal.store.planRecipe(recipeId, fixedNow), true);
+  const home = await terminal.post();
+  const start = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  const step = await terminal.post(nextPress(start.headers.get(terminalHeaders.frameId)));
+  for (const [frameName, response] of [
+    [`home-${recipeId}`, home],
+    ["session-start-second-name", start],
+    ["step-second-name", step],
+  ] as const) {
+    const frame = await frameOf(response);
+    await context.test(frameName, () => assertMatchesGolden(frameName, frame));
+  }
+  terminal.store.chooseSecondName(undefined, fixedNow);
+  assertMatchesGolden(`step-${recipeId}-1`, await frameOf(await terminal.post()));
+});
+
+test("session start's list shows the second names", async () => {
+  const terminal = terminalWithSecondNames();
+  const pickle = terminal.store.recipe(pickleId) ?? assert.fail(pickleId);
+  const [first, ...laterSteps] = pickle.source.steps;
+  const wordy = { ...first, text: `Slice the cucumber${", then turn it".repeat(150)}` };
+  const source = { ...pickle.source, steps: [wordy, ...laterSteps] };
+  assert.deepEqual(terminal.store.importRecipe({ ...pickle, source }), []);
+  assert.equal(terminal.store.planRecipe(pickleId, fixedNow), true);
+  const home = await terminal.post();
+  const start = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden("session-start-second-name-list", await frameOf(start));
+});
+
+test("session start with no room for second names is as it is without them", async () => {
+  const longNames = Object.fromEntries(store.ingredients().map(({ key }) => [key, longName]));
+  for (const [names, recipeId] of [
+    [spanishNames, curryId],
+    [longNames, pancakeId],
+  ] as const) {
+    const terminal = terminalWithSecondNames(names);
+    assert.equal(terminal.store.planRecipe(recipeId, fixedNow), true);
+    const home = await terminal.post();
+    const start = await terminal.post(nextPress(home.headers.get(terminalHeaders.frameId)));
+    assertMatchesGolden(`session-start-${recipeId}`, await frameOf(start));
+  }
+});
+
+test("the Grid key's process grid shows no second name", async () => {
+  const terminal = terminalWithSecondNames();
+  const step = await openStep(terminal, pancakeId, 3);
+  const grid = await terminal.post(gridPress(step.headers.get(terminalHeaders.frameId)));
+  assertMatchesGolden(`grid-${pancakeId}-3`, await frameOf(grid));
+});
+
 test("a dish whose two names are the same shows its name once on home and session start", async () => {
   const terminal = freshTerminal();
   for (const [heldId, english] of [
@@ -2151,8 +2226,7 @@ test("a dish whose two names are the same shows its name once on home and sessio
   assert.equal(gridAndList.split("Traybake").length - 1, 2, "once in each layout");
 });
 
-async function tightStepFrame(textRepeats: number) {
-  const terminal = freshTerminal();
+async function tightStepFrame(textRepeats: number, terminal = freshTerminal()) {
   const recipe = terminal.store.recipe("fixture-chicken-vegetable-curry");
   assert.ok(recipe);
   const [cut, grate, ...laterSteps] = recipe.source.steps;
@@ -2190,6 +2264,14 @@ test("a step that doesn't fit gives up its Then line, then its Next line, and ke
     const frame = await tightStepFrame(textRepeats);
     await context.test(frameName, () => assertMatchesGolden(frameName, frame));
   }
+});
+
+test("a step gives up its second names before anything else, and import measures it without them", async () => {
+  const terminal = terminalWithSecondNames({ garlic: longName, ginger: longName });
+  assertMatchesGolden("step-tight-without-then", await tightStepFrame(46, terminal));
+  const tight = terminal.store.recipe("fixture-tight-46") ?? assert.fail("no tight recipe");
+  const unfitWithNone = await unfitSteps(tight, store.ingredient, renderer);
+  assert.deepEqual(await unfitSteps(tight, terminal.store.ingredient, renderer), unfitWithNone);
 });
 
 const curryId = "fixture-chicken-vegetable-curry";
