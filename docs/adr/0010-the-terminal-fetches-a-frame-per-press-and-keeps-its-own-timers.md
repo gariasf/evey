@@ -85,7 +85,7 @@ None (amended 2026-12-26, [owner's decision](https://github.com/gariasf/evey/iss
 
 ### Firmware updates
 
-Added 2026-12-30 ([M7 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8227202490)). Until M7's tickets land, firmware is flashed over USB.
+Added 2026-12-30 ([M7 charting](https://github.com/gariasf/evey/issues/2#issuecomment-8227202490)). The first firmware that installs the next one is flashed over USB ([#340](https://github.com/gariasf/evey/issues/340)).
 
 - **The terminal installs its own firmware from the server.** The server's image carries it, so the owner presses Update on the Umbrel and nothing else. The firmware's version is worked out from what it is built from, and the terminal sends its own with every request.
 - **Only when nobody is cooking.** The server names new firmware only in its reply to a wake the terminal scheduled, with home showing, no session open and the battery not low. A key pressed during the download cancels it and does its usual job, and the next scheduled wake tries again.

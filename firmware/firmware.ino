@@ -3,8 +3,10 @@
 #include <Seeed_GFX.h>
 #include <WiFi.h>
 #include <driver/rtc_io.h>
+#include <esp_ota_ops.h>
 #include <esp_partition.h>
 #include <esp_sleep.h>
+#include <esp_timer.h>
 #include <miniz.h>
 #include <panel/Panel_EPaper.h>
 #include <sys/time.h>
@@ -69,6 +71,9 @@ constexpr uint32_t longestSleepSeconds = 3600;
 constexpr uint32_t betweenSessionsAwakeSeconds = 30;
 constexpr uint32_t awakeWithoutHeaderSeconds = 600;
 constexpr uint32_t unansweredAwakeMs = 60000;
+constexpr uint32_t trialSeconds = 300;
+constexpr uint32_t trialRetryDelayMs = 2000;
+constexpr size_t firmwarePieceBytes = 4096;
 
 namespace PanelCommand {
 constexpr uint8_t panelSetting = 0x00;
@@ -100,6 +105,8 @@ constexpr char sequence[] = "sequence";
 constexpr char lastServerName[] = "last_name";
 constexpr char lastAddress[] = "last_address";
 constexpr char glyphStrip[] = "glyph_strip";
+// The version on trial, or the one given up last.
+constexpr char triedFirmware[] = "tried_firmware";
 }
 
 struct Rectangle {
@@ -137,11 +144,13 @@ struct Reply {
   bool answered = false;
   bool sent = false;
   int status = 0;
+  size_t contentLength = 0;
   size_t bodyLength = 0;
   char frameId[24] = "";
   char refreshKind[12] = "";
   char date[40] = "";
   char glyphStripName[24] = "";
+  char firmwareToInstall[16] = "";
   Rectangle glyphs[glyphCount];
   uint8_t glyphsRead = 0;
   Rectangle moveStops[moveStopCapacity];
@@ -156,6 +165,8 @@ struct Reply {
 };
 
 enum class WifiState : uint8_t { unconfigured, waiting, connecting, up };
+
+enum class DownloadState : uint8_t { none, wanted, ready };
 
 uint8_t* frame = nullptr;
 uint8_t* shownFrame = nullptr;
@@ -208,6 +219,12 @@ uint32_t wifiNextAttemptMs = 0;
 uint32_t wifiAttemptStartMs = 0;
 uint32_t wifiFailuresHandled = 0;
 uint32_t wifiConnectionsHandled = 0;
+char firmwareToInstall[16] = "";
+std::atomic<DownloadState> downloadState{DownloadState::none};
+// New firmware is on trial until evey's first good reply.
+bool onTrial = false;
+esp_timer_handle_t trialTimer = nullptr;
+uint32_t trialRetryAtMs = 0;
 String resolvedServerName;
 IPAddress serverAddress;
 
@@ -542,8 +559,7 @@ String readLine(uint32_t deadlineMs) {
   return line;
 }
 
-bool requestFromServer(const char* method, const char* path, const Request& request,
-                       Reply& reply) {
+bool requestUpToBody(const char* method, const char* path, const Request& request, Reply& reply) {
   const String serverName = preferences.getString(SettingKey::server, "");
   const String token = preferences.getString(SettingKey::token, "");
   const uint16_t port = preferences.getUShort(SettingKey::port, 0);
@@ -600,21 +616,21 @@ bool requestFromServer(const char* method, const char* path, const Request& requ
     return false;
   }
   rememberServerAddress();
-  size_t contentLength = 0;
-  char contentLengthText[12] = "";
   char numberText[12] = "";
   char listText[320] = "";
   while (true) {
     String line = readLine(replyDeadlineMs);
     line.trim();
     if (line.isEmpty()) break;
-    if (readHeader(line, "Content-Length", contentLengthText, sizeof contentLengthText)) {
-      contentLength = strtoul(contentLengthText, nullptr, 10);
+    if (readHeader(line, "Content-Length", numberText, sizeof numberText)) {
+      reply.contentLength = strtoul(numberText, nullptr, 10);
     }
     readHeader(line, "Frame-Id", reply.frameId, sizeof reply.frameId);
     readHeader(line, "Refresh-Kind", reply.refreshKind, sizeof reply.refreshKind);
     readHeader(line, "Date", reply.date, sizeof reply.date);
     readHeader(line, "Glyph-Strip", reply.glyphStripName, sizeof reply.glyphStripName);
+    readHeader(line, "Firmware-To-Install", reply.firmwareToInstall,
+               sizeof reply.firmwareToInstall);
     if (readHeader(line, "Utc-Offset-Minutes", numberText, sizeof numberText)) {
       reply.utcOffsetMinutes = atoi(numberText);
     }
@@ -632,6 +648,13 @@ bool requestFromServer(const char* method, const char* path, const Request& requ
           readRectangles(listText, reply.moveStops, moveStopCapacity, panelHeight);
     }
   }
+  return true;
+}
+
+bool requestFromServer(const char* method, const char* path, const Request& request,
+                       Reply& reply) {
+  if (!requestUpToBody(method, path, request, reply)) return false;
+  const size_t contentLength = reply.contentLength;
   if (reply.status == 200 && contentLength > 0 && contentLength <= bodyCapacityBytes) {
     reply.bodyLength = client.readBytes(bodyBuffer, contentLength);
   }
@@ -683,6 +706,55 @@ void fetchGlyphStrip(const char* name) {
   preferences.putBytes(SettingKey::glyphStrip, &fetchedGlyphStrip, sizeof fetchedGlyphStrip);
   glyphStripFetched = true;
   Serial.printf("glyph_strip name=%s source=server\n", name);
+}
+
+esp_err_t writeFirmware(const Reply& reply, size_t& writtenBytes) {
+  esp_ota_handle_t slot;
+  esp_err_t error = esp_ota_begin(esp_ota_get_next_update_partition(nullptr),
+                                  OTA_WITH_SEQUENTIAL_WRITES, &slot);
+  if (error != ESP_OK) return error;
+  uint32_t lastPieceMs = millis();
+  while (error == ESP_OK && writtenBytes < reply.contentLength) {
+    const int pieceBytes =
+        client.read(bodyBuffer, min(firmwarePieceBytes, reply.contentLength - writtenBytes));
+    if (pieceBytes > 0) {
+      error = esp_ota_write(slot, bodyBuffer, pieceBytes);
+      writtenBytes += pieceBytes;
+      lastPieceMs = millis();
+    } else if (!client.connected() || millis() - lastPieceMs >= replyTimeoutMs) {
+      error = ESP_ERR_TIMEOUT;
+    }
+    if (downloadState != DownloadState::wanted) error = ESP_ERR_NOT_FINISHED;
+    // The watchdog resets the board when this loop never waits.
+    delay(1);
+  }
+  if (error == ESP_OK) return esp_ota_end(slot);
+  esp_ota_abort(slot);
+  return error;
+}
+
+void downloadFirmware() {
+  Request request;
+  strlcpy(request.wakeReason, "install", sizeof request.wakeReason);
+  request.startUs = micros();
+  char path[48];
+  snprintf(path, sizeof path, "/terminal/firmware/%s", firmwareToInstall);
+  Reply reply;
+  size_t writtenBytes = 0;
+  esp_err_t error = ESP_ERR_INVALID_RESPONSE;
+  if (requestUpToBody("GET", path, request, reply) && reply.status == 200) {
+    Serial.printf("firmware_download version=%s bytes=%u\n", firmwareToInstall,
+                  (unsigned)reply.contentLength);
+    error = writeFirmware(reply, writtenBytes);
+  }
+  client.stop();
+  DownloadState expectedState = DownloadState::wanted;
+  const bool stillWanted = downloadState.compare_exchange_strong(
+      expectedState, error == ESP_OK ? DownloadState::ready : DownloadState::none);
+  const char* outcome = !stillWanted ? "dropped" : error == ESP_OK ? "downloaded" : "failed";
+  Serial.printf("firmware_%s version=%s status=%d bytes=%u error=%s ms=%.0f\n", outcome,
+                firmwareToInstall, reply.status, (unsigned)writtenBytes, esp_err_to_name(error),
+                msSince(request.startUs));
 }
 
 void noteWifiFailure(arduino_event_id_t, arduino_event_info_t event) {
@@ -761,7 +833,10 @@ void networkTask(void*) {
   Request request;
   while (true) {
     keepWifiUp();
-    if (xQueuePeek(requests, &request, pdMS_TO_TICKS(networkPollMs)) != pdTRUE) continue;
+    if (xQueuePeek(requests, &request, pdMS_TO_TICKS(networkPollMs)) != pdTRUE) {
+      if (downloadState == DownloadState::wanted) downloadFirmware();
+      continue;
+    }
     const bool wifiPending =
         wifiState == WifiState::waiting || wifiState == WifiState::connecting;
     if (request.waitsForWifi && wifiPending) {
@@ -834,6 +909,62 @@ void showCurrentFrame(const Reply& reply) {
   }
   frameUnanswered = false;
   if (booting) Serial.printf("ready firmware=%s\n", firmwareVersion);
+}
+
+void startDownload(const char* version) {
+  if (preferences.getString(SettingKey::triedFirmware, "") == version) {
+    Serial.printf("firmware_refused version=%s reason=given_up\n", version);
+    return;
+  }
+  strlcpy(firmwareToInstall, version, sizeof firmwareToInstall);
+  downloadState = DownloadState::wanted;
+}
+
+void restartIntoFirmware() {
+  downloadState = DownloadState::none;
+  const esp_err_t error =
+      esp_ota_set_boot_partition(esp_ota_get_next_update_partition(nullptr));
+  if (error != ESP_OK) {
+    Serial.printf("firmware_failed version=%s error=%s\n", firmwareToInstall,
+                  esp_err_to_name(error));
+    return;
+  }
+  preferences.putString(SettingKey::triedFirmware, firmwareToInstall);
+  Serial.printf("firmware_restart version=%s\n", firmwareToInstall);
+  Serial.flush();
+  esp_restart();
+}
+
+// The core would otherwise confirm new firmware before it has reached evey.
+extern "C" bool verifyRollbackLater() { return true; }
+
+// Any reset of firmware on trial makes the bootloader start the firmware before it.
+void goBack(void*) {
+  Serial.printf("firmware_given_up version=%s\n", firmwareVersion);
+  Serial.flush();
+  esp_restart();
+}
+
+void startTrialIfNew() {
+  esp_ota_img_states_t state;
+  if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) != ESP_OK ||
+      state != ESP_OTA_IMG_PENDING_VERIFY) {
+    return;
+  }
+  onTrial = true;
+  const esp_timer_create_args_t trial = {.callback = goBack, .name = "trial"};
+  ESP_ERROR_CHECK(esp_timer_create(&trial, &trialTimer));
+  ESP_ERROR_CHECK(esp_timer_start_once(trialTimer, trialSeconds * 1000000ULL));
+  Serial.printf("firmware_trial version=%s seconds=%lu\n", firmwareVersion,
+                (unsigned long)trialSeconds);
+}
+
+void confirmFirmware() {
+  if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return;
+  esp_timer_stop(trialTimer);
+  onTrial = false;
+  preferences.remove(SettingKey::triedFirmware);
+  Serial.printf("firmware_confirmed version=%s\n", firmwareVersion);
 }
 
 void moveHighlight(uint32_t keyEdgeUs) {
@@ -946,6 +1077,7 @@ bool undoLastPress(uint32_t keyEdgeUs) {
 void noteActivity() {
   lastActivityMs = millis();
   wokeOnSchedule = false;
+  downloadState = DownloadState::none;
 }
 
 void handleKeyEdge(Key pressedKey) {
@@ -1016,6 +1148,15 @@ void handleLine(char* line, bool pressesOnly) {
     }
     if (strcmp(argument, "long-move") == 0) handleKeyEdge(Key::undo);
     else Serial.println("press_usage press move|grid|next|long-move");
+  } else if (strcmp(command, "wake") == 0) {
+    if (!frame || frameUnanswered || pressQueued || undoQueued) {
+      Serial.println("wake_ignored");
+      return;
+    }
+    wokeOnSchedule = true;
+    const time_t now = time(nullptr);
+    Serial.printf("wake cause=serial unix=%ld\n", (long)now);
+    requestScheduledFrame(now);
   } else if (strcmp(command, "frame") == 0) {
     const bool saved = strcmp(argument, "saved") == 0;
     const esp_partition_t* partition = framePartition();
@@ -1140,6 +1281,7 @@ bool restoreShownFrame() {
 
 bool sleepDue() {
   if (!frame || panelPowered || pressQueued || moveQueued) return false;
+  if (onTrial || downloadState != DownloadState::none) return false;
   const uint32_t idleMs = millis() - lastActivityMs;
   if (frameUnanswered && idleMs < unansweredAwakeMs) return false;
   return wokeOnSchedule || idleMs >= stayAwakeSeconds * 1000;
@@ -1175,6 +1317,7 @@ void sleepDeeply(time_t now) {
 void setup() {
   Serial.setTxBufferSize(serialTransmitBufferBytes);
   Serial.begin(115200);
+  startTrialIfNew();
   const esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
   const uint64_t wakeKeys = esp_sleep_get_ext1_wakeup_status();
   requests = xQueueCreate(1, sizeof(Request));
@@ -1243,6 +1386,11 @@ void loop() {
   if (xQueueReceive(replies, &reply, 0) == pdTRUE) {
     if (pendingRequest.sequence == 0) showCurrentFrame(reply);
     else showPress(reply);
+    if (onTrial && reply.answered) confirmFirmware();
+    trialRetryAtMs = millis() + trialRetryDelayMs;
+    if (wokeOnSchedule && reply.answered && reply.firmwareToInstall[0]) {
+      startDownload(reply.firmwareToInstall);
+    }
   }
   if (glyphStripFetched) {
     glyphStrip = fetchedGlyphStrip;
@@ -1270,5 +1418,9 @@ void loop() {
   if (nextWakeUnixSeconds != 0 && now >= nextWakeUnixSeconds && !frameUnanswered) {
     requestScheduledFrame(now);
   }
+  if (onTrial && !frameUnanswered && (int32_t)(millis() - trialRetryAtMs) >= 0) {
+    requestCurrentFrame("boot", true);
+  }
+  if (downloadState == DownloadState::ready) restartIntoFirmware();
   if (sleepDue()) sleepDeeply(now);
 }
