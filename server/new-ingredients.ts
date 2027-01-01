@@ -5,7 +5,7 @@ import { plainText, type Shop } from "./store.ts";
 
 export type KindAndShop = { kind?: "staple" | "fresh"; shop?: string };
 
-const tidyName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ");
+export const tidyName = (name: string) => name.normalize("NFC").trim().replace(/\s+/g, " ");
 
 // Whether a new ingredient may have this key: lower-case words joined by dashes.
 export const isKey = (text: string) => /^[\p{Ll}\d]+(-[\p{Ll}\d]+)*$/u.test(text);
@@ -66,7 +66,7 @@ export function choiceNeeded(shops: Shop[]): string {
 }
 
 // What the assistant is told an ingredient joined as.
-export function joinedAs({ name, owner }: Ingredient, shops: Shop[]) {
+export function joinedAs({ name, catalanName, spanishName, owner }: Ingredient, shops: Shop[]) {
   const shop = shops.find(({ id }) => id === owner?.shop)?.name;
-  return { name, kind: owner?.staple ? "staple" : "fresh", shop };
+  return { name, catalanName, spanishName, kind: owner?.staple ? "staple" : "fresh", shop };
 }

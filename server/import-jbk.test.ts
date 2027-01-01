@@ -200,16 +200,18 @@ test("re-running the import replaces recipes by source reference and keeps their
   assert.deepEqual(recipesByDay(liveStorePath), firstRun);
 });
 
-test("re-running the import keeps an ingredient's owner half as the store holds it, a shelf name from before included", () => {
+test("re-running the import keeps an ingredient's owner half and local names as the store holds them, a shelf name from before included", () => {
   const liveStorePath = join(temporaryDirectory, "owner-half.sqlite");
   runImport(liveStorePath);
   const owner = { staple: true, shelfLifeDays: 14, shelfName: "Fixture block" };
   const edited = openStore(liveStorePath);
-  edited.editIngredient("tofu", owner, new Date("2026-12-06T12:00:00Z"));
+  const localNames = { catalanName: "tofu ferm", spanishName: "tofu firme" };
+  edited.editIngredient("tofu", { owner, ...localNames }, new Date("2026-12-06T12:00:00Z"));
   edited.close();
   runImport(liveStorePath);
   const store = openStore(liveStorePath);
-  assert.deepEqual(store.ingredient("tofu"), { key: "tofu", name: "Firm tofu", owner });
+  const expected = { key: "tofu", name: "Firm tofu", owner, ...localNames };
+  assert.deepEqual(store.ingredient("tofu"), expected);
   store.close();
 });
 

@@ -7,6 +7,7 @@ const servedTools = [
   "change_what_is_on_hand",
   "link_two_names",
   "separate_two_names",
+  "set_local_names",
   "what_can_be_cooked",
   "plan_a_recipe",
   "how_to_write_a_recipe",

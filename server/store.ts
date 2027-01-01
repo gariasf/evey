@@ -20,6 +20,7 @@ import {
   equipmentKinds,
   equipmentName,
   type Ingredient,
+  type LocalNames,
   type OwnerHalf,
   type RecipeDocument,
   type Rule,
@@ -131,6 +132,7 @@ export const inputKinds = [
   "assistant linked",
   "assistant separated",
   "ingredient separated",
+  "assistant named",
 ] as const;
 export type InputKind = (typeof inputKinds)[number];
 export type Input = { kind: InputKind; at: Date };
@@ -176,6 +178,10 @@ const emptyOwnerHalf = {
   staple: false,
   shelfLifeDays: undefined,
 } satisfies Record<keyof OwnerHalf, unknown>;
+const emptyLocalNames = {
+  catalanName: undefined,
+  spanishName: undefined,
+} satisfies Record<keyof LocalNames, unknown>;
 
 export function progressOf(dish: DishProgress): DishProgress {
   const { recipeId, stepsDone, roundsDone } = dish;
@@ -771,15 +777,29 @@ export function openStore(path: string) {
         insertInput.run(kind, at.toISOString());
       });
     },
-    // Changes the ingredient with this very key, whose own kind and shop count again once separated.
-    editIngredient(key: string, owner: OwnerHalf, at: Date) {
+    // Changes the ingredient with this very key, whose own kind, shop and local names count again once
+    // separated. A local name left out is taken away.
+    editIngredient(
+      key: string,
+      { owner, ...localNames }: LocalNames & { owner: OwnerHalf },
+      at: Date,
+    ) {
       inTransaction(() => {
         const held = ingredientWithKey(key);
         if (held === undefined) return;
         // Fields only an older evey wrote stay as they are.
-        const heldOwner = { ...emptyOwnerHalf, ...held.owner };
-        const editedOwner = { ...heldOwner, ...emptyOwnerHalf, ...owner };
-        if (isDeepStrictEqual(heldOwner, editedOwner)) return;
+        const whole = {
+          ...emptyLocalNames,
+          ...held,
+          owner: { ...emptyOwnerHalf, ...held.owner },
+        };
+        const edited = {
+          ...whole,
+          ...emptyLocalNames,
+          ...localNames,
+          owner: { ...whole.owner, ...emptyOwnerHalf, ...owner },
+        };
+        if (isDeepStrictEqual(whole, edited)) return;
         if (owner.staple && !held.owner?.staple) {
           // As a staple, the row of fresh food that has left would read as on hand or flagged out.
           const heldWithShop = { ...held, owner: { staple: false, ...held.owner, shop: "any" } };
@@ -787,8 +807,18 @@ export function openStore(path: string) {
           const shelfLifeDays = defaultValue("fresh shelf life days");
           if (!isOnHand(heldWithShop, putOn, dayOf(at), shelfLifeDays)) deletePantryRow.get(key);
         }
-        insertIngredient.run(key, JSON.stringify({ ...held, owner: editedOwner }));
+        insertIngredient.run(key, JSON.stringify(edited));
         insertInput.run("ingredient edited", at.toISOString());
+      });
+    },
+    // Sets the local names given, and leaves one not given as it is.
+    setLocalNames(key: string, localNames: LocalNames, at: Date) {
+      inTransaction(() => {
+        const held = ingredientWithKey(key);
+        const named = held && { ...held, ...localNames };
+        if (named === undefined || isDeepStrictEqual(held, named)) return;
+        insertIngredient.run(key, JSON.stringify(named));
+        insertInput.run("assistant named", at.toISOString());
       });
     },
     shops(): Shop[] {

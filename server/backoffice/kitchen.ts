@@ -5,9 +5,16 @@ import { Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
 import { comingDay, dayOf } from "../days.ts";
+import { isLocalName, localNamesIn, mostLocalNameCharacters } from "../local-names.ts";
 import { ingredientFrom, ingredientsNamed, startingOwnerHalf } from "../new-ingredients.ts";
 import { utensilNames } from "../owned.ts";
-import { equipmentName, type Ingredient, type OwnerHalf, type ShownIngredient } from "../recipe.ts";
+import {
+  equipmentName,
+  type Ingredient,
+  type LocalNames,
+  type OwnerHalf,
+  type ShownIngredient,
+} from "../recipe.ts";
 import {
   type DefaultName,
   type Defaults,
@@ -197,13 +204,18 @@ function otherNamesSection({ key, name, otherNames = [] }: ShownIngredient) {
 </form>`;
 }
 
+const localNameField = (label: string, name: keyof LocalNames, value = "") =>
+  html`<label>${label} <input type="text" name="${name}" value="${value}" maxlength="${mostLocalNameCharacters}" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`;
+
 function ingredientPage(store: Store, ingredient: ShownIngredient) {
-  const { key, name, owner } = ingredient;
+  const { key, name, catalanName, spanishName, owner } = ingredient;
   return page(
     "kitchen",
     html`${wayBackToKitchen}
 <h1>${name}</h1>
 <form method="post" action="${ingredientPath(key)}" class="stacked" data-opens-next-page data-goes-back>
+${localNameField("Catalan name", "catalanName", catalanName)}
+${localNameField("Spanish name", "spanishName", spanishName)}
 ${kindField(owner)}
 <label>Shelf life in days, when fresh <input type="number" name="shelfLifeDays" value="${owner?.shelfLifeDays}" min="1" max="${largestDefault}" step="1" placeholder="${store.defaults()["fresh shelf life days"]}, the default"></label>
 ${shopField(owner, store.shops())}
@@ -302,7 +314,16 @@ export function kitchen(store: Store, clock: Clock) {
     .post("/kitchen/ingredients/:key", async (context) => {
       const key = context.req.param("key");
       if (store.ingredient(key) === undefined) return context.html(noSuchIngredient(), 404);
-      const owner = ownerHalfFrom(await context.req.parseBody(), store.shops());
+      const fields = await context.req.parseBody();
+      const localNames = localNamesIn({
+        catalanName: textIn(fields, "catalanName"),
+        spanishName: textIn(fields, "spanishName"),
+      });
+      if (!Object.values(localNames).every(isLocalName)) {
+        const reason = `The Catalan and the Spanish name are each at most ${mostLocalNameCharacters} characters.`;
+        return context.html(refused("kitchen", "Not changed", reason), 400);
+      }
+      const owner = ownerHalfFrom(fields, store.shops());
       if (owner === undefined) {
         return context.html(
           refused(
@@ -313,7 +334,7 @@ export function kitchen(store: Store, clock: Clock) {
           400,
         );
       }
-      store.editIngredient(key, owner, clock());
+      store.editIngredient(key, { owner, ...localNames }, clock());
       return context.redirect("/kitchen", 303);
     })
     .post("/kitchen/ingredients/:key/other-names", async (context) => {

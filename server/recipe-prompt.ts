@@ -54,6 +54,7 @@ NEW INGREDIENTS
 For each ingredient you write a new key for, give an entry in newIngredients when you call import_recipes. An ingredient evey knows stays as it is, and a new one isn't on hand until I say so.
 - key is the new key.
 - kind is staple for ${kindMeanings.staple}. Once on hand, it stays so until I say it has run out. kind is fresh for ${kindMeanings.fresh}. Once on hand, evey takes it out after a few days.${shopRule}
+- catalanName and spanishName are what it is sold as in Catalan and in Spanish, in lower case. They are only shown to me. Leave out one you aren't sure of.
 
 ${documentRules(store, ingredientWithOtherNames)}`;
 }

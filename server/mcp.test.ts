@@ -69,6 +69,7 @@ test("initialize, notifications/initialized, tools/list and tools/call each answ
       "change_what_is_on_hand",
       "link_two_names",
       "separate_two_names",
+      "set_local_names",
       "what_can_be_cooked",
       "plan_a_recipe",
       "how_to_write_a_recipe",
@@ -78,7 +79,9 @@ test("initialize, notifications/initialized, tools/list and tools/call each answ
   assert.equal(listed.tools[0].inputSchema.type, "object");
   assert.deepEqual(
     listed.tools.map((tool: { annotations: object }) => tool.annotations),
-    [true, false, false, false, true, false, true, false].map((readOnlyHint) => ({ readOnlyHint })),
+    [true, false, false, false, false, true, false, true, false].map((readOnlyHint) => ({
+      readOnlyHint,
+    })),
   );
 
   const initialized = await post({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -1402,6 +1405,7 @@ const allowedFields = [
   ...["rules", "outcomes", "imported", "newIngredients", "alreadyHeld", "notImported", "id"],
   ...["kind", "shop"],
   ...["linked", "otherNames", "notLinked", "separated", "notSeparated"],
+  ...["set", "notSet", "withoutCatalanName", "withoutSpanishName", "catalanName", "spanishName"],
   "name",
 ];
 
@@ -1410,6 +1414,8 @@ function fieldsIn(answer: unknown): string[] {
   const fields = Array.isArray(answer) ? [] : Object.keys(answer);
   return [...fields, ...Object.values(answer).flatMap(fieldsIn)];
 }
+
+const localNames = { catalanName: "nom", spanishName: "nombre" };
 
 // Every tool, with each kind of answer it has.
 async function everyAnswer(apps: ReturnType<typeof freshApps>) {
@@ -1421,9 +1427,10 @@ async function everyAnswer(apps: ReturnType<typeof freshApps>) {
       "change_what_is_on_hand",
       {
         putOnHand: ["capers"],
-        newIngredients: [{ name: "olives", kind: "fresh", shop: "market" }],
+        newIngredients: [{ name: "olives", kind: "fresh", shop: "market", ...localNames }],
       },
     ],
+    ["set_local_names", { ingredients: ["miso", "eggz"].map((name) => ({ name, ...localNames })) }],
     ["link_two_names", { nameThatStays: "ketchup", otherName: "honey" }],
     ["link_two_names", { nameThatStays: "ketchup", otherName: "honey" }],
     ["separate_two_names", { otherName: "honey" }],
@@ -1497,7 +1504,7 @@ test("no tool answers with a field that is not allowed, a quantity, a step's tex
   assert.doesNotMatch(JSON.stringify(answers), /secret|7919/);
 });
 
-test("no tool takes a dish off the plan, or changes a shop, a setting, or a recipe or ingredient evey holds, except that a link shows one ingredient instead of two", async () => {
+test("no tool takes a dish off the plan, or changes a shop, a setting, or a recipe or ingredient evey holds, except for an ingredient's local names, and that a link shows one ingredient instead of two", async () => {
   const apps = appsWithMarkedRecipes();
   const { store } = apps;
   store.planRecipe("fixture-cucumber-pickle", new Date("2026-12-06T18:30:00Z"), 4);
@@ -1514,7 +1521,10 @@ test("no tool takes a dish off the plan, or changes a shop, a setting, or a reci
   });
   const heldBefore = heldAsIs();
   await everyAnswer(apps);
-  assert.deepEqual(heldAsIs(), heldBefore);
+  const ingredients = heldBefore.ingredients.map((held) =>
+    held?.key === "miso" ? { ...held, ...localNames } : held,
+  );
+  assert.deepEqual(heldAsIs(), { ...heldBefore, ingredients });
   const keysAfter = store.ingredients().map(({ key }) => key);
   assert.deepEqual(
     ingredientKeys.filter((key) => !keysAfter.includes(key)),
