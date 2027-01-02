@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from "node:util";
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import type { Clock } from "../clock.ts";
-import { dayOf } from "../days.ts";
 import { localNamesText } from "../local-names.ts";
 import { needsLabel, notOwned } from "../owned.ts";
 import {
@@ -165,7 +164,6 @@ type PlanState = { multiplier: number | undefined; control: unknown };
 
 function recipeText(
   store: Store,
-  now: Date,
   recipe: RecipeDocument,
   {
     plan,
@@ -177,12 +175,11 @@ function recipeText(
   const { name, reference, notes = [] } = source;
   const series = placeInSeries(reference);
   const creditText = series || reference.author;
-  const today = dayOf(now);
   const needs = needsLabel(notOwned(store, recipe));
   const newKeys = new Set(newIngredients.map(({ key }) => key));
   const ingredientByKey = ingredientLookup({ newIngredients }, store);
   const ingredientLines = source.ingredients.map((line) => {
-    const onHand = !newKeys.has(line.ingredientKey) && store.onHand(line.ingredientKey, today);
+    const onHand = !newKeys.has(line.ingredientKey) && store.onHand(line.ingredientKey);
     const shown = shownIngredient(line, ingredientByKey, plan?.multiplier ?? 1);
     const localNames = localNamesText(ingredientByKey(line.ingredientKey) ?? {});
     return html`<li><b class="amount">${shown.quantityText}</b><span>${shown.name}${line.optional && html` <i class="quiet">(optional)</i>`}${line.note && html` <span class="quiet">${line.note}</span>`}${localNames && html` <span class="quiet detail">${localNames}</span>`}</span>${onHand && html`<span class="on-hand">✓ on hand</span>`}</li>`;
@@ -214,7 +211,7 @@ function recipePage(store: Store, now: Date, recipe: RecipeDocument, back: BackL
   return page(
     back.section,
     html`<p class="back"><a class="text-link" href="${back.href}">‹ ${sectionTitles[back.section]}</a></p>
-${recipeText(store, now, recipe, { plan: { multiplier, control }, wayToChange })}
+${recipeText(store, recipe, { plan: { multiplier, control }, wayToChange })}
 <div class="folds"><details id="correct"><summary>Correct this recipe</summary>
 <p>Copy this document to an assistant and say what is wrong. Then <a class="text-link" href="/recipes/add">paste its answer</a>. You review it before it replaces this recipe.</p>
 <textarea id="document" class="prompt" readonly aria-label="The recipe's document">${JSON.stringify(recipe, null, 2)}</textarea>
@@ -401,7 +398,6 @@ function withAnswers(
 
 function reviewPage(
   store: Store,
-  now: Date,
   { recipe, newIngredients, replaces }: ReadRecipe,
   pastedText: string,
 ) {
@@ -430,7 +426,7 @@ ${replaces && html`<input type="hidden" name="replacedVersion" value="${contentH
 ${newIngredients.length > 0 && newIngredientsSection(store, newIngredients)}
 <button>Approve</button>
 </form>
-${recipeText(store, now, recipe, { newIngredients })}
+${recipeText(store, recipe, { newIngredients })}
 <div class="folds"><details id="pasted"><summary>Change the document</summary>
 ${pasteForm(pastedText)}</details></div>`,
   );
@@ -462,7 +458,7 @@ export function recipes(store: Store, clock: Clock, renderer: Renderer) {
       if ("problems" in read) return context.html(addPage(store, pastedText, read.problems), 400);
       const problems = await fitProblems(read, store, renderer);
       if (problems.length > 0) return context.html(addPage(store, pastedText, problems), 400);
-      return context.html(reviewPage(store, clock(), read, pastedText));
+      return context.html(reviewPage(store, read, pastedText));
     })
     .post("/recipes/approve", async (context) => {
       const { fields, pastedText, read } = await readPaste(context, store);

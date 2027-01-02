@@ -81,7 +81,7 @@ function weekPage(
       : store.recipe(session?.recipeId ?? "")?.source.name.english;
   const recipePath = (recipeId: string) =>
     `/recipes/${encodeURIComponent(recipeId)}?from=week${withinMinutes === undefined ? "" : `&within=${withinMinutes}`}`;
-  const optionsById = new Map(cookOptions(store, now).map((option) => [option.recipe.id, option]));
+  const optionsById = new Map(cookOptions(store).map((option) => [option.recipe.id, option]));
   const planLines = plan.map(({ recipe, multiplier }) => {
     const cookOption = optionsById.get(recipe.id);
     const labels = cookOption && [plannedLabel(cookOption), needsLabel(cookOption.notOwned)];
@@ -94,7 +94,7 @@ ${stepper(recipe.id, multiplier)}</li>`;
     return html`<li data-name="${filterableNames(recipe)}"><a class="line-text" href="${recipePath(recipe.id)}"><span class="name">${recipe.source.name.english}</span><span class="quiet">${recipeDetail(recipe)}</span>${quietSpans(labels)}</a>
 ${stepper(recipe.id, plan.find((entry) => entry.recipe.id === recipe.id)?.multiplier ?? 0, { addsOnly: true })}</li>`;
   };
-  const options = cookOptions(store, now, withinMinutes);
+  const options = cookOptions(store, withinMinutes);
   const canCookAny = [...optionsById.values()].some(({ group }) => group === "can cook now");
   const emptyFirstGroup = canCookAny
     ? html`<p class="quiet">Nothing you can cook now fits ${withinMinutes} min.</p>`

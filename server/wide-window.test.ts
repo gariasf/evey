@@ -193,7 +193,7 @@ test("a list left with nothing to show hands the focus to its heading", async (t
   assert.equal((await press(shopping, "#to-buy-market .tick")).control, "h2");
   const kitchen = await open("/kitchen");
   await kitchen.type("[data-filter]", "cabb");
-  assert.equal(store.onHand("cabbage", new Date().toISOString().slice(0, 10)), false);
+  assert.equal(store.onHand("cabbage"), false);
   assert.equal((await press(kitchen, "#not-on-hand li:not([hidden]) .tick")).control, "h2");
 });
 

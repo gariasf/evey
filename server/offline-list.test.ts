@@ -334,7 +334,7 @@ test("a line in Kitchen ticked and at once unticked ends as it was", async (test
   assert.deepEqual(kindsTapped, ["take-out butter", "put-on butter"]);
   await kitchen.waitForNetworkIdle({ idleTime: 200 });
   assert.deepEqual(await linesTicked(kitchen), []);
-  assert.equal(store.lastDayOnHand("butter"), undefined);
+  assert.equal(store.onHand("butter"), false);
 });
 
 test("a refusal stays on the page when another press is answered with it", async (testContext) => {

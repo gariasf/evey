@@ -2,15 +2,12 @@
 // field's name lets one form hold several ingredients.
 import { html } from "hono/html";
 import type { OwnerHalf } from "../recipe.ts";
-import { largestDefault, type Shop } from "../store.ts";
+import type { Shop } from "../store.ts";
 
 const kindLabels = {
   staple: "Staple: stays until flagged out",
-  fresh: "Fresh: leaves after its shelf life",
+  fresh: "Fresh: leaves once cooked",
 };
-
-export const isDayCount = (days: number) =>
-  Number.isSafeInteger(days) && days >= 1 && days <= largestDefault;
 
 export const textIn = (fields: Record<string, unknown>, name: string) =>
   String(fields[name] ?? "").trim();
@@ -34,15 +31,11 @@ export function ownerHalfFrom(
   prefix = "",
 ): OwnerHalf | undefined {
   const kind = textIn(fields, `${prefix}kind`);
-  const shelfLifeText = textIn(fields, `${prefix}shelfLifeDays`);
   const shop = textIn(fields, `${prefix}shop`);
-  const shelfLifeDays = Number(shelfLifeText);
   if (!Object.hasOwn(kindLabels, kind)) return undefined;
-  if (shelfLifeText !== "" && !isDayCount(shelfLifeDays)) return undefined;
   if (shop !== "" && !shops.some(({ id }) => id === shop)) return undefined;
   return {
     staple: kind === "staple",
-    ...(shelfLifeText !== "" && { shelfLifeDays }),
     ...(shop !== "" && { shop }),
   };
 }

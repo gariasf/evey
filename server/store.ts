@@ -7,13 +7,7 @@ import { isDeepStrictEqual } from "node:util";
 import { hasOnlyServingLeft } from "./conductor.ts";
 import { dayOf } from "./days.ts";
 import { dietBreaches, startingExcludedFoods } from "./diet-rules.ts";
-import {
-  freshIngredientKeys,
-  isFlaggedOut,
-  isOnHand,
-  lastDayOnHand,
-  type PutOn,
-} from "./pantry.ts";
+import { freshIngredientKeys, isFlaggedOut, isOnHand, type PutOn } from "./pantry.ts";
 import {
   brokenRules,
   contentHash,
@@ -171,7 +165,7 @@ export type Opened =
   | { screen: "session ended" }
   | undefined;
 export const multipliers = [1, 2, 3, 4, 5, 6];
-export const defaultNames = ["plan age days", "fresh shelf life days"] as const;
+export const defaultNames = ["plan age days"] as const;
 export type DefaultName = (typeof defaultNames)[number];
 export type Defaults = Record<DefaultName, number>;
 export const largestDefault = 365;
@@ -179,7 +173,6 @@ const lowBatteryMillivolts = 3490;
 const emptyOwnerHalf = {
   shop: undefined,
   staple: false,
-  shelfLifeDays: undefined,
 } satisfies Record<keyof OwnerHalf, unknown>;
 const emptyLocalNames = {
   catalanName: undefined,
@@ -225,7 +218,7 @@ export function openStore(path: string) {
     CREATE TABLE IF NOT EXISTS kitchen_counts (counted TEXT PRIMARY KEY, count INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS cooked_sessions (id INTEGER PRIMARY KEY, recipe_id TEXT NOT NULL, cooked_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS shops (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL);
-    INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7), ('fresh shelf life days', 5);
+    INSERT OR IGNORE INTO defaults (name, value) VALUES ('plan age days', 7);
     INSERT OR IGNORE INTO kitchen_counts (counted, count) VALUES ('burners', 4);
   `);
   // A kind an older evey marked not owned starts at 0.
@@ -668,21 +661,8 @@ export function openStore(path: string) {
     return selectPutOn.get(shownKey(ingredientKey))?.put_on as PutOn;
   }
 
-  function onHand(ingredientKey: string, today: string): boolean {
-    return isOnHand(
-      ingredient(ingredientKey),
-      putOnOf(ingredientKey),
-      today,
-      defaultValue("fresh shelf life days"),
-    );
-  }
-
-  function lastDay(ingredientKey: string): string | undefined {
-    return lastDayOnHand(
-      ingredient(ingredientKey),
-      putOnOf(ingredientKey),
-      defaultValue("fresh shelf life days"),
-    );
+  function onHand(ingredientKey: string): boolean {
+    return isOnHand(ingredient(ingredientKey), putOnOf(ingredientKey));
   }
 
   function changePantry(ingredientKey: string, putOn: string | null, at: Date) {
@@ -703,15 +683,13 @@ export function openStore(path: string) {
 
   function currentPutOn(ingredientKey: string, today: string): PutOn {
     const putOn = putOnOf(ingredientKey);
-    if (onHand(ingredientKey, today)) return putOn ?? today;
+    if (onHand(ingredientKey)) return putOn ?? today;
     return isFlaggedOut(ingredient(ingredientKey), putOn) ? null : undefined;
   }
 
-  function carryPutOn(ingredientKey: string, putOn: PutOn, today: string) {
+  function carryPutOn(ingredientKey: string, putOn: PutOn) {
     if (putOn === undefined) deletePantryRow.get(ingredientKey);
     else replacePantryRow.run(ingredientKey, putOn);
-    // The day may be past the shelf life the food has under this name.
-    if (putOn && !onHand(ingredientKey, today)) replacePantryRow.run(ingredientKey, today);
   }
 
   function putIngredient(ingredient: Ingredient) {
@@ -768,15 +746,11 @@ export function openStore(path: string) {
         if (stayingKey === otherKey || !isShown(stayingKey) || !isShown(otherKey)) return false;
         const today = dayOf(at);
         const putOns = [currentPutOn(stayingKey, today), currentPutOn(otherKey, today)];
-        const laterDay = putOns
-          .filter((putOn) => typeof putOn === "string")
-          .sort()
-          .at(-1);
         const latestChange = selectLatestChange.get(stayingKey, otherKey)?.at;
         insertOtherName.run(otherKey, stayingKey);
         deletePantryRow.get(otherKey);
         deleteLatestChange.run(otherKey);
-        carryPutOn(stayingKey, laterDay ?? (putOns.includes(null) ? null : undefined), today);
+        carryPutOn(stayingKey, putOns.find(Boolean) ?? (putOns.includes(null) ? null : undefined));
         if (latestChange) replaceLatestChange.run(stayingKey, latestChange);
         insertInput.run("assistant linked", at.toISOString());
         return true;
@@ -794,7 +768,7 @@ export function openStore(path: string) {
         const putOn = currentPutOn(otherKey, today);
         const latestChange = selectLatestChange.get(shownKey(otherKey), otherKey)?.at;
         if (deleteOtherName.run(otherKey).changes === 0) return;
-        carryPutOn(otherKey, putOn, today);
+        carryPutOn(otherKey, putOn);
         if (latestChange) replaceLatestChange.run(otherKey, latestChange);
         insertInput.run(kind, at.toISOString());
       });
@@ -822,13 +796,8 @@ export function openStore(path: string) {
           owner: { ...whole.owner, ...emptyOwnerHalf, ...owner },
         };
         if (isDeepStrictEqual(whole, edited)) return;
-        if (owner.staple && !held.owner?.staple) {
-          // As a staple, the row of fresh food that has left would read as on hand or flagged out.
-          const heldWithShop = { ...held, owner: { staple: false, ...held.owner, shop: "any" } };
-          const putOn = putOnOf(key);
-          const shelfLifeDays = defaultValue("fresh shelf life days");
-          if (!isOnHand(heldWithShop, putOn, dayOf(at), shelfLifeDays)) deletePantryRow.get(key);
-        }
+        // As a staple, the row of fresh food taken out would read as flagged out.
+        if (owner.staple && !held.owner?.staple && !putOnOf(key)) deletePantryRow.get(key);
         insertIngredient.run(key, JSON.stringify(edited));
         insertInput.run("ingredient edited", at.toISOString());
       });
@@ -853,7 +822,6 @@ export function openStore(path: string) {
       });
     },
     onHand,
-    lastDayOnHand: lastDay,
     putOnHand,
     takeOut,
     // Applies taps in the order made; one older than its ingredient's latest change or tap is ignored.
@@ -868,7 +836,7 @@ export function openStore(path: string) {
           if (selectLaterChange.get(ingredientKey, at.toISOString())) continue;
           replaceLatestChange.run(ingredientKey, at.toISOString());
           const putsOnHand = putsOnHandByTapKind[kind];
-          if (onHand(ingredientKey, dayOf(at)) === putsOnHand) continue;
+          if (onHand(ingredientKey) === putsOnHand) continue;
           if (putsOnHand) putOnHand(ingredientKey, at);
           else takeOut(ingredientKey, at);
           insertInput.run(kind, at.toISOString());
@@ -876,18 +844,13 @@ export function openStore(path: string) {
       });
     },
     // Applies what the assistant says, and answers with the keys of the ingredients it changed. Unlike
-    // a tap, it dates again the food that is on hand, and flags out a staple never put on hand.
+    // a tap, it flags out a staple never put on hand.
     applyAssistantChanges(putOnHandKeys: string[], takeOutKeys: string[], at: Date): string[] {
       return inTransaction(() => {
-        const standingOf = (key: string) => {
-          const isOn = onHand(key, dayOf(at));
-          const putOn = putOnOf(key);
-          return {
-            isOn,
-            lastDay: isOn && lastDay(key),
-            isFlaggedOut: isFlaggedOut(ingredient(key), putOn),
-          };
-        };
+        const standingOf = (key: string) => ({
+          isOn: onHand(key),
+          isFlaggedOut: isFlaggedOut(ingredient(key), putOnOf(key)),
+        });
         const changedKeys: string[] = [];
         const applyAndLog = (key: string, change: typeof putOnHand, kind: InputKind) => {
           const standingBefore = standingOf(key);

@@ -48,7 +48,7 @@ Web pages for the phone, on the home network only.
   </tr>
 </table>
 
-A fourth page, Kitchen, says what is on hand and what equipment there is. Fresh food ages out by itself, so a forgotten tap doesn't leave the list wrong for long.
+A fourth page, Kitchen, says what is on hand and what equipment there is. Cooking a dish takes the fresh food it used off the list.
 
 ## How it fits together
 

@@ -502,29 +502,19 @@ function inputKindsLogged(freshStore: Store) {
   return freshStore.inputsSince(new Date(0)).map((input) => input.kind);
 }
 
-test("a plan age and a shelf life changed on Kitchen change when a recipe leaves the plan and fresh food leaves the pantry", async () => {
+test("a plan age changed on Kitchen changes when a recipe leaves the plan", async () => {
   let now = fixedNow;
   const backofficeApp = freshBackoffice(() => now);
   await backofficeApp.post("/plan", { recipe: "fixture-plain-rice", multiplier: "1" });
-  backofficeApp.store.putOnHand("cabbage", new Date("2026-12-06T10:00:00"));
-  const changed = await backofficeApp.post("/defaults", {
-    "plan age days": "3",
-    "fresh shelf life days": "2",
-  });
+  const changed = await backofficeApp.post("/defaults", { "plan age days": "3" });
   assert.equal(changed.status, 303);
   assert.equal(changed.headers.get("location"), "/kitchen");
   assert.match(await backofficeApp.page("/kitchen"), /name="plan age days"[^>]*value="3"/);
-  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-08"), true);
-  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-09"), false);
   now = new Date(fixedNow.getTime() + 3 * dayMs - 1);
   assert.deepEqual(planListed(await backofficeApp.page("/week")), ["Plain rice ×1"]);
   now = new Date(fixedNow.getTime() + 3 * dayMs);
   assert.deepEqual(planListed(await backofficeApp.page("/week")), []);
-  assert.deepEqual(inputKindsLogged(backofficeApp.store), [
-    "recipe planned",
-    "default changed",
-    "default changed",
-  ]);
+  assert.deepEqual(inputKindsLogged(backofficeApp.store), ["recipe planned", "default changed"]);
 });
 
 test("the terminal's second name is chosen and taken off on Kitchen, and anything else is refused", async () => {
@@ -554,15 +544,12 @@ test("the terminal's second name is chosen and taken off on Kitchen, and anythin
   assert.deepEqual(inputKindsLogged(store), Array(3).fill("second name changed"));
 });
 
-const startingDefaults = { "plan age days": 7, "fresh shelf life days": 5 };
+const startingDefaults = { "plan age days": 7 };
 
-test("a default that isn't a whole number from 1 to 365 is refused and leaves every default as it was", async () => {
+test("a default that isn't a whole number from 1 to 365 is refused and leaves the default as it was", async () => {
   const backofficeApp = freshBackoffice();
   for (const value of ["0", "1.5", "two", "", "366"]) {
-    const response = await backofficeApp.post("/defaults", {
-      "plan age days": "4",
-      "fresh shelf life days": value,
-    });
+    const response = await backofficeApp.post("/defaults", { "plan age days": value });
     assert.equal(response.status, 400, value);
   }
   assert.deepEqual(backofficeApp.store.defaults(), startingDefaults);
@@ -571,7 +558,7 @@ test("a default that isn't a whole number from 1 to 365 is refused and leaves ev
 
 test("posting the defaults unchanged logs nothing", async () => {
   const backofficeApp = freshBackoffice();
-  await backofficeApp.post("/defaults", { "plan age days": "7", "fresh shelf life days": "5" });
+  await backofficeApp.post("/defaults", { "plan age days": "7" });
   assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
 });
 
@@ -581,7 +568,7 @@ test("a default posted from another site is refused", async () => {
   const response = await app.request("/defaults", {
     method: "POST",
     headers: { Origin: "https://elsewhere.example" },
-    body: new URLSearchParams({ "plan age days": "4", "fresh shelf life days": "4" }),
+    body: new URLSearchParams({ "plan age days": "4" }),
   });
   assert.equal(response.status, 403);
   assert.deepEqual(backofficeApp.store.defaults(), startingDefaults);
@@ -653,9 +640,8 @@ test("on a recipe's page a fixed line and a line with no amount read as written 
   );
 });
 
-test("an ingredient put on hand carries the on-hand mark on a recipe's page through its shelf life, and loses it the day after", async () => {
-  let now = new Date("2026-12-05T18:30:00Z");
-  const backofficeApp = freshBackoffice(() => now);
+test("an ingredient put on hand carries the on-hand mark on a recipe's page until it is taken off", async () => {
+  const backofficeApp = freshBackoffice();
   const cabbageLine = async () =>
     linesUnder(
       "Ingredients",
@@ -664,9 +650,7 @@ test("an ingredient put on hand carries the on-hand mark on a recipe's page thro
   assert.equal(await cabbageLine(), "200 g cabbage finely shredded");
   backofficeApp.store.putOnHand("cabbage", new Date("2026-12-05T10:00:00"));
   assert.equal(await cabbageLine(), "200 g cabbage finely shredded ✓ on hand");
-  now = new Date("2026-12-10T18:30:00Z");
-  assert.equal(await cabbageLine(), "200 g cabbage finely shredded ✓ on hand");
-  now = new Date("2026-12-11T18:30:00Z");
+  backofficeApp.store.takeOut("cabbage", new Date("2026-12-06T10:00:00"));
   assert.equal(await cabbageLine(), "200 g cabbage finely shredded");
 });
 
@@ -1651,7 +1635,7 @@ test("an ingredient that no recipe uses is on Kitchen, under On hand while it is
   await postDelete(backofficeApp, ...store.recipes().map(({ id }) => id));
 
   const { onHand, notOnHand } = kitchenGroups(await page("/kitchen"));
-  assert.deepEqual(onHand, ["✓ ginger market until Fri"]);
+  assert.deepEqual(onHand, ["✓ ginger market"]);
   assert.deepEqual(notOnHand, []);
   const fold = await inNoRecipe();
   assert.equal(fold.count, 32);
@@ -1665,19 +1649,14 @@ test("an ingredient that no recipe uses is on Kitchen, under On hand while it is
   assert.deepEqual(kitchenGroups(await page("/kitchen")).onHand, ["✓ butter supermarket"]);
 });
 
-test("fresh food that no recipe uses leaves after its shelf life, and a staple that no recipe uses is to buy once it is flagged out", async () => {
-  let now = fixedNow;
-  const backofficeApp = freshBackoffice(() => now);
+test("a staple that no recipe uses is to buy once it is flagged out, and fresh food that none uses is not", async () => {
+  const backofficeApp = freshBackoffice();
   const { store, page, tapOnKitchen } = backofficeApp;
   await postDelete(backofficeApp, ...store.recipes().map(({ id }) => id));
   await tapOnKitchen("cabbage");
   await tapOnKitchen("butter");
-  now = new Date(fixedNow.getTime() + 5 * dayMs);
-  assert.equal(kitchenGroups(await page("/kitchen")).onHand.length, 2);
-  now = new Date(fixedNow.getTime() + 6 * dayMs);
-  assert.deepEqual(kitchenGroups(await page("/kitchen")).onHand, ["✓ butter supermarket"]);
-
   assert.deepEqual(shopsShown(await page("/shopping")), []);
+  await tapOnKitchen("cabbage");
   await tapOnKitchen("butter");
   assert.deepEqual(shopsShown(await page("/shopping")), [
     { shop: "supermarket 1 to buy", toBuy: ["butter"], onHand: [] },
@@ -2107,19 +2086,10 @@ test("a tap on an on-hand staple flags it out: it is to buy, and stays so after 
 const hoursAgo = (hours: number) => new Date(fixedNow.getTime() - hours * 60 * 60 * 1000);
 const tapAt = (tap: string, at: Date) => `${tap} ${at.getTime()}`;
 
-test("a fresh ingredient ticked with a tap time two days ago leaves two days sooner than one ticked now, and is logged at the tap's time", async () => {
+test("an ingredient ticked with a tap time two days ago is on hand, and is logged at the tap's time", async () => {
   const backofficeApp = freshBackoffice();
   await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(48)), "tick carrot");
-  const lastDays = ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"].map((day) => [
-    backofficeApp.store.onHand("cabbage", day),
-    backofficeApp.store.onHand("carrot", day),
-  ]);
-  assert.deepEqual(lastDays, [
-    [true, true],
-    [false, true],
-    [false, true],
-    [false, false],
-  ]);
+  assert.equal(backofficeApp.store.onHand("cabbage"), true);
   assert.deepEqual(backofficeApp.store.inputsSince(new Date(0)), [
     { kind: "tick", at: hoursAgo(48) },
     { kind: "tick", at: fixedNow },
@@ -2137,8 +2107,8 @@ test("taps posted together are applied in the order tapped, and posting them aga
   const kindsLogged = ["tick", "untick", "tick"];
   for (const attempt of ["first", "again"]) {
     await backofficeApp.postTaps(...taps);
-    assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), false, attempt);
-    assert.equal(backofficeApp.store.onHand("soy-sauce", "2026-12-06"), true, attempt);
+    assert.equal(backofficeApp.store.onHand("cabbage"), false, attempt);
+    assert.equal(backofficeApp.store.onHand("soy-sauce"), true, attempt);
     assert.deepEqual(inputKindsLogged(backofficeApp.store), kindsLogged, attempt);
   }
 });
@@ -2147,7 +2117,7 @@ test("a tap older than the ingredient's latest change changes and logs nothing",
   const backofficeApp = freshBackoffice();
   await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(2)));
   await backofficeApp.postTaps(tapAt("untick cabbage", hoursAgo(3)));
-  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.equal(backofficeApp.store.onHand("cabbage"), true);
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
 });
 
@@ -2166,8 +2136,8 @@ test("a tick made before a session used the ingredient does not put it back when
     tapAt("tick ginger", hoursAgo(3)),
     tapAt("tick pork-shoulder", hoursAgo(2)),
   );
-  assert.equal(backofficeApp.store.onHand("ginger", "2026-12-06"), false, "sent twice");
-  assert.equal(backofficeApp.store.onHand("pork-shoulder", "2026-12-06"), false, "sent late");
+  assert.equal(backofficeApp.store.onHand("ginger"), false, "sent twice");
+  assert.equal(backofficeApp.store.onHand("pork-shoulder"), false, "sent late");
 });
 
 test("a session that lapsed before a tick leaves what was ticked since, whether the tick arrives before or after the lapse is noticed", async () => {
@@ -2182,8 +2152,8 @@ test("a session that lapsed before a tick leaves what was ticked since, whether 
   await backofficeApp.postTaps(tapAt("tick ginger", hoursAgo(1)));
   await backofficeApp.page("/week");
   await backofficeApp.postTaps(tapAt("tick pork-shoulder", hoursAgo(1)));
-  assert.equal(backofficeApp.store.onHand("ginger", "2026-12-06"), true, "before");
-  assert.equal(backofficeApp.store.onHand("pork-shoulder", "2026-12-06"), true, "after");
+  assert.equal(backofficeApp.store.onHand("ginger"), true, "before");
+  assert.equal(backofficeApp.store.onHand("pork-shoulder"), true, "after");
 });
 
 test("a tap time in the future, over 30 days old or unreadable counts as the time it arrived", async () => {
@@ -2212,7 +2182,7 @@ test("a tap evey can't use changes and logs nothing, and the taps sent with it s
     "tick cabbage",
   );
   assert.equal(response.status, 303);
-  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.equal(backofficeApp.store.onHand("cabbage"), true);
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
   assert.equal((await backofficeApp.postTaps()).status, 303);
 });
@@ -2224,7 +2194,7 @@ test("a tap posted from another site is refused", async () => {
     body: new URLSearchParams({ tap: "tick cabbage" }),
   });
   assert.equal(response.status, 403);
-  assert.equal(store.onHand("cabbage", "2026-12-06"), false);
+  assert.equal(store.onHand("cabbage"), false);
 });
 
 test("in a new store Kitchen lists every fixture ingredient that has a shop as not on hand, with its shop", async () => {
@@ -2306,7 +2276,7 @@ function kitchenGroups(kitchenPage: string) {
   return { onHand, notOnHand };
 }
 
-test("a tap on Kitchen puts a fresh ingredient on hand from today until its last day, and it is back in the other group the day after", async () => {
+test("a tap on Kitchen puts a fresh ingredient on hand, and a year later it is still there and not to buy", async () => {
   let now = new Date("2026-12-05T18:30:00Z");
   const backofficeApp = freshBackoffice(() => now);
   const response = await backofficeApp.tapOnKitchen("cabbage");
@@ -2314,14 +2284,13 @@ test("a tap on Kitchen puts a fresh ingredient on hand from today until its last
   assert.equal(response.headers.get("location"), "/kitchen");
   await backofficeApp.tapOnKitchen("egg");
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
-  assert.deepEqual(onHand, ["✓ cabbage market until Thu", "✓ egg supermarket until Sat 19 Dec"]);
+  assert.deepEqual(onHand, ["✓ cabbage market", "✓ egg supermarket"]);
   assert.equal(notOnHand.length, 31);
-  now = new Date("2026-12-10T18:30:00Z");
-  assert.equal(kitchenGroups(await backofficeApp.page("/kitchen")).onHand.length, 2, "Thursday");
-  now = new Date("2026-12-11T18:30:00Z");
-  const friday = kitchenGroups(await backofficeApp.page("/kitchen"));
-  assert.equal(friday.onHand.length, 1);
-  assert.ok(friday.notOnHand.includes("cabbage market"));
+  now = new Date("2027-12-05T18:30:00Z");
+  assert.deepEqual(kitchenGroups(await backofficeApp.page("/kitchen")).onHand, onHand);
+  await backofficeApp.post("/plan", { recipe: "fixture-chicken-cabbage-pancake", multiplier: "1" });
+  const shopping = linesOf(await backofficeApp.page("/shopping"), "market");
+  assert.deepEqual(shopping.onHand, ["✓ cabbage 200 g"]);
 });
 
 test("a tap on a fresh ingredient that is on hand moves it back, and each tap is logged once", async () => {
@@ -2395,7 +2364,7 @@ test("a tick made at the shop before a tap on Kitchen does not override it when 
   await backofficeApp.tapOnKitchen("cabbage");
   await backofficeApp.tapOnKitchen("cabbage");
   await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(1)));
-  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), false);
+  assert.equal(backofficeApp.store.onHand("cabbage"), false);
 });
 
 test("a tap on Kitchen that changes nothing still outdates an older tap sent later from the shop", async () => {
@@ -2403,7 +2372,7 @@ test("a tap on Kitchen that changes nothing still outdates an older tap sent lat
   await backofficeApp.postTaps(tapAt("tick cabbage", hoursAgo(3)));
   await backofficeApp.post("/kitchen/taps", { tap: "put-on cabbage" });
   await backofficeApp.postTaps(tapAt("untick cabbage", hoursAgo(1)));
-  assert.equal(backofficeApp.store.onHand("cabbage", "2026-12-06"), true);
+  assert.equal(backofficeApp.store.onHand("cabbage"), true);
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["tick"]);
 });
 
@@ -2430,7 +2399,7 @@ test("a tap on Kitchen posted from another site is refused", async () => {
     body: new URLSearchParams({ tap: "put-on cabbage" }),
   });
   assert.equal(response.status, 403);
-  assert.equal(store.onHand("cabbage", "2026-12-06"), false);
+  assert.equal(store.onHand("cabbage"), false);
 });
 
 function equipmentGroup(page: string) {
@@ -2947,7 +2916,7 @@ function formFields(page: string) {
   );
 }
 
-test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and Shopping show them", async () => {
+test("an ingredient's form saves its kind and shop, and Kitchen and Shopping show them", async () => {
   const backofficeApp = freshBackoffice();
   await backofficeApp.post("/plan", { recipe: "fixture-ginger-pork-bowl", multiplier: "1" });
   const page = await backofficeApp.page("/kitchen/ingredients/ginger");
@@ -2955,12 +2924,10 @@ test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and 
     catalanName: "",
     spanishName: "",
     kind: "fresh",
-    shelfLifeDays: "",
     shop: "market",
   });
   const response = await editOnKitchen(backofficeApp, "ginger", {
     kind: "staple",
-    shelfLifeDays: "20",
     shop: "asian-grocer",
   });
   assert.equal(response.status, 303);
@@ -2969,7 +2936,6 @@ test("an ingredient's form saves its kind, shelf life and shop, and Kitchen and 
     catalanName: "",
     spanishName: "",
     kind: "staple",
-    shelfLifeDays: "20",
     shop: "asian-grocer",
   });
   assert.ok(
@@ -3027,7 +2993,7 @@ test("saving an ingredient leaves a shelf name an older store holds where it is,
   keepShelfNames(backofficeApp.store);
   await editOnKitchen(backofficeApp, "egg");
   assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
-  await editOnKitchen(backofficeApp, "egg", { kind: "staple", shelfLifeDays: "", shop: "" });
+  await editOnKitchen(backofficeApp, "egg", { kind: "staple", shop: "" });
   assert.deepEqual(inputKindsLogged(backofficeApp.store), ["ingredient edited"]);
   assert.deepEqual(backofficeApp.store.ingredient("egg")?.owner, {
     staple: true,
@@ -3044,32 +3010,10 @@ test("an ingredient's form saved unchanged logs nothing", async () => {
   assert.deepEqual(inputKindsLogged(backofficeApp.store), []);
 });
 
-test("a shelf life of 14 days keeps a fresh ingredient on hand through the fourteenth day, and one left empty takes the default", async () => {
-  let now = new Date("2026-12-05T18:30:00Z");
-  const backofficeApp = freshBackoffice(() => now);
-  const onHandLines = async () => kitchenGroups(await backofficeApp.page("/kitchen")).onHand;
-  await backofficeApp.tapOnKitchen("cabbage");
-  await editOnKitchen(backofficeApp, "cabbage", { shelfLifeDays: "14" });
-  now = new Date("2026-12-19T18:30:00Z");
-  assert.deepEqual(await onHandLines(), ["✓ cabbage market until Sat"]);
-  now = new Date("2026-12-20T18:30:00Z");
-  assert.deepEqual(await onHandLines(), []);
-  await editOnKitchen(backofficeApp, "cabbage", { shelfLifeDays: "" });
-  await backofficeApp.tapOnKitchen("cabbage");
-  assert.deepEqual(await onHandLines(), ["✓ cabbage market until Fri"]);
-});
-
 test("an ingredient's form evey can't use is refused, and changes and logs nothing", async () => {
   const backofficeApp = freshBackoffice();
   const held = backofficeApp.store.ingredient("cabbage");
-  const refusedChanges: Record<string, string>[] = [
-    { shelfLifeDays: "0" },
-    { shelfLifeDays: "1.5" },
-    { shelfLifeDays: "366" },
-    { shelfLifeDays: "two" },
-    { shop: "no-such-shop" },
-    { kind: "frozen" },
-  ];
+  const refusedChanges: Record<string, string>[] = [{ shop: "no-such-shop" }, { kind: "frozen" }];
   for (const changes of refusedChanges) {
     const response = await editOnKitchen(backofficeApp, "cabbage", changes);
     assert.equal(response.status, 400, JSON.stringify(changes));
@@ -3092,9 +3036,8 @@ async function addOnKitchen(
   return post(action, { ...formFields(form), ...changes });
 }
 
-test("Add an ingredient adds a food with the kind and shop given, on hand from that day", async () => {
-  let now = fixedNow;
-  const backofficeApp = freshBackoffice(() => now);
+test("Add an ingredient adds a food with the kind and shop given, on hand", async () => {
+  const backofficeApp = freshBackoffice();
   const { store, page } = backofficeApp;
   const response = await addOnKitchen(backofficeApp, {
     name: " Black  Olives ",
@@ -3106,7 +3049,7 @@ test("Add an ingredient adds a food with the kind and shop given, on hand from t
   await addOnKitchen(backofficeApp, { name: "crème fraîche", kind: "staple", shop: "supermarket" });
   await addOnKitchen(backofficeApp, { name: "tap ice", shop: "" });
   assert.deepEqual(kitchenGroups(await page("/kitchen")).onHand, [
-    "✓ Black Olives market until Fri",
+    "✓ Black Olives market",
     "✓ crème fraîche supermarket",
   ]);
   assert.ok(foldShown("no-shop", await page("/kitchen")).lines.includes("tap ice ›"));
@@ -3115,10 +3058,13 @@ test("Add an ingredient adds a food with the kind and shop given, on hand from t
     name: "Black Olives",
     owner: { staple: false, shop: "market" },
   });
-  now = new Date(fixedNow.getTime() + 6 * dayMs);
+  await backofficeApp.tapOnKitchen("black-olives");
   assert.deepEqual(kitchenGroups(await page("/kitchen")).onHand, ["✓ crème fraîche supermarket"]);
   assert.ok(foldShown("no-recipe", await page("/kitchen")).lines.includes("Black Olives market ›"));
-  assert.deepEqual(inputKindsLogged(store), Array(3).fill("ingredient added"));
+  assert.deepEqual(inputKindsLogged(store), [
+    ...Array(3).fill("ingredient added"),
+    "marked not on hand",
+  ]);
 });
 
 test("Add an ingredient opens as fresh food from the first shop, and as always on hand with no shops", async () => {
@@ -3141,7 +3087,7 @@ test("a name evey has, added on Kitchen in any letter case and with or without i
     assert.equal(response.status, 303, name);
   }
   assert.deepEqual(kitchenGroups(await page("/kitchen")).onHand, [
-    "✓ cabbage market until Fri",
+    "✓ cabbage market",
     "✓ chicken stock granules supermarket",
     "✓ neutral oil supermarket",
     "✓ short-grain rice asian-grocer",
@@ -3169,7 +3115,7 @@ test("Add an ingredient with no name, or a kind or shop it doesn't offer, change
     assert.match(await response.text(), /href="\/kitchen">Back to Kitchen</);
   }
   assert.deepEqual(store.ingredients(), held);
-  for (const key of ["cabbage", "miso"]) assert.equal(store.onHand(key, "2026-12-06"), false, key);
+  for (const key of ["cabbage", "miso"]) assert.equal(store.onHand(key), false, key);
   assert.deepEqual(inputKindsLogged(store), []);
 });
 
@@ -3206,37 +3152,27 @@ test("an ingredient whose shop is cleared leaves Shopping, counts as on hand and
   assert.match(await backofficeApp.page("/shopping"), /ginger/);
 });
 
-test("a fresh ingredient on hand that is made a staple is still on hand after its old shelf life, and made fresh again it leaves by the day it came in", async () => {
-  let now = fixedNow;
-  const backofficeApp = freshBackoffice(() => now);
-  const onHandLines = async () => kitchenGroups(await backofficeApp.page("/kitchen")).onHand;
+test("an ingredient on hand stays so when it is made a staple, and when it is made fresh again", async () => {
+  const backofficeApp = freshBackoffice();
   await backofficeApp.tapOnKitchen("cabbage");
-  await editOnKitchen(backofficeApp, "cabbage", { kind: "staple" });
-  now = new Date(fixedNow.getTime() + 30 * dayMs);
-  assert.deepEqual(await onHandLines(), ["✓ cabbage market"]);
-  await editOnKitchen(backofficeApp, "cabbage", { kind: "fresh" });
-  assert.deepEqual(await onHandLines(), []);
+  for (const kind of ["staple", "fresh"]) {
+    await editOnKitchen(backofficeApp, "cabbage", { kind });
+    const { onHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
+    assert.deepEqual(onHand, ["✓ cabbage market"], kind);
+  }
 });
 
-test("a fresh ingredient made a staple once its shelf life has run, or once taken out, is neither on hand nor on the shopping list", async () => {
-  let now = fixedNow;
-  const backofficeApp = freshBackoffice(() => now);
-  await backofficeApp.tapOnKitchen("cabbage");
-  await backofficeApp.tapOnKitchen("carrot");
-  await backofficeApp.tapOnKitchen("carrot");
-  await backofficeApp.tapOnKitchen("potato");
-  await backofficeApp.tapOnKitchen("tofu");
-  await backofficeApp.tapOnKitchen("tofu");
-  now = new Date(fixedNow.getTime() + 30 * dayMs);
-  await editOnKitchen(backofficeApp, "cabbage", { kind: "staple" });
-  await editOnKitchen(backofficeApp, "carrot", { kind: "staple" });
-  for (const ingredientKey of ["potato", "tofu"]) {
-    await editOnKitchen(backofficeApp, ingredientKey, { shop: "" });
-    await editOnKitchen(backofficeApp, ingredientKey, { kind: "staple", shop: "market" });
+test("a fresh ingredient made a staple once taken out is neither on hand nor on the shopping list", async () => {
+  const backofficeApp = freshBackoffice();
+  for (const ingredientKey of ["carrot", "tofu"]) {
+    await backofficeApp.tapOnKitchen(ingredientKey);
+    await backofficeApp.tapOnKitchen(ingredientKey);
   }
+  await editOnKitchen(backofficeApp, "carrot", { kind: "staple" });
+  await editOnKitchen(backofficeApp, "tofu", { shop: "" });
+  await editOnKitchen(backofficeApp, "tofu", { kind: "staple", shop: "market" });
   const { onHand, notOnHand } = kitchenGroups(await backofficeApp.page("/kitchen"));
   assert.deepEqual(onHand, []);
-  assert.ok(notOnHand.includes("cabbage market"));
   assert.ok(notOnHand.includes("carrot market"));
   assert.deepEqual(shopsShown(await backofficeApp.page("/shopping")), []);
 });

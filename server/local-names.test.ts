@@ -19,7 +19,7 @@ after(async () => {
 
 const start = new Date("2026-12-06T18:30:00Z");
 
-const owner = { shop: "market", staple: false, shelfLifeDays: 9 };
+const owner = { shop: "market", staple: false };
 const foods: Ingredient[] = [
   { key: "moonroot", name: "moonroot", owner },
   { key: "palewort", name: "wild palewort", owner },
@@ -318,12 +318,12 @@ test("food the assistant adds, on hand or with a recipe, joins with the local na
 });
 
 const moonrootPage = "/kitchen/ingredients/moonroot";
-const moonrootForm = { kind: "fresh", shelfLifeDays: "9", shop: "market" };
+const moonrootForm = { kind: "fresh", shop: "market" };
 
 const fieldOf = (page: string, name: string) =>
   page.match(new RegExp(`<input type="text" name="${name}" value="(.*?)"`))?.[1];
 
-test("the owner changes and empties a local name on the ingredient's page, and its kind, shop and shelf life stay", async () => {
+test("the owner changes and empties a local name on the ingredient's page, and its kind and shop stay", async () => {
   const apps = freshApps();
   await setNames(apps, { name: "moonroot", ...moonrootNames });
   const form = await apps.page(moonrootPage);
