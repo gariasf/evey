@@ -4,6 +4,7 @@ import {
   equipmentName,
   type Ingredient,
   type IngredientLine,
+  type LocalNameField,
   type RecipeDocument,
   type Step,
   type Timer,
@@ -149,6 +150,21 @@ function quantityLabel(
   return quantityWithUnit(quantity, ingredient?.units?.[line.unit ?? ""]?.label ?? line.unit);
 }
 
+const secondNameStyle = `.second-name { display: none; }
+.shows-second-names .second-name { display: inline; }`;
+
+// Comes after the script that settles the box. Shows its second names if all of it still fits, or none.
+function showSecondNames(boxSelector: string) {
+  return raw(`<script>
+{
+  const box = document.querySelector("${boxSelector}");
+  const settledHeightPx = box.scrollHeight;
+  box.classList.add("shows-second-names");
+  if (box.scrollHeight > settledHeightPx) box.classList.remove("shows-second-names");
+}
+</script>`);
+}
+
 export function shownIngredient(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
@@ -165,9 +181,11 @@ function ingredientLabel(
   line: IngredientLine,
   ingredientByKey: (key: string) => Ingredient | undefined,
   multiplier: number,
+  secondNameField?: LocalNameField,
 ) {
   const { quantityText, name } = shownIngredient(line, ingredientByKey, multiplier);
-  return html`<b>${quantityText}</b> ${name}${line.optional && html` <i>(optional)</i>`}`;
+  const secondName = secondNameField && ingredientByKey(line.ingredientKey)?.[secondNameField];
+  return html`<b>${quantityText}</b> ${name}${secondName && html`<span class="second-name"> · <i>${secondName}</i></span>`}${line.optional && html` <i>(optional)</i>`}`;
 }
 
 function heatText(heat: string) {
@@ -194,7 +212,12 @@ export function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["sou
 function processGrid(
   { source }: RecipeDocument,
   ingredientByKey: (key: string) => Ingredient | undefined,
-  { multiplier = 1, stepsDone = [] as string[], currentStepId = "" } = {},
+  {
+    multiplier = 1,
+    stepsDone = [] as string[],
+    currentStepId = "",
+    secondNameField = undefined as LocalNameField | undefined,
+  } = {},
 ) {
   const { ingredients, steps, displayOrder } = source;
   const stepById = new Map(steps.map((step) => [step.id, step]));
@@ -227,7 +250,7 @@ function processGrid(
     if (!("ingredientKey" in row)) return [{ column: 0, cell: html`<td class="blank"></td>` }];
     const consumerId = consumerOf.get(row.id)?.id ?? "";
     const reach = columnOf.get(consumerId) ?? 1;
-    const label = ingredientLabel(row, ingredientByKey, multiplier);
+    const label = ingredientLabel(row, ingredientByKey, multiplier, secondNameField);
     const classes = stepsDone.includes(consumerId) ? "ingredient done" : "ingredient";
     return [{ column: 0, cell: html`<td class="${classes}" colspan="${reach}">${label}</td>` }];
   });
@@ -292,12 +315,21 @@ function fitGrid(afterFit = "") {
 {
   const wrap = document.querySelector(".grid-wrap");
   const table = wrap.querySelector("table");
-  let gridPx = 0;
-  for (let sizePx = ${largestGridPx}; sizePx >= ${smallestMeasuredGridPx} && gridPx === 0; sizePx--) {
-    wrap.style.fontSize = sizePx + "px";
-    if (table.offsetHeight <= wrap.clientHeight + 1 && table.offsetWidth <= wrap.clientWidth + 1) gridPx = sizePx;
+  let gridPx;
+  const settle = () => {
+    gridPx = 0;
+    for (let sizePx = ${largestGridPx}; sizePx >= ${smallestMeasuredGridPx} && gridPx === 0; sizePx--) {
+      wrap.style.fontSize = sizePx + "px";
+      if (table.offsetHeight <= wrap.clientHeight + 1 && table.offsetWidth <= wrap.clientWidth + 1) gridPx = sizePx;
+    }
+    document.documentElement.dataset.gridPx = gridPx;
+  };
+  wrap.classList.add("shows-second-names");
+  settle();
+  if (gridPx < ${gridFloorPx}) {
+    wrap.classList.remove("shows-second-names");
+    settle();
   }
-  document.documentElement.dataset.gridPx = gridPx;
   ${afterFit}
 }
 </script>`);
@@ -317,10 +349,11 @@ export function placeInSeries({ series, day }: RecipeDocument["source"]["referen
 export async function sessionStart(
   { recipe, multiplier }: PlanEntry,
   ingredientByKey: (key: string) => Ingredient | undefined,
+  secondNameField?: LocalNameField,
 ): Promise<string> {
   const { name, reference, ingredients } = recipe.source;
   const listItems = ingredients.map(
-    (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier)}</li>`,
+    (line) => html`<li>${ingredientLabel(line, ingredientByKey, multiplier, secondNameField)}</li>`,
   );
   const series = placeInSeries(reference);
   const credit = [reference.author, series].filter(Boolean).join(" · ");
@@ -352,12 +385,13 @@ h1 { font-size: 39px; line-height: 1.15; }
 ul { list-style: none; columns: 3; column-gap: 24px; overflow-wrap: anywhere; }
 li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .list-start .foot { padding: 10px 24px; }
+${raw(secondNameStyle)}
 </style>
 </head>
 <body>
 <div class="start grid-start">
 <div class="head"><span><b>${name.romaji}</b>${multiplierBadge(multiplier)}${hasOwnName(name) && ` · ${name.english}`}</span><span class="credit">${reference.author}</span></div>
-<div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier })}</div>
+<div class="grid-wrap">${processGrid(recipe, ingredientByKey, { multiplier, secondNameField })}</div>
 ${(getOut || series) && html`<div class="foot"><span>${getOut}</span>${series && html`<span class="credit">${series}</span>`}</div>`}
 </div>
 <div class="start list-start">
@@ -372,6 +406,7 @@ ${getOut && html`<div class="foot"><span>${getOut}</span></div>`}
 ${keyLabels({ left: "Back", right: "Start" })}
 ${showGridWhereItFits()}
 ${shrinkToFit(".ingredients", ".ingredients")}
+${showSecondNames(".ingredients")}
 </body>
 </html>
 `,
@@ -508,6 +543,7 @@ export function stepUnfitMessage(recipeId: string, stepId: string) {
 export async function stepScreen(
   view: StepView,
   ingredientByKey: (key: string) => Ingredient | undefined,
+  secondNameField?: LocalNameField,
 ): Promise<string> {
   const { multiplier, stepsDone, waiting, follows, lastDone, isBatchSession } = view;
   const { recipe, step: current } = view.current;
@@ -522,7 +558,7 @@ export async function stepScreen(
         ? html`<li class="earlier">from: ${steps.find(({ id }) => id === input)?.text}</li>`
         : html`<li>from step ${stepsDone.indexOf(input) + 1}</li>`;
     }
-    const label = ingredientLabel(line, ingredientByKey, multiplier);
+    const label = ingredientLabel(line, ingredientByKey, multiplier, secondNameField);
     return html`<li>${label}${line.note && `, ${line.note}`}</li>`;
   });
   const minutesAndCue = ({ timer, doneCue }: Step) => [timer && minutesText(timer), doneCue];
@@ -551,6 +587,7 @@ li { break-inside: avoid; padding-left: 1em; text-indent: -1em; }
 .waiting { flex: none; padding: 0 16px 10px; font-size: 22px; line-height: 1.3; }
 .waiting span { white-space: nowrap; }
 .done { height: 48px; flex: none; padding: 0 16px; border-top: 1px solid #000; font-size: 18px; line-height: 47px; }
+${raw(secondNameStyle)}
 </style>
 </head>
 <body>
@@ -566,6 +603,7 @@ ${then && html`<p class="next" data-spare="1" ${keepsTextAttribute}><b>${withIts
 ${waiting.length > 0 && html`<p class="waiting" data-spare="3"><b>Waiting:</b> ${waiting.map((dishStep, position) => html`${position > 0 && " · "}<span>${dishStep.recipe.source.name.romaji}${dishStep.step.timer && `, ${minutesText(dishStep.step.timer)}`}</span>`)}</p>`}
 ${lastDone && html`<div class="done">${withItsDish("Done", lastDone)}: ${lastDone.step.text}</div>`}
 ${shrinkToFit(".now", ".text", stepUnfitMessage(recipe.id, current.id))}
+${showSecondNames(".now")}
 </body>
 </html>
 `,

@@ -191,7 +191,7 @@ const tools: Tool[] = [
   {
     name: "set_local_names",
     description:
-      "Sets the Catalan and Spanish names of ingredients evey holds, at once. The owner sees them under the English name on the shopping list and in recipes, as the words shops and market stalls use. They are only shown: evey matches nothing by them. Name each ingredient as what_is_on_hand lists it. A local name given replaces the one evey has, which the owner may have put right, and one left out stays. An entry evey can't use changes nothing, and the others still apply. The answer says which ingredients were set, which were not and why, and which ones still lack a Catalan or a Spanish name. An empty list only asks for that.",
+      "Sets the Catalan and Spanish names of ingredients evey holds, at once. The owner sees them with the English name, on the shopping list, in recipes and while cooking, as the words shops and market stalls use. They are only shown: evey matches nothing by them. Name each ingredient as what_is_on_hand lists it. A local name given replaces the one evey has, which the owner may have put right, and one left out stays. An entry evey can't use changes nothing, and the others still apply. The answer says which ingredients were set, which were not and why, and which ones still lack a Catalan or a Spanish name. An empty list only asks for that.",
     inputSchema: {
       type: "object",
       properties: {

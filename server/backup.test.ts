@@ -91,6 +91,7 @@ test("a dump restored into a fresh store has the same rows in every dumped table
   store.linkNames({ stayingKey: "ketchup", otherKey: "honey" }, evening);
   store.setOwned("grater", false, evening);
   store.setCount("frying-pan", 2, evening);
+  store.chooseSecondName("catalanName", evening);
   const restoredPath = join(temporaryDirectory, "fresh", "live.sqlite");
   restoreStore(await dumpStore(storePath), restoredPath);
   const tables = execFileSync(
