@@ -1574,7 +1574,7 @@ test("the last Next takes out the fresh ingredients its recipe used and leaves i
   );
 });
 
-test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed on its last step takes out the fresh ingredients its recipe used, leaves its staples, and does not count as cooked", async () => {
+test("a session that ages out after 12 h, is ended from the phone, or has its recipe removed on its last step takes out the fresh ingredients its recipe used, leaves its staples, and with no long wait in it does not count as cooked", async () => {
   let now = fixedNow;
   const ways: [string, (terminal: ReturnType<typeof freshTerminal>) => unknown][] = [
     [
@@ -1600,6 +1600,96 @@ test("a session that ages out after 12 h, is ended from the phone, or has its re
     assert.deepEqual(onHandOn(terminal), ["cabbage", "soy-sauce"], way);
     assert.equal(await cookedOnWeek(terminal, "Ginger pork rice bowl"), undefined, way);
   }
+});
+
+const walkAwayFor = (minutes: number): Partial<Step> => ({
+  timer: { minutes, attention: "walk-away" },
+});
+const twoHourWait = walkAwayFor(120);
+
+async function timesCookedOnceEnded(
+  end: "aged out" | "ended from the phone" | "recipe removed",
+  changesByStepId: Record<string, Partial<Step>>,
+  stepNumber: number,
+) {
+  let now = fixedNow;
+  const terminal = freshTerminal(() => now);
+  const recipeId = importRiceWith(terminal, "fixture-rice-with-a-wait", changesByStepId);
+  await openStep(terminal, recipeId, stepNumber);
+  if (end === "ended from the phone") await terminal.postFromPhone("/session/end");
+  if (end === "recipe removed") await terminal.postFromPhone("/plan/remove", { recipe: recipeId });
+  if (end === "aged out") now = new Date(fixedNow.getTime() + 14 * hourMs);
+  assert.equal(answersInSession(await terminal.post()), false, end);
+  return terminal.store.timesCooked(recipeId);
+}
+
+test("a session that ages out or is ended from the phone on a walk-away step of 2 h, or after it, counts its recipe as cooked when no later step needs equipment", async () => {
+  for (const end of ["aged out", "ended from the phone"] as const) {
+    for (const stepNumber of [3, 4]) {
+      const timesCooked = await timesCookedOnceEnded(end, { cook: twoHourWait }, stepNumber);
+      assert.equal(timesCooked, 1, `${end} on step ${stepNumber}`);
+    }
+    const timesCooked = await timesCookedOnceEnded(end, { fluff: twoHourWait }, 4);
+    assert.equal(timesCooked, 1, `${end} on a wait that is the last step`);
+  }
+});
+
+test("a session that ends before its long wait, with equipment still to use after it, on a shorter or a hands-on step, with no step done, or as its recipe is removed does not count as cooked", async () => {
+  const cases: [string, Record<string, Partial<Step>>, number][] = [
+    ["before the wait", { cook: twoHourWait }, 2],
+    ["equipment later, on the wait", { soak: twoHourWait }, 2],
+    ["equipment later, after the wait", { soak: twoHourWait }, 3],
+    ["a shorter wait", { cook: walkAwayFor(119) }, 4],
+    ["hands-on", { cook: { timer: { minutes: 120, attention: "hands-on" } } }, 4],
+  ];
+  for (const [name, changesByStepId, stepNumber] of cases) {
+    for (const end of ["aged out", "ended from the phone"] as const) {
+      const timesCooked = await timesCookedOnceEnded(end, changesByStepId, stepNumber);
+      assert.equal(timesCooked, 0, `${name}, ${end}`);
+    }
+  }
+  const timesCooked = await timesCookedOnceEnded("recipe removed", { cook: twoHourWait }, 3);
+  assert.equal(timesCooked, 0, "recipe removed");
+
+  const waitFirst = { rinse: twoHourWait, cook: { equipment: [] } };
+  for (const roundsDone of [0, 1]) {
+    const terminal = freshTerminal();
+    const recipeId = importRiceWith(terminal, "fixture-rice-with-a-wait", waitFirst);
+    await back(terminal, await openStep(terminal, recipeId, 2));
+    const session = terminal.store.session(fixedNow) ?? assert.fail("no session");
+    terminal.store.saveSession({ ...session, roundsDone });
+    await terminal.postFromPhone("/session/end");
+    const way = `first step taken back, ${roundsDone} rounds of it done`;
+    assert.equal(terminal.store.timesCooked(recipeId), 0, way);
+  }
+});
+
+test("a long Move right after End session on a long wait takes back that its recipe counted as cooked", async () => {
+  const terminal = freshTerminal();
+  const recipeId = importRiceWith(terminal, "fixture-rice-with-a-wait", { cook: twoHourWait });
+  const step = await openStep(terminal, recipeId, 3);
+  await terminal.postFromPhone("/session/end");
+  assert.equal(terminal.store.timesCooked(recipeId), 1);
+  assert.equal(await frameHash(await undo(terminal, step)), await frameHash(step));
+  assert.equal(terminal.store.timesCooked(recipeId), 0);
+});
+
+test("a batch session ended on one dish's last wait counts that dish as cooked, and not another that has yet to come to its own", async () => {
+  const terminal = freshTerminal();
+  const recipeIds = ["fixture-first-rice", "fixture-second-rice"].map((id) =>
+    importRiceWith(terminal, id, { fluff: twoHourWait }),
+  );
+  await planFromPhone(terminal, [recipeIds[0], 1], [recipeIds[1], 1]);
+  let response = await startBatchSession(terminal);
+  while (terminal.store.session(fixedNow)?.stepId !== "fluff") {
+    response = await terminal.post(nextPress(response.headers.get(terminalHeaders.frameId)));
+  }
+  const session = terminal.store.session(fixedNow) ?? assert.fail("no session");
+  const [otherDish] = session.otherDishes ?? [];
+  assert.ok(otherDish.stepsDone.length > 0);
+  await terminal.postFromPhone("/session/end");
+  assert.equal(terminal.store.timesCooked(session.recipeId), 1);
+  assert.equal(terminal.store.timesCooked(otherDish.recipeId), 0);
 });
 
 async function pickerLineOf(terminal: ReturnType<typeof freshTerminal>, recipeName: string) {

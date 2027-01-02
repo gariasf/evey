@@ -7,6 +7,7 @@ import {
   type LocalNameField,
   type RecipeDocument,
   type Step,
+  stepsInDisplayOrder,
   type Timer,
 } from "./recipe.ts";
 import { heatLevels } from "./recipe-shape.ts";
@@ -202,11 +203,6 @@ export function minutesText({ minutes, upToMinutes }: Timer) {
 export function equipmentWithHeat({ equipment = [], heat }: Step) {
   const names = equipment.map(equipmentName);
   return (names.length > 0 && heat ? [...names, heatText(heat)] : names).join(", ");
-}
-
-export function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
-  const stepById = new Map(steps.map((step) => [step.id, step]));
-  return displayOrder.flatMap((id) => stepById.get(id) ?? []);
 }
 
 function processGrid(
