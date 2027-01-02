@@ -1,6 +1,5 @@
 // What can be cooked from what is on hand: every recipe with what it lacks, in its group and in
 // order. pantry.ts holds the on-hand rules and owned.ts what counts as owned.
-import { dayOf } from "./days.ts";
 import { notOwned } from "./owned.ts";
 import {
   byEnglishName,
@@ -27,12 +26,11 @@ export type CookOption = {
 };
 
 // Food a lapsed session used counts as on hand until store.session has been asked for it.
-export function cookOptions(store: Store, now: Date, withinMinutes = Infinity): CookOption[] {
-  const today = dayOf(now);
+export function cookOptions(store: Store, withinMinutes = Infinity): CookOption[] {
   const notOnHandByKey = new Map(
     store
       .ingredients()
-      .filter(({ key }) => !store.onHand(key, today))
+      .filter(({ key }) => !store.onHand(key))
       .map((ingredient) => [ingredient.key, ingredient]),
   );
   return store

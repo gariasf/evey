@@ -1,6 +1,5 @@
 // The shopping list, derived on each read from the plan, the ingredients' owner half and the pantry.
 // pantry.ts holds the on-hand rules and scaling.ts the rounding.
-import { dayOf } from "./days.ts";
 import type { Ingredient } from "./recipe.ts";
 import { quantityWithUnit, roundedQuantity } from "./scaling.ts";
 import type { Shop, Store } from "./store.ts";
@@ -13,7 +12,6 @@ export type ShoppingLine = {
 export type ShopLines = { shop: Shop; toBuy: ShoppingLine[]; onHand: ShoppingLine[] };
 
 export function shoppingList(store: Store, now: Date): ShopLines[] {
-  const today = dayOf(now);
   const flaggedOutKeys = store.flaggedOut();
   const totalsByUnitByKey = new Map<string, Map<string, number>>(
     flaggedOutKeys.map((key) => [key, new Map()]),
@@ -45,7 +43,7 @@ export function shoppingList(store: Store, now: Date): ShopLines[] {
     const amounts = [...totalsByUnit]
       .map(([unit, total]) => quantityWithUnit(roundedQuantity(total, unit), unit))
       .join(" + ");
-    const lines = store.onHand(key, today) ? shopLines.onHand : shopLines.toBuy;
+    const lines = store.onHand(key) ? shopLines.onHand : shopLines.toBuy;
     lines.push({ ingredient, amounts: amounts || undefined, optional: !neededKeys.has(key) });
   }
   return [...shopLinesById.values()]

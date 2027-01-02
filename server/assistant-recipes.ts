@@ -47,7 +47,7 @@ export function isCookLimit(given: unknown): given is CookLimit {
 export function whatCanBeCooked(store: Store, now: Date, { withinMinutes }: CookLimit) {
   // Ends a lapsed session, which takes out the food it used.
   store.session(now);
-  const options = cookOptions(store, now, withinMinutes);
+  const options = cookOptions(store, withinMinutes);
   const recipesIn = (cookGroup: CookGroup) =>
     options
       .filter(({ group }) => group === cookGroup)

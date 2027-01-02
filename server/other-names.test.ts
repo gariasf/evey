@@ -18,7 +18,6 @@ after(async () => {
 });
 
 const start = new Date("2026-12-06T18:30:00Z");
-const daySeconds = 24 * 60 * 60;
 
 function dish(id: string, english: string, ...ingredientKeys: string[]): RecipeDocument {
   const lineIds = ingredientKeys.map((_, index) => `line-${index}`);
@@ -49,7 +48,7 @@ const moonroot: Ingredient = {
 const palewort: Ingredient = {
   key: "palewort",
   name: "wild palewort",
-  owner: { shop: "asian-grocer", staple: false, shelfLifeDays: 9 },
+  owner: { shop: "asian-grocer", staple: false },
 };
 
 // Holds moonroot and palewort, with a dish of each and one of both.
@@ -177,35 +176,16 @@ test("with neither on hand before the link, each recipe misses one ingredient, u
   assert.deepEqual(await dishesOnWeek(apps, "One item away"), ourDishes);
 });
 
-for (const [earlier, later] of [
-  ["palewort", "moonroot"],
-  ["moonroot", "palewort"],
-]) {
-  test(`linked food is on hand from the later of its two days, when that is ${later}'s`, async () => {
+test("linked food is on hand when either of the two was", async () => {
+  for (const onHandBefore of ["moonroot", "palewort"]) {
     const apps = freshApps();
-    await putOn(apps, earlier);
-    apps.passSeconds(2 * daySeconds);
-    await putOn(apps, later);
-    apps.passSeconds(daySeconds);
+    await putOn(apps, onHandBefore);
     await link(apps);
-    apps.passSeconds(4 * daySeconds);
-    assert.deepEqual(await keysOnHand(apps), ["moonroot"]);
-    apps.passSeconds(daySeconds);
-    assert.deepEqual(await keysOnHand(apps), []);
-  });
-}
+    assert.deepEqual(await keysOnHand(apps), ["moonroot"], onHandBefore);
+  }
+});
 
 const stapleWort = { ...palewort, owner: { shop: "asian-grocer", staple: true } };
-
-test("a staple on hand for longer than the fresh food it is linked to would last counts as on hand from the link", async () => {
-  const apps = freshApps(stapleWort);
-  await putOn(apps, "palewort");
-  apps.passSeconds(30 * daySeconds);
-  await link(apps);
-  assert.deepEqual(await keysOnHand(apps), ["moonroot"]);
-  apps.passSeconds(6 * daySeconds);
-  assert.deepEqual(await keysOnHand(apps), []);
-});
 
 test("a staple flagged out under the other name is still on the shopping list under the staple's name that stays, and fresh food taken out is not", async () => {
   for (const [other, expected] of [
@@ -338,21 +318,14 @@ test("a session's end from before the link, taken back after it, puts the one in
   assert.deepEqual(await keysOnHand(apps), ["moonroot"]);
 });
 
-test("an end taken back after the link puts a dish's two foods on hand from the later of their days", async () => {
-  for (const [first, second] of [
-    ["moonroot", "palewort"],
-    ["palewort", "moonroot"],
-  ]) {
-    const apps = freshApps();
-    await putOn(apps, first);
-    apps.passSeconds(3 * daySeconds);
-    await putOn(apps, second);
-    const homeAfter = await cook(apps, "mash");
-    await link(apps);
-    await apps.press("undo", homeAfter);
-    assert.deepEqual(await keysOnHand(apps), ["moonroot"]);
-    assert.equal(apps.store.lastDayOnHand("moonroot"), "2026-12-14");
-  }
+test("an end taken back after the link puts a dish's two foods on hand as one", async () => {
+  const apps = freshApps();
+  await putOn(apps, "moonroot");
+  await putOn(apps, "palewort");
+  const homeAfter = await cook(apps, "mash");
+  await link(apps);
+  await apps.press("undo", homeAfter);
+  assert.deepEqual(await keysOnHand(apps), ["moonroot"]);
 });
 
 test("an end taken back after the two are separated puts on hand the food the recipe names", async () => {
@@ -461,17 +434,6 @@ for (const [who, takeLinkBack] of [
     assert.ok(!kitchenPage.includes("wild palewort"));
   });
 }
-
-test("food on hand as a staple for long is on hand under both names once separated, the fresh one from that day", async () => {
-  const apps = freshApps();
-  await link(apps, "salt");
-  await putOn(apps, "salt");
-  apps.passSeconds(30 * daySeconds);
-  await separate(apps);
-  assert.deepEqual(await keysOnHand(apps), ["salt", "palewort"]);
-  apps.passSeconds(10 * daySeconds);
-  assert.deepEqual(await keysOnHand(apps), ["salt"]);
-});
 
 test("a tick made before the food's latest change is ignored once the two are separated too", async () => {
   const apps = freshApps();

@@ -506,8 +506,10 @@ test("one call puts a food evey has and a new one on hand, and the answer says w
     staple: true,
     shop: "asian-grocer",
   });
-  apps.passSeconds(6 * daySeconds);
-  assert.deepEqual(await keysOnHand(apps), ["egg", "sesame-oil"]);
+  assert.deepEqual(apps.store.ingredient("black-olives")?.owner, {
+    staple: false,
+    shop: "market",
+  });
 });
 
 test("a new food with no kind, or a shop evey doesn't have, is not added, the answer says what to give, and the rest applies", async () => {
@@ -591,18 +593,13 @@ test("with no shops on Kitchen, a new food needs only its kind and is always on 
 
 const daySeconds = 24 * 60 * 60;
 
-test("fresh food put on hand on Saturday and again on Tuesday leaves on Tuesday's shelf life", async () => {
+test("fresh food put on hand is still on hand a year later, and putting it there again changes nothing", async () => {
   const apps = freshApps();
   const buyCucumber = () => changeAnswer(apps, { putOnHand: ["cucumber"] });
-  apps.passSeconds(6 * daySeconds);
   assert.deepEqual((await buyCucumber()).putOnHand, ["cucumber"]);
+  apps.passSeconds(365 * daySeconds);
   assert.deepEqual(await buyCucumber(), { ...nothingChanged, alreadySo: ["cucumber"] });
-  apps.passSeconds(3 * daySeconds);
-  assert.deepEqual(await buyCucumber(), { ...nothingChanged, putOnHand: ["cucumber"] });
-  apps.passSeconds(5 * daySeconds);
   assert.deepEqual(await keysOnHand(apps), ["cucumber"]);
-  apps.passSeconds(daySeconds);
-  assert.deepEqual(await keysOnHand(apps), []);
 });
 
 test("a staple taken out is on the shopping list, one never put on hand included, and fresh food is not", async () => {

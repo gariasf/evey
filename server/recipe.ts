@@ -92,7 +92,6 @@ export type ShownIngredient = Ingredient & { otherNames?: Ingredient[] };
 export type OwnerHalf = {
   shop?: string;
   staple: boolean;
-  shelfLifeDays?: number;
 };
 
 export function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {

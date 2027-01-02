@@ -9,7 +9,7 @@
   { "key": "cucumber", "name": "cucumber", "owner": { "shop": "market", "staple": false } },
   { "key": "curry-roux", "name": "curry roux", "owner": { "shop": "asian-grocer", "staple": true } },
   { "key": "dark-chocolate", "name": "dark chocolate, 70% cocoa", "owner": { "shop": "supermarket", "staple": true } },
-  { "key": "egg", "name": "egg", "owner": { "shop": "supermarket", "staple": false, "shelfLifeDays": 14 } },
+  { "key": "egg", "name": "egg", "owner": { "shop": "supermarket", "staple": false } },
   { "key": "flour", "name": "plain flour", "owner": { "shop": "supermarket", "staple": true } },
   { "key": "frozen-peas", "name": "frozen peas", "owner": { "shop": "supermarket", "staple": true } },
   { "key": "fukujinzuke", "name": "fukujinzuke, pickled vegetable relish", "owner": { "shop": "asian-grocer", "staple": true } },

@@ -24,7 +24,6 @@ import {
   whatCanBeCooked,
 } from "./assistant-recipes.ts";
 import type { Clock } from "./clock.ts";
-import { dayOf } from "./days.ts";
 import { mostLocalNameCharacters } from "./local-names.ts";
 import { kindMeanings, rulesForAssistant } from "./recipe-prompt.ts";
 import type { Renderer } from "./renderer.ts";
@@ -91,11 +90,8 @@ const tools: Tool[] = [
     answer(store, now, given) {
       if (!isDeepStrictEqual(given, {})) return undefined;
       const ingredients = nameableIngredients(store, now);
-      const today = dayOf(now);
       const namesWhere = (onHand: boolean) =>
-        ingredients
-          .filter(({ key }) => store.onHand(key, today) === onHand)
-          .map(({ name }) => name);
+        ingredients.filter(({ key }) => store.onHand(key) === onHand).map(({ name }) => name);
       return { onHand: namesWhere(true), notOnHand: namesWhere(false) };
     },
   },
@@ -106,9 +102,7 @@ const tools: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        putOnHand: nameList(
-          "Ingredients the owner has now, such as food just bought, bought again included.",
-        ),
+        putOnHand: nameList("Ingredients the owner has now, such as food just bought."),
         takeOut: nameList("Ingredients the owner has run out of."),
         newIngredients: {
           type: "array",

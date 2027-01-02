@@ -66,7 +66,7 @@ _Avoid_: private corpus, private repo
 A food evey knows, whether or not a recipe uses it, known by one English name everywhere: on the terminal and in recipes, the pantry and the shopping list. Its local names may stand under it on the phone, and one of them after it on the terminal. It joins with the first recipe that uses it, or when the owner or the assistant adds it as on hand, and stays when its recipes are deleted.
 
 **Other name**:
-What an ingredient becomes when the assistant links it to another as the same food: a name evey matches, in recipes and in what it is told, and shows on no screen and no page but that of the ingredient whose name stays. That one's kind, shop and shelf life count for both. **Separating** them, by the assistant or on Kitchen, takes the link back, and they are two ingredients again.
+What an ingredient becomes when the assistant links it to another as the same food: a name evey matches, in recipes and in what it is told, and shows on no screen and no page but that of the ingredient whose name stays. That one's kind and shop count for both. **Separating** them, by the assistant or on Kitchen, takes the link back, and they are two ingredients again.
 _Avoid_: alias, synonym, duplicate, merge (nothing is rewritten)
 
 **Local name**:
@@ -218,12 +218,8 @@ A pantry ingredient that, once put on hand, stays until it is flagged out. Flagg
 _Avoid_: basic, essential
 
 **Fresh ingredient**:
-A pantry ingredient that is in stock only once bought, and leaves when a session uses it or its shelf life runs out.
+A pantry ingredient that is in stock only once bought, and leaves when a session uses it or it is taken off.
 _Avoid_: perishable
-
-**Shelf life**:
-How long a fresh ingredient stays in the pantry after it comes in.
-_Avoid_: expiry
 
 **Can cook now**:
 A recipe whose ingredients, optional ones aside, are all in the pantry and that needs nothing the owner does not own. Food another planned recipe also uses still counts.

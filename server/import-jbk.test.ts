@@ -203,7 +203,7 @@ test("re-running the import replaces recipes by source reference and keeps their
 test("re-running the import keeps an ingredient's owner half and local names as the store holds them, a shelf name from before included", () => {
   const liveStorePath = join(temporaryDirectory, "owner-half.sqlite");
   runImport(liveStorePath);
-  const owner = { staple: true, shelfLifeDays: 14, shelfName: "Fixture block" };
+  const owner = { staple: true, shelfName: "Fixture block" };
   const edited = openStore(liveStorePath);
   const localNames = { catalanName: "tofu ferm", spanishName: "tofu firme" };
   edited.editIngredient("tofu", { owner, ...localNames }, new Date("2026-12-06T12:00:00Z"));
