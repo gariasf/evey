@@ -1,7 +1,13 @@
 // The conductor: which recipes a batch session can take, and which step comes next in one, worked out
 // from what was pressed so far.
 // It keeps nothing between answers; session.ts makes the presses and holds the step on screen.
-import { equipmentKinds, type RecipeDocument, type Step, type Timer } from "./recipe.ts";
+import {
+  equipmentKinds,
+  type RecipeDocument,
+  type Step,
+  stepsInDisplayOrder,
+  type Timer,
+} from "./recipe.ts";
 import { roundCount } from "./scaling.ts";
 
 const minuteMs = 60_000;
@@ -53,6 +59,25 @@ export function isWalkAway({ step }: { step: Step }): boolean {
   return step.timer !== undefined && step.timer.attention !== "hands-on";
 }
 
+const isLongWalkAway = (step: Step) =>
+  isWalkAway({ step }) && (step.timer?.minutes ?? 0) >= shortestLongWaitMinutes;
+
+// Whether the recipe is on or past a long walk-away step, and no step after that needs equipment.
+export function hasOnlyServingLeft(
+  { source }: RecipeDocument,
+  stepsDone: string[],
+  currentStepId: string | null | undefined,
+): boolean {
+  const stepsInOrder = stepsInDisplayOrder(source);
+  const lastWithEquipment = stepsInOrder.findLastIndex((step) => step.equipment?.length);
+  return stepsInOrder.some(
+    (step, position) =>
+      isLongWalkAway(step) &&
+      position >= lastWithEquipment &&
+      (step.id === currentStepId || stepsDone.includes(step.id)),
+  );
+}
+
 // Undefined for a recipe that can join a batch session.
 export function reasonToStayOut({
   source,
@@ -60,10 +85,7 @@ export function reasonToStayOut({
 }: RecipeDocument): "cook fresh" | "long wait" | undefined {
   if (additions.batchRating === "cook fresh") return "cook fresh";
   const hasLongWait = source.steps.some(
-    (step) =>
-      isWalkAway({ step }) &&
-      (step.timer?.minutes ?? 0) >= shortestLongWaitMinutes &&
-      source.steps.some(({ inputs }) => inputs.includes(step.id)),
+    (step) => isLongWalkAway(step) && source.steps.some(({ inputs }) => inputs.includes(step.id)),
   );
   return hasLongWait ? "long wait" : undefined;
 }

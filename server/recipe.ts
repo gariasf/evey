@@ -95,6 +95,11 @@ export type OwnerHalf = {
   shelfLifeDays?: number;
 };
 
+export function stepsInDisplayOrder({ steps, displayOrder }: RecipeDocument["source"]) {
+  const stepById = new Map(steps.map((step) => [step.id, step]));
+  return displayOrder.flatMap((id) => stepById.get(id) ?? []);
+}
+
 function feedsInto(upstream: string, downstream: string, stepsById: Map<string, Step>) {
   const pending = [downstream];
   const visited = new Set<string>();

@@ -12,6 +12,7 @@ import {
   type Ingredient,
   type RecipeDocument,
   type Step,
+  stepsInDisplayOrder,
   type Timer,
 } from "../recipe.ts";
 import {
@@ -31,7 +32,6 @@ import {
   minutesText,
   placeInSeries,
   shownIngredient,
-  stepsInDisplayOrder,
 } from "../screens.ts";
 import {
   type ChangeableAdditions,

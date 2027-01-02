@@ -148,7 +148,7 @@ What picks the next step across a batch session's recipes, as the session runs, 
 _Avoid_: scheduler
 
 **Cooked before**:
-A recipe that a session has taken to its last step. A recipe still unfinished when its session is ended early or ages out does not count.
+A recipe that a session has taken to its last step, or, with a step done, to a walk-away step of 2 hours or more with no equipment needed after it, such as a chill before serving. Any other recipe still unfinished when its session is ended early or ages out does not count, nor does one removed from the plan.
 _Avoid_: history, made
 
 **Session start**:

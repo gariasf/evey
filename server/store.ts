@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { hasOnlyServingLeft } from "./conductor.ts";
 import { dayOf } from "./days.ts";
 import { dietBreaches, startingExcludedFoods } from "./diet-rules.ts";
 import {
@@ -570,6 +571,11 @@ export function openStore(path: string) {
     );
   }
 
+  function recipe(id: string): RecipeDocument | undefined {
+    const row = selectRecipe.get(id);
+    return row && JSON.parse(row.document as string);
+  }
+
   function withPlanEntry(dish: DishProgress): EndedDish {
     const planEntry = selectPlanEntry.get(dish.recipeId);
     return {
@@ -581,11 +587,10 @@ export function openStore(path: string) {
   }
 
   function endDish(dish: DishProgress, at: Date, cooked: boolean): EndedDish | undefined {
-    const recipe = selectRecipe.get(dish.recipeId);
-    if (recipe === undefined) return undefined;
+    const document = recipe(dish.recipeId);
+    if (document === undefined) return undefined;
     const plannedDish = withPlanEntry(dish);
     deletePlanEntry.run(dish.recipeId);
-    const document: RecipeDocument = JSON.parse(recipe.document as string);
     // The recipe's own key is kept, since a link can come or go before a long Move takes the end back.
     const usedUp = freshIngredientKeys(document, ingredient).flatMap((ingredientKey) => {
       const pantryKey = shownKey(ingredientKey);
@@ -600,19 +605,24 @@ export function openStore(path: string) {
     return { ...plannedDish, usedUp, cookedSessionId };
   }
 
-  // cooked says that the session was taken to its last step. Otherwise a batch session's dish that was
-  // not started stays planned.
+  // cooked says that the session was taken to its last step. Otherwise the dish on screen counts as
+  // cooked with only its serving left, and a batch session's dish that was not started stays planned.
   function endSession(at: Date, { cooked = false } = {}): boolean {
     return inTransaction(() => {
       const saved = savedSession();
       if (saved === undefined) return false;
       deleteSession.run();
       const { stepId, batchSession, idleFrom } = saved;
+      const recipeOnScreen = recipe(saved.recipeId);
+      const onlyServingLeft =
+        recipeOnScreen !== undefined &&
+        saved.stepsDone.length > 0 &&
+        hasOnlyServingLeft(recipeOnScreen, saved.stepsDone, stepId);
       const [dishOnScreen, ...otherDishes] = dishesOf(saved)
-        .map((dish) =>
+        .map((dish, position) =>
           batchSession && !cooked && !hasStarted(dish)
             ? withPlanEntry(dish)
-            : endDish(dish, at, cooked),
+            : endDish(dish, at, cooked || (onlyServingLeft && position === 0)),
         )
         .filter((dish) => dish !== undefined);
       if (dishOnScreen === undefined) return false;
@@ -997,10 +1007,7 @@ export function openStore(path: string) {
         return true;
       });
     },
-    recipe(id: string): RecipeDocument | undefined {
-      const row = selectRecipe.get(id);
-      return row && JSON.parse(row.document as string);
-    },
+    recipe,
     recipes,
     timesCooked(recipeId: string): number {
       return Number(countCookedSessions.get(recipeId)?.count);
